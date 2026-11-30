@@ -523,6 +523,18 @@ classification fields are exposed for now). See
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 
+### Replenishment pilot snapshot
+
+`GET /web/artikel/aanvulling/snapshot?groep=…&levnr=…` reads active, unblocked
+stock articles for one exact group and one supplier. Both parameters are
+required; invalid or missing scope returns 400. The response contains
+`items`, `peildatum` (ISO timestamp at the start of the read), and `afgekapt`
+(true when there are more than 5,000 matches). A truncated snapshot does not
+represent a complete ranking. External quantities are separate from internal
+quantities. No confirmed source exists for a deliberately set zero minimum,
+open purchasing quantity, or a promised delivery date:
+`minimumBewustIngesteld`, `openInkoop`, and `bevestigdeLeverdatum` are null.
+
 ### Fase 1 voorraad-verrijking (`docs/architecture/voorraad-fase1-ontwerp.md`)
 Every list/detail row now also carries: `voorraadExtern` (`x-aantal`),
 `gereserveerd`, `gereserveerdExtern` (`x-gereserveerd`), `beschikbaar`
