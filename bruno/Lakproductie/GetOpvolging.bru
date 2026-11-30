@@ -1,0 +1,78 @@
+meta {
+  name: GetOpvolging
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/lakproduktie/opvolging
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  const { teBestellen, besteld } = res.body;
+
+  test("Keeps the demand and linked purchase collections separate", function () {
+    expect(teBestellen).to.be.an("array");
+    expect(besteld).to.be.an("array");
+    const parents = new Set(teBestellen.filter(row => row.productielijnnr === null)
+      .map(row => [row.bonnr, row.blijnnr].join("/")));
+    for (const row of teBestellen) {
+      expect(row.bonnr).to.be.a("number");
+      expect(row.blijnnr).to.be.a("number");
+      if (row.productielijnnr !== null) {
+        expect(row.productielijnnr).to.be.a("number");
+        expect(parents.has([row.bonnr, row.blijnnr].join("/"))).to.equal(true);
+      }
+      expect(row.relatieTotKlantorderregel).to.equal(null);
+      expect(row.productiedeadline).to.equal(null);
+      expect(row.openSaldo).to.equal(null);
+      expect(row.status).to.equal(null);
+    }
+  });
+
+  test("Keeps split purchase lines and explicitly unknown follow-up fields", function () {
+    const ids = new Set();
+    for (const row of besteld) {
+      expect(row.bonnr).to.be.above(0);
+      expect(row.blijnnr).to.be.above(0);
+      expect(row.ordnr).to.be.a("number");
+      expect(row.ordlijnnr).to.be.a("number");
+      const id = [row.ordnr, row.ordlijnnr].join("/");
+      expect(ids.has(id)).to.equal(false);
+      ids.add(id);
+      if (row.bestellingsdatum !== null)
+        expect(row.bestellingsdatum).to.match(/^\d{4}-\d{2}-\d{2}$/);
+      expect(row.beloofdeLeverdatum).to.equal(null);
+      expect(row.ontvangen).to.equal(null);
+      expect(row.externeStap).to.equal(null);
+      expect(row.openSaldo).to.equal(null);
+    }
+  });
+}
+
+docs {
+  Read-only trial, independent of the cached GET /web/lakproduktie.
+  Demand candidates use the existing coating article eligibility with
+  positive source quantity, not the legacy status or inferred remainder.
+  Production lines retain separate keys and include the parent as context
+  even when it is not independently eligible; replace/supplement semantics
+  are unknown. Linked purchases are grouped by neither bon line nor
+  supplier: each (ordnr, ordlijnnr) remains separate.
+
+  A purchase requires a real bonlijn via (ordlijn.bonnr, ordlijn.blijnnr)
+  and an eligible coating article. Only an exact production key plus
+  matching article corroborates the existing writer's use of ordlijn.volgnr;
+  prod_volgnr and productie-volgnr are not aliases. Purchase rows are not
+  asserted to still be open. order.datum is only the order date.
+}

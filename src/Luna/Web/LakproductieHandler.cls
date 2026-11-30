@@ -21,11 +21,13 @@
                   showing as still open in the overview until the next
                   scheduled cache refresh.
     Syntax      : GET  /web/lakproduktie
+                  GET  /web/lakproduktie/opvolging
                   POST /web/lakproduktie/bestelling
     Description : Thin WebHandler only - no business logic here. All data
                   access and filtering lives in Luna.BusinessLogic.LakproductieBE
-                  (GET) / Luna.BusinessLogic.LakproductieBestellingBE (POST
-                  .../bestelling). GET response shape is unchanged by the
+                  (overview), Luna.BusinessLogic.LakorderOpvolgingBE (follow-up),
+                  or Luna.BusinessLogic.LakproductieBestellingBE (ordering).
+                  The overview response shape is unchanged by the
                   2026-08-17 rework - this handler still just serializes
                   whatever JSON Luna.BusinessLogic.LakproductieCacheService
                   returns (which itself wraps GetOpenLakproductieItems()
@@ -52,6 +54,7 @@ USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.LakproductieCacheService.
 USING Luna.BusinessLogic.LakproductieBestellingBE.
+USING Luna.BusinessLogic.LakorderOpvolgingBE.
 USING Luna.BusinessLogic.AuthGuard.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -215,13 +218,20 @@ CLASS Luna.Web.LakproductieHandler INHERITS WebHandler:
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
 
         DEFINE VARIABLE oCacheService AS LakproductieCacheService NO-UNDO.
+        DEFINE VARIABLE oOpvolging    AS LakorderOpvolgingBE       NO-UNDO.
         DEFINE VARIABLE oBody         AS JsonObject               NO-UNDO.
 
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
 
-        oCacheService = NEW LakproductieCacheService().
-        oBody         = oCacheService:GetItems().
+        IF GetPathRemainder(poRequest) EQ "opvolging":u THEN DO:
+            oOpvolging = NEW LakorderOpvolgingBE().
+            oBody = oOpvolging:GetOpvolging().
+        END.
+        ELSE DO:
+            oCacheService = NEW LakproductieCacheService().
+            oBody         = oCacheService:GetItems().
+        END.
 
         WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
 
