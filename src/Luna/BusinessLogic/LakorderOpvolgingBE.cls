@@ -99,7 +99,6 @@ CLASS Luna.BusinessLogic.LakorderOpvolgingBE:
             WHERE bProduction.aantal GT 0 AND bProduction.aantal NE ?,
             FIRST bLine NO-LOCK WHERE bLine.bonnr EQ bProduction.bonnr
               AND bLine.lijnnr EQ bProduction.blijnnr
-              AND bLine.artnr NE "":u AND bLine.artnr NE ?
               AND bLine.kolomtitel EQ FALSE AND bLine.infolijn EQ FALSE AND bLine.subtotaal EQ FALSE,
             FIRST bBon NO-LOCK WHERE bBon.bonnr EQ bLine.bonnr,
             FIRST bProduct NO-LOCK WHERE bProduct.artnr EQ bProduction.artnr
@@ -107,10 +106,14 @@ CLASS Luna.BusinessLogic.LakorderOpvolgingBE:
 
             cParentKey = STRING(bLine.bonnr) + "/":u + STRING(bLine.lijnnr).
             IF NOT oParents:Has(cParentKey) THEN DO:
-                FIND bParentProduct NO-LOCK WHERE bParentProduct.artnr EQ bLine.artnr NO-ERROR.
-                cParentCoating = (IF AVAILABLE bParentProduct THEN bParentProduct.led-coating ELSE ?).
+                cParentCoating = ?.
+                IF bLine.artnr NE "":u AND bLine.artnr NE ? THEN DO:
+                    FIND bParentProduct NO-LOCK WHERE bParentProduct.artnr EQ bLine.artnr NO-ERROR.
+                    IF AVAILABLE bParentProduct THEN cParentCoating = bParentProduct.led-coating.
+                END.
                 AddDemand(oDemand, NewSourceRow(bLine.bonnr, bLine.lijnnr, ?,
-                    bLine.artnr, bLine.omschr, cParentCoating, CoatingSupplier(cParentCoating))).
+                    (IF bLine.artnr EQ ? THEN "":u ELSE bLine.artnr),
+                    bLine.omschr, cParentCoating, CoatingSupplier(cParentCoating))).
                 oParents:Add(cParentKey, TRUE).
             END.
 

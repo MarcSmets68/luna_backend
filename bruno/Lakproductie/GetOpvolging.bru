@@ -30,9 +30,13 @@ tests {
     for (const row of teBestellen) {
       expect(row.bonnr).to.be.a("number");
       expect(row.blijnnr).to.be.a("number");
+      expect(row.artnr).to.be.a("string");
       if (row.productielijnnr !== null) {
         expect(row.productielijnnr).to.be.a("number");
         expect(parents.has([row.bonnr, row.blijnnr].join("/"))).to.equal(true);
+      } else if (row.artnr === "") {
+        expect(row.behandeling).to.equal(null);
+        expect(row.leverancier).to.equal(null);
       }
       expect(row.relatieTotKlantorderregel).to.equal(null);
       expect(row.productiedeadline).to.equal(null);
@@ -66,9 +70,10 @@ docs {
   Demand candidates use the existing coating article eligibility with
   positive source quantity, not the legacy status or inferred remainder.
   Production lines retain separate keys and include the parent as context
-  even when it is not independently eligible; replace/supplement semantics
-  are unknown. Linked purchases are grouped by neither bon line nor
-  supplier: each (ordnr, ordlijnnr) remains separate.
+  even when it is not independently eligible or has no article number.
+  Article-free parents have an empty artnr and null coating/supplier;
+  replace/supplement semantics are unknown. Linked purchases are grouped by
+  neither bon line nor supplier: each (ordnr, ordlijnnr) remains separate.
 
   A purchase requires a real bonlijn via (ordlijn.bonnr, ordlijn.blijnnr)
   and an eligible coating article. Only an exact production key plus
