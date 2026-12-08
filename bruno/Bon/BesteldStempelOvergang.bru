@@ -1,0 +1,87 @@
+meta {
+  name: BesteldStempelOvergang
+  type: http
+  seq: 102
+}
+
+post {
+  url: {{baseUrl}}/web/klant
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "klnr": {{besteldTestKlnr}},
+    "naam": "ZTEST-BESTELD-STEMPEL"
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:pre-request {
+  bru.setVar("besteldTestKlnr", 90000000 + Math.floor(Math.random() * 10000000));
+}
+
+script:post-response {
+  if (res.status !== 201) throw new Error("Could not create the test customer");
+
+  const axios = require("axios");
+  const api = axios.create({
+    baseURL: bru.getEnvVar("baseUrl") + "/web",
+    headers: { "X-Auth-Token": bru.getVar("authToken") }
+  });
+  const klant = "/klant/" + res.body.klnr;
+  let bon;
+  const lines = [];
+  const assertBesteld = async (expected, step) => {
+    const { data } = await api.get(klant + "/uitgebreid");
+    if (data.besteld !== expected) {
+      throw new Error(step + ": expected besteld=" + expected + ", got " + data.besteld);
+    }
+  };
+
+  try {
+    await api.put(klant + "/uitgebreid", { besteld: 7 });
+    const { data: created } = await api.post("/bon", {
+      type: "TEST", klnr: res.body.klnr, munt: "EUR", bedrag: 999
+    });
+    bon = "/bon/" + created.bonnr;
+    if (created.stempel !== "O") throw new Error("Expected a new bon in status O");
+    await assertBesteld(7, "header created");
+
+    for (const bedrag of [12.5, 20.5]) {
+      const { data: line } = await api.post(bon + "/lijn", { bedrag, teLeveren: 0 });
+      lines.push(bon + "/lijn/" + line.lijnnr);
+    }
+    await assertBesteld(7, "lines saved on open bon");
+
+    await api.put(bon, { stempel: "V", bedrag: 999 });
+    await assertBesteld(40, "O to V");
+    await api.put(bon, { stempel: "V" });
+    await api.put(bon, { stempel: "B" });
+    await assertBesteld(40, "repeat/update processed status");
+
+    await api.post(bon + "/annuleer");
+    await assertBesteld(7, "cancel");
+  } finally {
+    for (const line of lines) await api.delete(line);
+    if (bon) await api.delete(bon);
+    await api.delete(klant);
+  }
+}
+
+docs {
+  Test database only. Creates and removes its own customer, bon and lines.
+  Assumes the standard EUR rate of 1. Books the stored line amounts once
+  on processing, not the submitted header amount or the delivery quantity.
+  Cancelling restores the customer's original besteld value.
+}

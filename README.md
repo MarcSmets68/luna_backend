@@ -761,6 +761,12 @@ via this API on create/update: `bonnr` is assigned server-side, and
 (not yet exposed here). Sending them in a POST/PUT body is accepted but has
 no effect - the response always reflects the server-computed values.
 
+`POST /web/bon` creates only the header. After the lines are saved, a
+`PUT /web/bon/{bonnr}` that moves `stempel` from `O` to `V`, `B` or `D`
+adds the sum of the saved line amounts to `klant.besteld`, converted using
+the bon's currency. Repeating the processed status does not book it again.
+Cancellation subtracts the current saved line amounts on the same basis.
+
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 Unlike `/web/klant` and `/web/offerte`, invalid (non-numeric) `klnr`,
 `page` or `pageSize` on the list endpoint return `400` rather than
