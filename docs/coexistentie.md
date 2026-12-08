@@ -51,7 +51,7 @@ Noteer per schrijfactie in de module-doc: **V12-programma + regel(s)** → **Lun
 
 ## 5. Testen
 
-- CI (MarcDev) en manueel testen (MarcTest) delen nu `LunaNew`. Zodra schrijvende endpoints
+- CI en manueel testen delen MarcTest en de test-DB `LunaNew`. Zodra schrijvende endpoints
   geautomatiseerd getest worden: aparte DB-kopie voor CI.
 - Pariteitscheck per schrijfactie: zelfde scenario in V12 en Luna web, daarna de betrokken
   records vergelijken (veld per veld, inclusief neveneffecten).

@@ -1,0 +1,26 @@
+meta {
+  name: GetInvalidLijnnr
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/web/offerte/1/1/lijn/abc
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.message: eq Invalid lijnnr abc
+  res.body.error.code: eq 400
+}
+
+docs {
+  A non-numeric lijnnr path segment returns 400 before any record lookup.
+}
