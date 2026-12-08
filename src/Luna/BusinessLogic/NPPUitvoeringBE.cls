@@ -234,7 +234,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         IF pcMode EQ "sikta":u OR pcMode EQ "fur":u THEN
             FOR EACH bPart NO-LOCK WHERE bPart.bonnr EQ bLine.bonnr AND bPart.blijnnr EQ bLine.lijnnr:
                 FIND bComponent NO-LOCK WHERE bComponent.artnr EQ bPart.artnr NO-ERROR.
-                IF NOT AVAILABLE bComponent OR (bComponent.led_montage NE TRUE AND bPart.swEffectief NE TRUE) THEN
+                IF NOT AVAILABLE bComponent OR (bComponent.type NE "led_montage":u AND bPart.swEffectief NE TRUE) THEN
                     UNDO, THROW NEW AppError("Bevestig eerst de reservering van de productieonderdelen.":u, 409).
             END.
     END METHOD.
@@ -434,7 +434,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
                 AND bOrderLine.blijnnr EQ bPart.blijnnr AND bOrderLine.volgnr EQ bPart.lijnnr) THEN
                 UNDO, THROW NEW AppError("Een actieve inkooplink blokkeert het verwijderen van het productieonderdeel.":u, 409).
 
-            IF bComponent.led_montage NE TRUE THEN DO:
+            IF bComponent.type NE "led_montage":u THEN DO:
                 IF bPart.swEffectief NE TRUE OR bPart.gereserv EQ ? OR bPart.effectief-gereserv EQ ?
                     OR bComponent.gereserveerd EQ ? OR bPart.gereserv LT dUsed
                     OR bPart.effectief-gereserv LT dUsed OR bComponent.gereserveerd LT dUsed THEN
