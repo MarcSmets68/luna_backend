@@ -171,9 +171,9 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
 
     METHOD PRIVATE VOID LockStatus(INPUT piLed AS INTEGER, INPUT piRow AS INTEGER,
         INPUT pcKind AS CHARACTER):
-        FIND bStatus EXCLUSIVE-LOCK NO-WAIT WHERE bStatus.bonnr EQ bLine.bonnr
+        FIND bStatus WHERE bStatus.bonnr EQ bLine.bonnr
             AND bStatus.groepnr EQ bLine.groepnr AND bStatus.led_lijn EQ piLed
-            AND bStatus.lijnnr EQ piRow NO-ERROR.
+            AND bStatus.lijnnr EQ piRow EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
         IF LOCKED bStatus THEN
             UNDO, THROW NEW AppError("De groepsstatus is in gebruik.":u, 409).
         IF NOT AVAILABLE bStatus THEN
@@ -198,7 +198,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
     METHOD PRIVATE VOID AppendTime(INPUT pcProgramme AS CHARACTER, INPUT pcAction AS CHARACTER,
         INPUT pcActor AS CHARACTER):
         DEFINE VARIABLE iNext AS INTEGER NO-UNDO INITIAL 1.
-        FIND LAST bLast EXCLUSIVE-LOCK NO-WAIT WHERE bLast.artnr EQ bLine.artnr NO-ERROR.
+        FIND LAST bLast WHERE bLast.artnr EQ bLine.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
         IF LOCKED bLast THEN
             UNDO, THROW NEW AppError("De tijdregistratie is in gebruik.":u, 409).
         IF AVAILABLE bLast THEN iNext = bLast.volgnr + 1.
@@ -263,9 +263,9 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
             UNDO, THROW NEW AppError("Onbekende uitvoeringsactie.":u, 400).
 
         DO TRANSACTION:
-            FIND bBon EXCLUSIVE-LOCK NO-WAIT WHERE bBon.bonnr EQ piBon NO-ERROR.
+            FIND bBon WHERE bBon.bonnr EQ piBon EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bBon THEN UNDO, THROW NEW AppError("De bon is in gebruik.":u, 409).
-            FIND bLine EXCLUSIVE-LOCK NO-WAIT WHERE bLine.bonnr EQ piBon AND bLine.lijnnr EQ piLijn NO-ERROR.
+            FIND bLine WHERE bLine.bonnr EQ piBon AND bLine.lijnnr EQ piLijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bLine THEN UNDO, THROW NEW AppError("De bonlijn is in gebruik.":u, 409).
             RequireSelection(piGroep).
             IF bBon.stempel EQ "O":u OR bBon.stempel EQ "D":u OR NOT Eligible(BUFFER bLine, pcMode)
@@ -318,7 +318,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
                 END.
             END CASE.
 
-            FIND bArticle EXCLUSIVE-LOCK NO-WAIT WHERE bArticle.artnr EQ bLine.artnr NO-ERROR.
+            FIND bArticle WHERE bArticle.artnr EQ bLine.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bArticle OR NOT AVAILABLE bArticle THEN
                 UNDO, THROW NEW AppError("Het taakartikel is niet beschikbaar.":u, 409).
 
@@ -410,10 +410,10 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
 
         FOR EACH bPick NO-LOCK WHERE bPick.bonnr EQ bLine.bonnr AND bPick.blijnnr EQ bLine.lijnnr
             BY bPick.artnr BY bPick.lijnnr:
-            FIND bPart EXCLUSIVE-LOCK NO-WAIT WHERE ROWID(bPart) EQ ROWID(bPick) NO-ERROR.
+            FIND bPart WHERE ROWID(bPart) EQ ROWID(bPick) EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bPart OR NOT AVAILABLE bPart THEN
                 UNDO, THROW NEW AppError("Een productieonderdeel is in gebruik of gewijzigd.":u, 409).
-            FIND bComponent EXCLUSIVE-LOCK NO-WAIT WHERE bComponent.artnr EQ bPart.artnr NO-ERROR.
+            FIND bComponent WHERE bComponent.artnr EQ bPart.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bComponent OR NOT AVAILABLE bComponent OR bComponent.artnr EQ bArticle.artnr THEN
                 UNDO, THROW NEW AppError("Een onderdeelartikel is niet beschikbaar voor afboeking.":u, 409).
 
@@ -469,7 +469,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE BUFFER bPrevious FOR artlog.
         DEFINE BUFFER bCurrency FOR munt.
         DEFINE VARIABLE iNext AS INTEGER NO-UNDO INITIAL 1.
-        FIND LAST bPrevious EXCLUSIVE-LOCK NO-WAIT WHERE bPrevious.artnr EQ pbArticle.artnr NO-ERROR.
+        FIND LAST bPrevious WHERE bPrevious.artnr EQ pbArticle.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
         IF LOCKED bPrevious THEN UNDO, THROW NEW AppError("Het voorraadlogboek is in gebruik.":u, 409).
         IF AVAILABLE bPrevious THEN iNext = bPrevious.lijnnr + 1.
         FIND bCurrency NO-LOCK WHERE bCurrency.kode EQ pbArticle.munt NO-ERROR.
