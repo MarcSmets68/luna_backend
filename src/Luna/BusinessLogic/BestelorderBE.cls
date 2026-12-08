@@ -321,10 +321,11 @@ CLASS Luna.BusinessLogic.BestelorderBE:
 
         IF piVolgnr NE ? AND piVolgnr NE 0 THEN
         DO:
-            FIND FIRST bonlijn_productie EXCLUSIVE-LOCK NO-WAIT
+            FIND FIRST bonlijn_productie
                 WHERE bonlijn_productie.bonnr   EQ piBonnr
                   AND bonlijn_productie.blijnnr EQ piBlijnnr
-                  AND bonlijn_productie.lijnnr  EQ piVolgnr NO-ERROR.
+                  AND bonlijn_productie.lijnnr  EQ piVolgnr
+                EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bonlijn_productie THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Productielijn &1/&2/&3 is in gebruik door een andere gebruiker":u,
@@ -334,9 +335,10 @@ CLASS Luna.BusinessLogic.BestelorderBE:
             RETURN.
         END.
 
-        FIND FIRST bonlijn EXCLUSIVE-LOCK NO-WAIT
+        FIND FIRST bonlijn
             WHERE bonlijn.bonnr  EQ piBonnr
-              AND bonlijn.lijnnr EQ piBlijnnr NO-ERROR.
+              AND bonlijn.lijnnr EQ piBlijnnr
+            EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
         IF LOCKED bonlijn THEN
             UNDO, THROW NEW Progress.Lang.AppError(
                 SUBSTITUTE("Klantorderlijn &1/&2 is in gebruik door een andere gebruiker":u,
@@ -762,7 +764,7 @@ CLASS Luna.BusinessLogic.BestelorderBE:
         EMPTY TEMP-TABLE ttLijnKey.
 
         DO TRANSACTION:
-            FIND FIRST bBestelorder EXCLUSIVE-LOCK NO-WAIT WHERE bBestelorder.ordnr EQ piOrdnr NO-ERROR.
+            FIND FIRST bBestelorder WHERE bBestelorder.ordnr EQ piOrdnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bBestelorder THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bestelorder &1 is in gebruik door een andere gebruiker":u, piOrdnr), 409).
@@ -813,9 +815,10 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                         END.
 
                         FOR EACH ttLijnKey NO-LOCK:
-                            FIND FIRST ordlijn EXCLUSIVE-LOCK NO-WAIT
+                            FIND FIRST ordlijn
                                 WHERE ordlijn.ordnr  EQ piOrdnr
-                                  AND ordlijn.lijnnr EQ ttLijnKey.lijnnr NO-ERROR.
+                                  AND ordlijn.lijnnr EQ ttLijnKey.lijnnr
+                                EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                             IF LOCKED ordlijn THEN
                                 UNDO, THROW NEW Progress.Lang.AppError(
                                     SUBSTITUTE("Orderlijn &1/&2 is in gebruik door een andere gebruiker":u,
@@ -867,7 +870,7 @@ CLASS Luna.BusinessLogic.BestelorderBE:
         EMPTY TEMP-TABLE ttLijnKey.
 
         DO TRANSACTION:
-            FIND FIRST bBestelorder EXCLUSIVE-LOCK NO-WAIT WHERE bBestelorder.ordnr EQ piOrdnr NO-ERROR.
+            FIND FIRST bBestelorder WHERE bBestelorder.ordnr EQ piOrdnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bBestelorder THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bestelorder &1 is in gebruik door een andere gebruiker":u, piOrdnr), 409).
@@ -900,9 +903,10 @@ CLASS Luna.BusinessLogic.BestelorderBE:
             dNetTotal = 0.
 
             FOR EACH ttLijnKey NO-LOCK:
-                FIND FIRST ordlijn EXCLUSIVE-LOCK NO-WAIT
+                FIND FIRST ordlijn
                     WHERE ordlijn.ordnr  EQ piOrdnr
-                      AND ordlijn.lijnnr EQ ttLijnKey.lijnnr NO-ERROR.
+                      AND ordlijn.lijnnr EQ ttLijnKey.lijnnr
+                    EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED ordlijn THEN
                     UNDO, THROW NEW Progress.Lang.AppError(
                         SUBSTITUTE("Orderlijn &1/&2 is in gebruik door een andere gebruiker":u,
@@ -916,7 +920,7 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                 DO:
                     dNetTotal = dNetTotal + (dLineRest * (ordlijn.vprijs * (1 - (ordlijn.korting / 100)))).
 
-                    FIND FIRST artikel EXCLUSIVE-LOCK NO-WAIT WHERE artikel.artnr EQ ordlijn.artnr NO-ERROR.
+                    FIND FIRST artikel WHERE artikel.artnr EQ ordlijn.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                     IF LOCKED artikel THEN
                         UNDO, THROW NEW Progress.Lang.AppError(
                             SUBSTITUTE("Artikel &1 is in gebruik door een andere gebruiker":u, ordlijn.artnr), 409).
@@ -934,7 +938,7 @@ CLASS Luna.BusinessLogic.BestelorderBE:
 
             IF cOldStempel NE "O":u AND dNetTotal NE 0 THEN
             DO:
-                FIND FIRST lever EXCLUSIVE-LOCK NO-WAIT WHERE lever.levnr EQ bBestelorder.levnr NO-ERROR.
+                FIND FIRST lever WHERE lever.levnr EQ bBestelorder.levnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED lever THEN
                     UNDO, THROW NEW Progress.Lang.AppError(
                         SUBSTITUTE("Leverancier &1 is in gebruik door een andere gebruiker":u, bBestelorder.levnr), 409).
@@ -947,9 +951,10 @@ CLASS Luna.BusinessLogic.BestelorderBE:
 
             IF cOpm NE "":u THEN
             DO:
-                FIND FIRST bAnnulatie EXCLUSIVE-LOCK NO-WAIT
+                FIND FIRST bAnnulatie
                     WHERE bAnnulatie.ordnr EQ piOrdnr
-                      AND bAnnulatie.datum EQ TODAY NO-ERROR.
+                      AND bAnnulatie.datum EQ TODAY
+                    EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bAnnulatie THEN
                     UNDO, THROW NEW Progress.Lang.AppError(
                         SUBSTITUTE("Annulatieregistratie voor bestelorder &1 is in gebruik door een andere gebruiker":u, piOrdnr), 409).
