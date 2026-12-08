@@ -6,7 +6,6 @@ function Get-MarcTestUitvoeringConfig {
 
     $route = '/npp/taken'
     $handlerClass = 'Luna.Web.NPPUitvoeringHandler'
-    $marker = '# Managed by Luna deploy: NPP uitvoering'
     # Round-trip the original bytes, including a UTF-8 BOM and legacy characters.
     $encoding = [Text.Encoding]::GetEncoding(28591)
     $original = [IO.File]::ReadAllBytes($PropertiesPath)
@@ -65,16 +64,10 @@ function Get-MarcTestUitvoeringConfig {
             }
             return
         }
-        $markerLine = $lines[$entry.Line - 1].Trim()
-        if ($entry.Line -le $sectionStart + 1 -or $markerLine -notin @($marker, "$marker (shifted)")) {
-            throw "The build lacks $handlerClass, but $route has an unmanaged registration."
+        foreach ($later in $handlers | Where-Object Number -GT $entry.Number) {
+            $lines[$later.Line] = $lines[$later.Line] -replace '^(\s*handler)[0-9]+(?=\s*=)', ('${1}' + ($later.Number - 1))
         }
-        if ($markerLine -eq "$marker (shifted)") {
-            foreach ($later in $handlers | Where-Object Number -GT $entry.Number) {
-                $lines[$later.Line] = $lines[$later.Line] -replace '^(\s*handler)[0-9]+(?=\s*=)', ('${1}' + ($later.Number - 1))
-            }
-        }
-        $lines.RemoveRange($entry.Line - 1, 2)
+        $lines.RemoveAt($entry.Line)
     } else {
         $lastHandler = $handlers | Sort-Object Number | Select-Object -Last 1
         $newLine = if ($lines[$sectionStart].EndsWith("`r`n")) { "`r`n" } else { "`n" }
@@ -84,14 +77,12 @@ function Get-MarcTestUitvoeringConfig {
             foreach ($entry in $handlers | Where-Object Number -GE $number) {
                 $lines[$entry.Line] = $lines[$entry.Line] -replace '^(\s*handler)[0-9]+(?=\s*=)', ('${1}' + ($entry.Number + 1))
             }
-            $marker += ' (shifted)'
         } else {
             $number = if ($lastHandler) { $lastHandler.Number + 1 } else { 1 }
             $insertAt = $sectionEnd
         }
         if (-not $lines[$insertAt - 1].EndsWith("`n")) { $lines[$insertAt - 1] += $newLine }
-        $lines.Insert($insertAt, "$marker$newLine")
-        $lines.Insert($insertAt + 1, "handler$number=${handlerClass}: $route$newLine")
+        $lines.Insert($insertAt, "handler$number=${handlerClass}: $route$newLine")
     }
 
     return [pscustomobject]@{ Original = $original; Updated = $encoding.GetBytes(($lines -join '')) }

@@ -460,8 +460,10 @@ included. See [scope and parity checks](docs/modules/npp-reservaties.md).
 MarcTest's deploy registers `Luna.Web.NPPUitvoeringHandler: /npp/taken` in
 `[MarcTest.ROOT.WEB]` when the deployed build contains the handler. It backs up
 `openedge.properties` before changing it, and restores the backup if the
-deployment rolls back. Deploys of older builds remove only Luna's managed
-registration, not hand-maintained entries. This is active once the deploy
+deployment rolls back. Deploys of older builds remove only the registration for
+the missing 3A handler. Existing handler order is retained, shifting numbers
+only when needed. The deploy preserves the file encoding, BOM and line
+endings. This is active once the deploy
 script is on the workflow's default branch. `/web/npp/planning` and
 `/web/npp/productietijd` remain GET-only.
 

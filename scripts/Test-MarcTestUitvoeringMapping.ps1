@@ -27,7 +27,7 @@ try {
     $update = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true
     $registered = $encoding.GetString($update.Updated)
     $expected = $original.Replace('handler3=Luna.Web.NPPGenericHandler',
-        "# Managed by Luna deploy: NPP uitvoering (shifted)`r`nhandler3=$route`r`nhandler4=Luna.Web.NPPGenericHandler").
+        "handler3=$route`r`nhandler4=Luna.Web.NPPGenericHandler").
         Replace('handler4=Luna.Web.DefaultHandler', 'handler5=Luna.Web.DefaultHandler')
     Assert-Equal $registered $expected 'insert before broad mappings with no other section or encoding changes'
     Assert-Equal ($encoding.GetString($update.Original)) $original 'retain original for backup'
@@ -43,18 +43,30 @@ try {
     Assert-Equal (Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $false) $null 'older build needs no change'
     $update = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true
     Assert-Equal ($encoding.GetString($update.Updated)) (
-        $noCatchAll + "# Managed by Luna deploy: NPP uitvoering`nhandler2=$route`n") 'append after specific mappings'
+        $noCatchAll + "handler2=$route`n") 'append after specific mappings'
 
     $pattern = 'handler2=Other.Handler: /{module: npp}/.*'
     [IO.File]::WriteAllBytes($config, $encoding.GetBytes($noCatchAll + "$pattern`n"))
     $update = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true
     Assert-Equal ($encoding.GetString($update.Updated)) ($noCatchAll +
-        "# Managed by Luna deploy: NPP uitvoering (shifted)`nhandler2=$route`n" +
+        "handler2=$route`n" +
         "$($pattern.Replace('handler2=', 'handler3='))`n") 'precede a generic PASOE path parameter and regex'
 
     [IO.File]::WriteAllBytes($config, $encoding.GetBytes($noCatchAll + "handler2=$route`n"))
     Assert-Equal (Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true) $null 'keep existing mapping'
-    Assert-Throws { Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $false } 'unmanaged registration'
+    $update = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $false
+    Assert-Equal ($encoding.GetString($update.Updated)) $noCatchAll 'remove only the registration for the missing 3A class'
+
+    $crlf = "[MarcTest.ROOT.WEB]`r`nhandler1=Luna.Web.TestHandler: /test`r`n"
+    foreach ($originalEncoding in @([Text.UTF8Encoding]::new($true), [Text.UTF8Encoding]::new($false), $encoding)) {
+        $before = $crlf + "# caf$([char]233)`r`n[Other.ROOT.WEB]`r`n"
+        $after = $before.Replace('[Other.ROOT.WEB]', "handler2=$route`r`n[Other.ROOT.WEB]")
+        $originalBytes = $originalEncoding.GetPreamble() + $originalEncoding.GetBytes($before)
+        $expectedBytes = $originalEncoding.GetPreamble() + $originalEncoding.GetBytes($after)
+        [IO.File]::WriteAllBytes($config, $originalBytes)
+        $update = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true
+        Assert-Equal ([Convert]::ToBase64String($update.Updated)) ([Convert]::ToBase64String($expectedBytes)) 'one CRLF line, all original bytes and BOM preserved'
+    }
 
     [IO.File]::WriteAllBytes($config, $encoding.GetBytes($noCatchAll + "handler2=Other.Handler: /npp/taken`n"))
     Assert-Throws { Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true } 'Conflicting PASOE registration'
