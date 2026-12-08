@@ -59,7 +59,9 @@ script:post-response {
     await assertBesteld(7, "header created");
 
     for (const bedrag of [12.5, 20.5]) {
-      const { data: line } = await api.post(bon + "/lijn", { bedrag, teLeveren: 0 });
+      const { data: line } = await api.post(bon + "/lijn", {
+        bedrag, teLeveren: 2, vprijs: 5, korting: 10
+      });
       lines.push(bon + "/lijn/" + line.lijnnr);
     }
     await assertBesteld(7, "lines saved on open bon");
@@ -71,7 +73,7 @@ script:post-response {
     await assertBesteld(40, "repeat/update processed status");
 
     await api.post(bon + "/annuleer");
-    await assertBesteld(7, "cancel");
+    await assertBesteld(22, "cancel subtracts 2 * (2 * 5 * 0.9)");
   } finally {
     for (const line of lines) await api.delete(line);
     if (bon) await api.delete(bon);
@@ -83,5 +85,6 @@ docs {
   Test database only. Creates and removes its own customer, bon and lines.
   Assumes the standard EUR rate of 1. Books the stored line amounts once
   on processing, not the submitted header amount or the delivery quantity.
-  Cancelling restores the customer's original besteld value.
+  Cancellation subtracts the legacy value of the undelivered quantity,
+  including the line discount, rather than the saved line amounts.
 }

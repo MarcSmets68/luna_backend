@@ -765,7 +765,9 @@ no effect - the response always reflects the server-computed values.
 `PUT /web/bon/{bonnr}` that moves `stempel` from `O` to `V`, `B` or `D`
 adds the sum of the saved line amounts to `klant.besteld`, converted using
 the bon's currency. Repeating the processed status does not book it again.
-Cancellation subtracts the current saved line amounts on the same basis.
+Cancellation keeps the legacy formula: it subtracts the currency-converted
+sum of `te-leveren * vprijs * (1 - korting / 100)` for non-delivered,
+non-held lines.
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 Unlike `/web/klant` and `/web/offerte`, invalid (non-numeric) `klnr`,

@@ -346,7 +346,7 @@ CLASS Luna.BusinessLogic.BonBE:
             ApplyFields( INPUT poBody, BUFFER bon ).
 
             IF cOldStempel EQ "O":u AND LOOKUP(bon.stempel, "V,B,D":u) GT 0 THEN
-                AdjustKlantBesteld( BUFFER bon, INPUT 1 ).
+                AdjustKlantBesteld( BUFFER bon, INPUT SumNettoBonlijnen(piBonnr), INPUT 1 ).
 
             CREATE ttBon.
             CopyToTt( BUFFER bon, BUFFER ttBon ).
@@ -655,18 +655,23 @@ CLASS Luna.BusinessLogic.BonBE:
     /*------------------------------------------------------------------------------
         Purpose: Releases the reservation (both besteld-kl and
                  gereserveerd, per ReleaseReservationForLijn above) for
-                 every non-deleted, non-hold bonlijn of the given bon.
+                 every non-deleted, non-hold bonlijn of the given bon and
+                 accumulates the legacy net value of the undelivered quantity.
                  Port of the legacy annul-bon loop (Bon.w, lines 10455-10540),
                  updated per the bon-auto-reservering
                  design doc §6.1 to release from both fields (not just
                  besteld-kl) using bonlijn.gereserv (not bonlijn.te-leveren)
                  as the release amount.
     ------------------------------------------------------------------------------*/
-    METHOD PRIVATE VOID ReleaseReservationsForBon( BUFFER pbBon FOR bon ):
+    METHOD PRIVATE VOID ReleaseReservationsForBon( BUFFER pbBon FOR bon, OUTPUT pdWsNet AS DECIMAL ):
+
+        pdWsNet = 0.
 
         FOR EACH bonlijn OF pbBon
             WHERE bonlijn.stempel NE "D":u
               AND bonlijn.hold EQ FALSE EXCLUSIVE-LOCK:
+
+            pdWsNet = pdWsNet + (bonlijn.te-leveren * (bonlijn.vprijs * (1 - (bonlijn.korting / 100)))).
 
             ReleaseReservationForLijn( BUFFER bonlijn, BUFFER pbBon ).
         END.
@@ -674,19 +679,26 @@ CLASS Luna.BusinessLogic.BonBE:
     END METHOD.
 
     /*------------------------------------------------------------------------------
-        Purpose: Books or reverses the persisted net line amounts
+        Purpose: Sums the persisted net line amounts
                  (ws-nettofac in the normal LstBon.p save path).
     ------------------------------------------------------------------------------*/
-    METHOD PRIVATE VOID AdjustKlantBesteld( BUFFER pbBon FOR bon, INPUT piSign AS INTEGER ):
+    METHOD PRIVATE DECIMAL SumNettoBonlijnen( INPUT piBonnr AS INTEGER ):
 
-        DEFINE VARIABLE dNetto    AS DECIMAL NO-UNDO.
-        DEFINE VARIABLE dWsBedrag AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
 
-        FOR EACH bonlijn OF pbBon SHARE-LOCK:
+        FOR EACH bonlijn SHARE-LOCK WHERE bonlijn.bonnr EQ piBonnr:
             dNetto = dNetto + bonlijn.bedrag.
         END.
 
-        dWsBedrag = ConvertToOrderCurrency(dNetto, pbBon.munt).
+        RETURN dNetto.
+
+    END METHOD.
+
+    METHOD PRIVATE VOID AdjustKlantBesteld( BUFFER pbBon FOR bon, INPUT pdNetto AS DECIMAL, INPUT piSign AS INTEGER ):
+
+        DEFINE VARIABLE dWsBedrag AS DECIMAL NO-UNDO.
+
+        dWsBedrag = ConvertToOrderCurrency(pdNetto, pbBon.munt).
         IF dWsBedrag EQ 0 THEN
             RETURN.
 
@@ -720,12 +732,14 @@ CLASS Luna.BusinessLogic.BonBE:
                  pbesteld-kl, incl. BOM sub-components), reduces
                  klant.besteld by the released order value, zeroes the bon
                  amount fields (except tot-btw) and sets stempel to "O".
-                 Uses the same value basis as UpdateBon when reversing
-                 klant.besteld.
+                 Uses the legacy undelivered value for klant.besteld
+                 (Bon.w:10554-10556).
         Errors : AppError code 404 - bonnr not found.
                  AppError code 409 - bon.stempel is neither "V" nor "B".
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE AnnuleerBon( INPUT piBonnr AS INTEGER ):
+
+        DEFINE VARIABLE dWsNet AS DECIMAL NO-UNDO.
 
         EMPTY TEMP-TABLE ttBon.
 
@@ -740,8 +754,8 @@ CLASS Luna.BusinessLogic.BonBE:
                         piBonnr, bon.stempel), 409).
 
             ClearBedragVelden( BUFFER bon ).
-            ReleaseReservationsForBon( BUFFER bon ).
-            AdjustKlantBesteld( BUFFER bon, INPUT -1 ).
+            ReleaseReservationsForBon( BUFFER bon, OUTPUT dWsNet ).
+            AdjustKlantBesteld( BUFFER bon, INPUT dWsNet, INPUT -1 ).
 
             bon.stempel = "O":u.
 
