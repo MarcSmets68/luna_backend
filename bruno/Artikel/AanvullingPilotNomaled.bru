@@ -5,7 +5,7 @@ meta {
 }
 
 get {
-  url: {{baseUrl}}/web/artikel/aanvulling/snapshot?groep=Nomaled&levnr=272
+  url: {{baseUrl}}/web/artikel/aanvulling/snapshot?groep=NOMA&levnr=272
   body: none
   auth: none
 }
@@ -20,13 +20,13 @@ assert {
 }
 
 tests {
-  test("Returns a snapshot scoped to Nomaled and Roevens, even if empty", function () {
+  test("Returns a snapshot scoped to group NOMA (Nomaled) and Roevens, even if empty", function () {
     const body = res.getBody();
     expect(body.items).to.be.an("array");
     expect(body.afgekapt).to.be.a("boolean");
     expect(Number.isFinite(Date.parse(body.peildatum))).to.equal(true);
     for (const row of body.items) {
-      expect(row.groep.toUpperCase()).to.equal("NOMALED");
+      expect(row.groep.toUpperCase()).to.equal("NOMA");
       expect(row.leverancierNr).to.equal(272);
       expect(row.stock).to.equal(true);
       expect(row.geblokkeerd).to.equal(false);

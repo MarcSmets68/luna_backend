@@ -528,7 +528,7 @@ Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 `GET /web/artikel/aanvulling/snapshot?groep=…&levnr=…` reads active, unblocked
 stock articles for one exact group and one supplier. Both parameters are
 required; invalid or missing scope returns 400. The pilot scope is group
-`Nomaled` and supplier Roevens (`levnr=272`). The response contains
+`NOMA` (Nomaled) and supplier Roevens (`levnr=272`). The response contains
 `items`, `peildatum` (ISO timestamp at the start of the read), and `afgekapt`
 (true when there are more than 5,000 matches). A truncated snapshot does not
 represent a complete ranking. External quantities are separate from internal
