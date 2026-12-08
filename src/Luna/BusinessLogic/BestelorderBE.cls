@@ -336,7 +336,7 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Productielijn &1/&2/&3 is in gebruik door een andere gebruiker":u,
                         piBonnr, piBlijnnr, piVolgnr), 409).
-            IF AVAILABLE bonlijn_productie AND bonlijn_productie.artnr EQ pcArtnr THEN
+            IF AVAILABLE bonlijn_productie AND (pdDelta LT 0 OR bonlijn_productie.artnr EQ pcArtnr) THEN
                 bonlijn_productie.besteld = MAXIMUM(0, bonlijn_productie.besteld + pdDelta).
             RETURN.
         END.
