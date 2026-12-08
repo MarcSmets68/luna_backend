@@ -50,3 +50,7 @@ A non-fixed factor of 2 on the same BOM still consumes 20 of that component.
 Retry finish and verify no second movement. On a separate approved case,
 verify a previously produced line or an unmatched fixed balance gives 409 and
 does not change component stock or time on the rejected action.
+In an approved two-session test, lock a required production component in the
+first session and attempt finish in the second. Expect 409 without output or
+time writes. Once finish has locked that component, a competing
+`DeleteProductieLijn` cannot delete it before consumption.

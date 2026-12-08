@@ -448,14 +448,22 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
             UNDO, THROW NEW AppError("Het te produceren saldo is gewijzigd. Stop en start de taak opnieuw.":u, 409).
 
         FOR EACH bRequired NO-LOCK WHERE bRequired.artnr EQ bArticle.artnr:
-            IF NOT CAN-FIND(FIRST bPart WHERE bPart.bonnr EQ bLine.bonnr
+            FIND FIRST bPart WHERE bPart.bonnr EQ bLine.bonnr
                 AND bPart.blijnnr EQ bLine.lijnnr AND bPart.artnr EQ bRequired.l-artnr
-                AND bPart.lijnnr EQ bRequired.lijnnr)
-                AND (CAN-FIND(FIRST bDuplicate WHERE bDuplicate.artnr EQ bRequired.artnr
-                         AND bDuplicate.l-artnr EQ bRequired.l-artnr AND bDuplicate.lijnnr NE bRequired.lijnnr)
-                     OR NOT CAN-FIND(FIRST bPart WHERE bPart.bonnr EQ bLine.bonnr
-                         AND bPart.blijnnr EQ bLine.lijnnr AND bPart.artnr EQ bRequired.l-artnr)) THEN
+                AND bPart.lijnnr EQ bRequired.lijnnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bPart THEN
+                UNDO, THROW NEW AppError("Een productieonderdeel is in gebruik of gewijzigd.":u, 409).
+            IF NOT AVAILABLE bPart AND NOT CAN-FIND(FIRST bDuplicate WHERE bDuplicate.artnr EQ bRequired.artnr
+                AND bDuplicate.l-artnr EQ bRequired.l-artnr AND bDuplicate.lijnnr NE bRequired.lijnnr) THEN DO:
+                FIND FIRST bPart WHERE bPart.bonnr EQ bLine.bonnr
+                    AND bPart.blijnnr EQ bLine.lijnnr AND bPart.artnr EQ bRequired.l-artnr
+                    EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bPart THEN
+                    UNDO, THROW NEW AppError("Een productieonderdeel is in gebruik of gewijzigd.":u, 409).
+            END.
+            IF NOT AVAILABLE bPart THEN
                 UNDO, THROW NEW AppError("Een BOM-onderdeel ontbreekt op de productiebonlijn.":u, 409).
+            RELEASE bPart.
         END.
 
         FOR EACH bPick NO-LOCK WHERE bPick.bonnr EQ bLine.bonnr AND bPick.blijnnr EQ bLine.lijnnr
