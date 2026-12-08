@@ -85,6 +85,7 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
        is the mount point we strip off PathInfo to find the remaining path
        segments. */
     DEFINE PRIVATE VARIABLE cMountPoint AS CHARACTER NO-UNDO INITIAL "/artikel":u.
+    DEFINE PRIVATE VARIABLE cAanvullingPath AS CHARACTER NO-UNDO INITIAL "aanvulling/snapshot":u.
 
     /*------------------------------------------------------------------------------
         Purpose: Extracts the artnr for PUT/DELETE, preferring the URL path
@@ -300,6 +301,9 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
 
+        IF cRemainder EQ cAanvullingPath THEN
+            RETURN HandleGetAanvulling(poRequest).
+
         IF iSegCount GE 2 THEN
         DO:
             /* GET /artikel/{artnr}/beschikbaarheid or /artikel/{artnr}/artlog */
@@ -408,6 +412,30 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
             HandleAppError(oAppError).
             RETURN 0.
         END CATCH.
+
+    END METHOD.
+
+    METHOD PRIVATE INTEGER HandleGetAanvulling( INPUT poRequest AS IWebRequest ):
+
+        DEFINE VARIABLE cGroep   AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cLevnr   AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iLevnr   AS INTEGER   NO-UNDO.
+        DEFINE VARIABLE oService AS ArtikelBE NO-UNDO.
+
+        cGroep = TRIM(QueryParamHelper:GetQueryValue(poRequest, "groep":u)).
+        cLevnr = TRIM(QueryParamHelper:GetQueryValue(poRequest, "levnr":u)).
+        IF cLevnr NE "":u AND TRIM(cLevnr, "0123456789":u) EQ "":u THEN
+            iLevnr = INTEGER(cLevnr) NO-ERROR.
+
+        IF cGroep EQ "":u OR ERROR-STATUS:ERROR OR iLevnr EQ ? OR iLevnr LE 0 THEN
+        DO:
+            WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "groep and a positive integer levnr are required":u).
+            RETURN 0.
+        END.
+
+        oService = NEW ArtikelBE().
+        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oService:GetAanvulling(cGroep, iLevnr)).
+        RETURN 0.
 
     END METHOD.
 
@@ -530,6 +558,9 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
 
+        IF GetPathRemainder(poRequest) EQ cAanvullingPath THEN
+            RETURN HandleNotAllowedMethod(poRequest).
+
         oService = NEW ArtikelBE().
         oReqBody = GetJsonBody(poRequest).
 
@@ -562,6 +593,9 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
 
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
+
+        IF GetPathRemainder(poRequest) EQ cAanvullingPath THEN
+            RETURN HandleNotAllowedMethod(poRequest).
 
         cArtnr = GetArtnrFromPathOrQuery(poRequest).
 
@@ -603,6 +637,9 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
 
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
+
+        IF GetPathRemainder(poRequest) EQ cAanvullingPath THEN
+            RETURN HandleNotAllowedMethod(poRequest).
 
         cArtnr = GetArtnrFromPathOrQuery(poRequest).
 

@@ -1,0 +1,20 @@
+meta {
+  name: AanvullingScopeVerplicht
+  type: http
+  seq: 39
+}
+
+get {
+  url: {{baseUrl}}/web/artikel/aanvulling/snapshot
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+}

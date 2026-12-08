@@ -550,6 +550,19 @@ Write requests return 409 immediately if another session holds a required
 record lock. This is distinct from 404 for a missing record. See
 [transaction and lock rules](docs/coexistentie.md#4-transacties-en-locks).
 
+### Replenishment pilot snapshot
+
+`GET /web/artikel/aanvulling/snapshot?groep=…&levnr=…` reads active, unblocked
+stock articles for one exact group and one supplier. Both parameters are
+required; invalid or missing scope returns 400. The pilot scope is group
+`NOMA` (Nomaled) and supplier Roevens (`levnr=272`). The response contains
+`items`, `peildatum` (ISO timestamp at the start of the read), and `afgekapt`
+(true when there are more than 5,000 matches). A truncated snapshot does not
+represent a complete ranking. External quantities are separate from internal
+quantities. No confirmed source exists for a deliberately set zero minimum,
+open purchasing quantity, or a promised delivery date:
+`minimumBewustIngesteld`, `openInkoop`, and `bevestigdeLeverdatum` are null.
+
 ### Fase 1 voorraad-verrijking (`docs/architecture/voorraad-fase1-ontwerp.md`)
 Every list/detail row now also carries: `voorraadExtern` (`x-aantal`),
 `gereserveerd`, `gereserveerdExtern` (`x-gereserveerd`), `beschikbaar`

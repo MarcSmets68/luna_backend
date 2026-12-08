@@ -1,0 +1,35 @@
+meta {
+  name: AanvullingSnapshot
+  type: http
+  seq: 38
+}
+
+get {
+  url: {{baseUrl}}/web/artikel/aanvulling/snapshot?groep=DEVIN%20CONTRACT&levnr=1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("Returns an explicit snapshot contract even for an empty pilot", function () {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.items).to.be.an("array");
+    expect(body.afgekapt).to.be.a("boolean");
+    expect(Number.isFinite(Date.parse(body.peildatum))).to.equal(true);
+    for (const row of body.items) {
+      expect(row.groep.toUpperCase()).to.equal("DEVIN CONTRACT");
+      expect(row.leverancierNr).to.equal(1);
+      expect(row.stock).to.equal(true);
+      expect(row.geblokkeerd).to.equal(false);
+      expect(row.minimumBewustIngesteld).to.equal(null);
+      expect(row.openInkoop).to.equal(null);
+      expect(row.bevestigdeLeverdatum).to.equal(null);
+    }
+  });
+}

@@ -1,0 +1,38 @@
+meta {
+  name: AanvullingPilotNomaled
+  type: http
+  seq: 40
+}
+
+get {
+  url: {{baseUrl}}/web/artikel/aanvulling/snapshot?groep=NOMA&levnr=272
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Returns a snapshot scoped to group NOMA (Nomaled) and Roevens, even if empty", function () {
+    const body = res.getBody();
+    expect(body.items).to.be.an("array");
+    expect(body.afgekapt).to.be.a("boolean");
+    expect(Number.isFinite(Date.parse(body.peildatum))).to.equal(true);
+    for (const row of body.items) {
+      expect(row.groep.toUpperCase()).to.equal("NOMA");
+      expect(row.leverancierNr).to.equal(272);
+      expect(row.stock).to.equal(true);
+      expect(row.geblokkeerd).to.equal(false);
+      expect(row.minimumBewustIngesteld).to.equal(null);
+      expect(row.openInkoop).to.equal(null);
+      expect(row.bevestigdeLeverdatum).to.equal(null);
+    }
+  });
+}

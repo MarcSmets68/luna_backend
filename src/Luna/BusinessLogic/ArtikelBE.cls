@@ -51,6 +51,7 @@
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
+USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -544,6 +545,80 @@ CLASS Luna.BusinessLogic.ArtikelBE:
         END.
 
         RETURN TEMP-TABLE ttArtikel:HANDLE.
+
+    END METHOD.
+
+    METHOD PRIVATE VOID AddAanvullingAantal(
+        INPUT poItem AS JsonObject,
+        INPUT pcNaam AS CHARACTER,
+        INPUT pdAantal AS DECIMAL ):
+
+        IF pdAantal EQ ? THEN
+            poItem:AddNull(pcNaam).
+        ELSE
+            poItem:Add(pcNaam, pdAantal).
+
+    END METHOD.
+
+    METHOD PUBLIC JsonObject GetAanvulling( INPUT pcGroep AS CHARACTER, INPUT piLevnr AS INTEGER ):
+
+        DEFINE VARIABLE oBody       AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oItem       AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oItems      AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE lAfgekapt   AS LOGICAL    NO-UNDO INITIAL FALSE.
+        DEFINE VARIABLE iMaxItems   AS INTEGER    NO-UNDO INITIAL 5000.
+        DEFINE VARIABLE cLeverancier AS CHARACTER NO-UNDO INITIAL ?.
+        DEFINE VARIABLE cPeildatum  AS CHARACTER NO-UNDO.
+
+        IF pcGroep EQ ? OR TRIM(pcGroep) EQ "":u OR piLevnr EQ ? OR piLevnr LE 0 THEN
+            UNDO, THROW NEW Progress.Lang.AppError("groep and a positive integer levnr are required":u, 400).
+
+        cPeildatum = ISO-DATE(NOW).
+        FIND FIRST lever NO-LOCK WHERE lever.levnr EQ piLevnr NO-ERROR.
+        IF AVAILABLE lever THEN
+            cLeverancier = lever.naam.
+
+        oItems = NEW JsonArray().
+        FOR EACH artikel NO-LOCK
+            WHERE artikel.groep EQ pcGroep
+              AND artikel.levnr EQ piLevnr
+              AND artikel.stock EQ TRUE
+              AND artikel.blokkeren EQ FALSE
+            BY artikel.artnr:
+
+            IF oItems:Length GE iMaxItems THEN
+            DO:
+                lAfgekapt = TRUE.
+                LEAVE.
+            END.
+
+            oItem = NEW JsonObject().
+            oItem:Add("artnr":u, artikel.artnr).
+            oItem:Add("omschrijvingNl":u, artikel.omschr-n).
+            oItem:Add("groep":u, artikel.groep).
+            oItem:Add("leverancierNr":u, artikel.levnr).
+            IF cLeverancier EQ ? OR TRIM(cLeverancier) EQ "":u THEN
+                oItem:AddNull("leverancier":u).
+            ELSE
+                oItem:Add("leverancier":u, cLeverancier).
+            oItem:Add("stock":u, artikel.stock).
+            oItem:Add("geblokkeerd":u, artikel.blokkeren).
+            AddAanvullingAantal(oItem, "voorraad":u, artikel.aantal).
+            AddAanvullingAantal(oItem, "gereserveerd":u, artikel.gereserveerd).
+            AddAanvullingAantal(oItem, "voorraadMin":u, artikel.minv).
+            oItem:AddNull("minimumBewustIngesteld":u).
+            AddAanvullingAantal(oItem, "externAantal":u, artikel.x-aantal).
+            AddAanvullingAantal(oItem, "externGereserveerd":u, artikel.x-gereserveerd).
+            oItem:AddNull("openInkoop":u).
+            oItem:AddNull("bevestigdeLeverdatum":u).
+            oItems:Add(oItem).
+        END.
+
+        oBody = NEW JsonObject().
+        oBody:Add("items":u, oItems).
+        oBody:Add("peildatum":u, cPeildatum).
+        oBody:Add("afgekapt":u, lAfgekapt).
+        RETURN oBody.
 
     END METHOD.
 
