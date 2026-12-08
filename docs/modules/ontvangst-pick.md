@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | GET | `/web/bestelorder/ontvangst-pick-config` | `{writesEnabled}` |
 | GET | `/web/bestelorder/{ordnr}/lijn/{lijnnr}/ontvangst` | `{teLeveren,ontvangbaar,wachtOpVerzending}` |
-| POST | `/web/bestelorder/{ordnr}/lijn/{lijnnr}/ontvangst` | `{aantal,verwachtTeLeveren,refLev?,opmerking?,magazijn?,doos?}` → geboekt aantal, resterend saldo, beide stempels, verdeling en print-/mailvlaggen |
+| POST | `/web/bestelorder/{ordnr}/lijn/{lijnnr}/ontvangst` | `{aantal,verwachtTeLeveren,refLev?,opmerking?,magazijn?,doos?}` → geboekt aantal, resterend saldo, `levDatum` (boekingsdatum), beide stempels, verdeling en print-/mailvlaggen |
 | GET | `/web/bestelorder/verzending?levnr={levnr}` | `{items}` met de samengestelde sleutel, aantal en koppelingen naar bestel- en verkoopregels |
 | POST | `/web/bestelorder/verzending` | `{levnr,artnr,datum,lijnnr}` → `{aantal,printVerzending}`; één beweging per transactie |
 | POST | `/web/pakbon/{paknr}/validatie` | `{paknr,validatie,afgedrukt,compleet,printBijlage}`; herhaling is 409 |

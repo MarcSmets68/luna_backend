@@ -266,6 +266,7 @@ CLASS Luna.BusinessLogic.BestelOntvangstBE:
             oResult = NEW JsonObject().
             oResult:Add("aantal":u, dAantal).
             oResult:Add("teLeveren":u, bLijn.te-leveren).
+            oResult:Add("levDatum":u, bLijn.lev-dat).
             oResult:Add("lijnStempel":u, bLijn.stempel).
             oResult:Add("orderStempel":u, bOrder.stempel).
             oResult:Add("gereserveerd":u, dGeres).
