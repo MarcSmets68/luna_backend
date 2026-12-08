@@ -189,13 +189,8 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
         Purpose: GET /bestelorder (list, paged/filtered),
                  GET /bestelorder/{ordnr} (single record) and
                  GET /bestelorder/{ordnr}/lijn (list ordlijn for that
-                 order). Invalid/non-numeric levnr, page, pageSize or
-                 {ordnr} are not rejected with 400 - they silently fall
-                 back to "no filter"/default page/pageSize, or (for
-                 {ordnr}) to a value that will not match any row and
-                 therefore surfaces as a normal 404 (or an empty "items"
-                 list for .../lijn). Same approach as /web/klant and
-                 /web/offerte.
+                 order). Non-numeric {ordnr} returns 400. Invalid/non-numeric
+                 levnr, page and pageSize fall back to list defaults.
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
 
@@ -226,18 +221,29 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
         IF iSegCount GE 2 THEN
         DO:
-            /* GET /bestelorder/{ordnr}/lijn */
             IF iSegCount NE 2 OR NOT IsLijnSegment(cRemainder) THEN
             DO:
                 WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
                     SUBSTITUTE("Expected /bestelorder/[ordnr]/lijn, got &1":u, cRemainder)).
                 RETURN 0.
             END.
+        END.
 
+        IF iSegCount GT 0 THEN
+        DO:
             cOrdnr = ENTRY(1, cRemainder, "/":u).
             iOrdnr = INTEGER(cOrdnr) NO-ERROR.
-            IF iOrdnr EQ ? THEN iOrdnr = 0.
+            IF ERROR-STATUS:ERROR OR iOrdnr EQ ? THEN
+            DO:
+                WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
+                    SUBSTITUTE("Invalid ordnr &1":u, cOrdnr)).
+                RETURN 0.
+            END.
+        END.
 
+        IF iSegCount EQ 2 THEN
+        DO:
+            /* GET /bestelorder/{ordnr}/lijn */
             oOrdlijnBE = NEW OrdlijnBE().
             hResult    = oOrdlijnBE:GetOrdlijnen(iOrdnr).
             oBody      = ResultHandleToJson(hResult).
@@ -247,14 +253,9 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
             RETURN 0.
         END.
 
-        cOrdnr = cRemainder.
-
-        IF cOrdnr NE "":u THEN
+        IF iSegCount EQ 1 THEN
         DO:
             /* GET /bestelorder/{ordnr} */
-            iOrdnr = INTEGER(cOrdnr) NO-ERROR.
-            IF iOrdnr EQ ? THEN iOrdnr = 0.
-
             hResult = oService:GetBestelorder(iOrdnr).
             oBody   = ResultHandleToJson(hResult).
             oItems  = oBody:GetJsonArray("items":u).

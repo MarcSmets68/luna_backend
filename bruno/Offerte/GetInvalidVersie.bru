@@ -1,0 +1,26 @@
+meta {
+  name: GetInvalidVersie
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/web/offerte/1/abc
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.message: eq Invalid versie abc
+  res.body.error.code: eq 400
+}
+
+docs {
+  A non-numeric versie path segment returns 400 before any record lookup.
+}

@@ -1,0 +1,26 @@
+meta {
+  name: GetInvalidOrdnr
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/web/bestelorder/abc
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.message: eq Invalid ordnr abc
+  res.body.error.code: eq 400
+}
+
+docs {
+  A non-numeric ordnr path segment returns 400 before any record lookup.
+}

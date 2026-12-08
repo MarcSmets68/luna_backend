@@ -111,11 +111,11 @@ CLASS Luna.Web.OfferteHandler INHERITS WebHandler:
         cVersie = ENTRY(2, pcRemainder, "/":u).
 
         piOffnr = INTEGER(cOffnr) NO-ERROR.
-        IF piOffnr EQ ? THEN
+        IF ERROR-STATUS:ERROR OR piOffnr EQ ? THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid offnr &1":u, cOffnr), 400).
 
         piVersie = INTEGER(cVersie) NO-ERROR.
-        IF piVersie EQ ? THEN
+        IF ERROR-STATUS:ERROR OR piVersie EQ ? THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid versie &1":u, cVersie), 400).
 
     END METHOD.
@@ -133,7 +133,7 @@ CLASS Luna.Web.OfferteHandler INHERITS WebHandler:
         cLijnnr = ENTRY(4, pcRemainder, "/":u).
 
         iLijnnr = INTEGER(cLijnnr) NO-ERROR.
-        IF iLijnnr EQ ? THEN
+        IF ERROR-STATUS:ERROR OR iLijnnr EQ ? THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid lijnnr &1":u, cLijnnr), 400).
 
         RETURN iLijnnr.

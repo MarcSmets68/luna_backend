@@ -690,7 +690,7 @@ JSON-key-to-column field map.
 | Method | Path                            | Purpose                              |
 |--------|---------------------------------|---------------------------------------|
 | GET    | `/web/offerte`                  | List, paged. Query params: `klnr` (exact), `offgroep` (exact), `offnr` (prefix match on the string form), `naam` (substring), `page` (default 1), `pageSize` (default 25, max 200). Newest `offnr`/`versie` first. |
-| GET    | `/web/offerte/{offnr}/{versie}` | Get one. 404 if not found. |
+| GET    | `/web/offerte/{offnr}/{versie}` | Get one. 400 for non-numeric `offnr` or `versie`. 404 if not found. |
 | POST   | `/web/offerte`                  | Create. Either provide both `offnr` and `versie` (both positive integers, 409 if that combination already exists), or omit both for server auto-allocation (`offnr` = last `offnr` + 1, `versie` = 1). Providing exactly one of the two is 400. |
 | PUT    | `/web/offerte/{offnr}/{versie}` | Update. Partial - only fields present in the body are changed. 404 if not found. Business rule: if the body is non-empty, `verloren` was previously `true`, and the body does not itself include a `verloren` key, `verloren` is auto-cleared to `false` (an explicit `verloren` key in the body always wins). |
 | DELETE | `/web/offerte/{offnr}/{versie}` | Delete. Cascades to every `offlijn` row for this offnr+versie. 404 if not found. |
@@ -726,7 +726,7 @@ offerte and every method 404s if that offnr+versie doesn't exist.
 | Method | Path                                             | Purpose                              |
 |--------|--------------------------------------------------|---------------------------------------|
 | GET    | `/web/offerte/{offnr}/{versie}/lijn`              | List every line for this offerte, ordered by `lijnnr`. Not paged - a quote has a bounded number of lines. |
-| GET    | `/web/offerte/{offnr}/{versie}/lijn/{lijnnr}`     | Get one. 404 if not found. |
+| GET    | `/web/offerte/{offnr}/{versie}/lijn/{lijnnr}`     | Get one. 400 for non-numeric path parameters. 404 if not found. |
 | POST   | `/web/offerte/{offnr}/{versie}/lijn`              | Create. Provide `lijnnr` explicitly (positive integer, 409 if it already exists), or omit it for server auto-allocation (`MAX(lijnnr for this offerte, default 0) + 10`). 400 if more than one of `subtotaal`/`kolomtitel`/`infolijn` is `true`, or if `subtotaal: true` is requested with no preceding plain line (all three flags `false`) to sum. |
 | PUT    | `/web/offerte/{offnr}/{versie}/lijn/{lijnnr}`     | Update. Partial - only fields present in the body are changed. 404 if not found. 400 if the resulting merged state (existing row + body) would leave more than one of `subtotaal`/`kolomtitel`/`infolijn` `true`. |
 | DELETE | `/web/offerte/{offnr}/{versie}/lijn/{lijnnr}`     | Delete. 404 if not found. |
@@ -778,14 +778,8 @@ response returns `hasMore` and stops scanning as soon as it has gathered one
 page + 1 row. `klnr` uses the existing `bon-x3` index; a `type`-only filter
 scans every row in the table, so combine it with `klnr` where possible.
 
-**Known pre-existing quirk (not introduced by the CRUD work above):** the
-list endpoint's `klnr`/`page`/`pageSize` query-param validation uses the
-`INTEGER(...) NO-ERROR` + `EQ ?` pattern, but on this OpenEdge version a
-failed `INTEGER()` conversion with `NO-ERROR` leaves the target variable at
-its default (`0`), not the unknown value (`?`) - so e.g. `?klnr=abc`
-currently falls through to "treated as 0/no filter" instead of the `400`
-documented above, and a real fix means switching that check to
-`ERROR-STATUS:ERROR`.
+The list endpoint checks `ERROR-STATUS:ERROR` immediately after each
+`INTEGER(...) NO-ERROR` conversion for `klnr`, `page` and `pageSize`.
 
 **Fixed regression from the bonlijn-nesting refactor:** the single-get/
 update/delete `{bonnr}` path-segment validation used to use
@@ -793,7 +787,8 @@ update/delete `{bonnr}` path-segment validation used to use
 The refactor that introduced `ParseBonnr`/`ParseLijnnr` (shared by the
 nested `lijn` routes) temporarily switched those two methods to the
 `INTEGER(...) NO-ERROR` + `EQ ?` pattern, which on this OpenEdge version
-doesn't detect the failed conversion (see quirk above) - so
+doesn't detect the failed conversion: the target keeps its default value
+(`0`), not the unknown value (`?`). As a result,
 `GET/PUT/DELETE /web/bon/abc` and `.../lijn/abc` briefly returned `404`
 instead of `400`. `ParseBonnr`/`ParseLijnnr` have been switched back to
 `ERROR-STATUS:ERROR`, matching the pattern that already worked correctly
@@ -801,21 +796,6 @@ elsewhere in this file; `GET /web/bon/abc` and
 `GET /web/bon/123/lijn/abc` now correctly return `400`
 ("Invalid bonnr abc"/"Invalid lijnnr abc") again - confirmed live, numeric
 happy paths unaffected.
-
-**Still open (out of scope for the `/web/bon` fix above):**
-`Luna.Web.FactuurHandler`'s `ParseFacnr` and `Luna.Web.OfferteHandler`'s
-equivalent path-segment parsing still use the `INTEGER(...) NO-ERROR` +
-`EQ ?` pattern and have the identical quirk (`GET /web/factuur/abc` /
-`GET /web/offerte/abc` -> `404`, not `400`), as does this list endpoint's
-own `klnr`/`page`/`pageSize` query-param validation above. `Luna.Web.
-BestelorderHandler`'s `{ordnr}` path-segment handling has an even more
-silent variant of the same quirk - it doesn't check for the failed
-conversion at all (`IF iOrdnr EQ ? THEN iOrdnr = 0`), so a non-numeric
-`ordnr` is treated as `0`/not-found rather than raising `400`. `Luna.Web.
-KlantHandler` and `Luna.Web.LeverancierHandler` had the identical
-path-segment quirk and have been fixed (see their sections above) - worth a
-follow-up ticket to switch the remaining handlers (`Factuur`, `Offerte`,
-`Bestelorder`) to `ERROR-STATUS:ERROR` too.
 
 ## Bonlijn CRUD (`/web/bon/{bonnr}/lijn`)
 Full CRUD over a curated core subset of the `bonlijn` (order line) table
@@ -865,7 +845,7 @@ by `facnr` is treated identically to "doesn't exist" - always `404`.
 | Method | Path                    | Purpose                              |
 |--------|-------------------------|---------------------------------------|
 | GET    | `/web/factuur`          | List, paged. Query params: `klnr` (exact), `naam` (substring), `datum` (exact, `YYYY-MM-DD`), `projectnr` (exact), `page` (default 1), `pageSize` (default 25, max 200). Newest `datum` then `facnr` first. |
-| GET    | `/web/factuur/{facnr}`  | Get one. 404 if not found or if it's a credit note. |
+| GET    | `/web/factuur/{facnr}`  | Get one. 400 for non-numeric `facnr`. 404 if not found or if it's a credit note. |
 | POST   | `/web/factuur`          | Create. Body must include `facnr` (positive integer). 409 if it already exists (as an invoice or a credit note - `facnr` is unique across both). `type` in the body is ignored - always created as an invoice. |
 | PUT    | `/web/factuur/{facnr}`  | Update. Partial - only fields present in the body are changed. `facnr`/`type` are immutable/not settable. 404 if not found or it's a credit note. |
 | DELETE | `/web/factuur/{facnr}`  | Delete. Cascades to every `faclijn` row for this `facnr` and, for each of those, every `fac_led` row - no orphan lines/LED-detail rows are left behind. 404 if not found or it's a credit note. |
@@ -968,15 +948,13 @@ different tables.
 |--------|----------------------------|---------------------------------------|
 | GET    | `/web/bestelorder`         | List, paged. Query params: `levnr` (exact, 0/absent = no filter), `ordnr` (prefix match on the string form, absent = no filter), `naam` (substring match on the leverancier name, case-insensitive, absent = no filter), `sortField` (`ordnr`/`datum`/`naam`/`stempel`, absent/unrecognized falls back to `ordnr`), `sortDir` (`asc`/`desc`, absent/unrecognized falls back to `desc`), `page` (default 1), `pageSize` (default 25, max 200). Response echoes the effective `sortField`/`sortDir`. Defaults to newest `ordnr` first. |
 | GET    | `/web/bestelorder/{ordnr}` | Get one. 404 if not found. |
-| GET    | `/web/bestelorder/{ordnr}/lijn` | List the `ordlijn` (purchase order line) rows for this order, ordered by `lijnnr`. Curated core subset - see `Luna.BusinessLogic.OrdlijnBE` for the field map. Does **not** 404 if `{ordnr}` doesn't exist - it just returns `{"items": []}` (same "no separate existence check" reasoning as the parent's non-numeric-input handling); callers that need a 404 for a missing order should call `GET /web/bestelorder/{ordnr}` first (this is what the frontend's order-detail page does). |
+| GET    | `/web/bestelorder/{ordnr}/lijn` | List the `ordlijn` (purchase order line) rows for this order, ordered by `lijnnr`. Curated core subset - see `Luna.BusinessLogic.OrdlijnBE` for the field map. Returns `{"items": []}` if a numeric `{ordnr}` doesn't exist; callers that need a 404 for a missing order should call `GET /web/bestelorder/{ordnr}` first. |
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 
-Unlike `/web/bon`, invalid/non-numeric `levnr`, `page`, `pageSize` or
-`{ordnr}` are **not** rejected with `400` - they silently fall back to
-"no filter"/default page/pageSize, or (for `{ordnr}`) to a value that will
-not match any row and therefore surfaces as a normal `404`. Same approach
-as `/web/klant` and `/web/offerte`.
+Non-numeric `{ordnr}` path segments return `400` on both routes. Unlike
+`/web/bon`, invalid list query parameters `levnr`, `page` and `pageSize`
+still fall back to no filter or the pagination defaults.
 
 Same pagination approach as `/web/bon`: no exact `totalCount`, the list
 response returns `hasMore` and stops scanning as soon as it has gathered one

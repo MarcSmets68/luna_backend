@@ -109,7 +109,7 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
         cFacnr = ENTRY(1, pcRemainder, "/":u).
 
         iFacnr = INTEGER(cFacnr) NO-ERROR.
-        IF iFacnr EQ ? THEN
+        IF ERROR-STATUS:ERROR OR iFacnr EQ ? THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid facnr &1":u, cFacnr), 400).
 
         RETURN iFacnr.
@@ -128,7 +128,7 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
         cLijnnr = ENTRY(3, pcRemainder, "/":u).
 
         iLijnnr = INTEGER(cLijnnr) NO-ERROR.
-        IF iLijnnr EQ ? THEN
+        IF ERROR-STATUS:ERROR OR iLijnnr EQ ? THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid lijnnr &1":u, cLijnnr), 400).
 
         RETURN iLijnnr.
@@ -152,11 +152,11 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
         cLedLijn = ENTRY(6, pcRemainder, "/":u).
 
         piGroepnr = INTEGER(cGroepnr) NO-ERROR.
-        IF piGroepnr EQ ? THEN
+        IF ERROR-STATUS:ERROR OR piGroepnr EQ ? THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid groepnr &1":u, cGroepnr), 400).
 
         piLedLijn = INTEGER(cLedLijn) NO-ERROR.
-        IF piLedLijn EQ ? THEN
+        IF ERROR-STATUS:ERROR OR piLedLijn EQ ? THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid ledLijn &1":u, cLedLijn), 400).
 
     END METHOD.

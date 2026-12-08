@@ -1,0 +1,26 @@
+meta {
+  name: GetLedInvalidGroepnr
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/1/lijn/1/led/abc/1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.message: eq Invalid groepnr abc
+  res.body.error.code: eq 400
+}
+
+docs {
+  A non-numeric groepnr path segment returns 400 before any record lookup.
+}
