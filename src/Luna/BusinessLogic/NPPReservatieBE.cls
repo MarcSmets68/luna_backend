@@ -19,6 +19,7 @@
 USING Progress.Lang.*.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
+USING Luna.BusinessLogic.NPPArtikelScanBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -606,6 +607,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         DEFINE VARIABLE dNummer AS DECIMAL NO-UNDO.
         DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
         DEFINE VARIABLE lMatch AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE oScanner AS NPPArtikelScanBE NO-UNDO.
+        DEFINE VARIABLE oResolved AS JsonObject NO-UNDO.
 
         FIND bScan NO-LOCK WHERE bScan.artnr EQ pcScan NO-ERROR.
         IF AVAILABLE bScan THEN
@@ -623,6 +626,12 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                 lMatch = CAN-FIND(FIRST bScan WHERE bScan.barcode EQ pcScan AND bScan.artnr EQ pcArtnr)
                     OR CAN-FIND(FIRST art-subcodes WHERE art-subcodes.barcode EQ pcScan
                         AND art-subcodes.artnr EQ pcArtnr).
+            IF NOT lMatch AND INDEX(pcScan, "-":u) GT 0 THEN
+            DO:
+                oScanner = NEW NPPArtikelScanBE().
+                oResolved = oScanner:ResolveScan(pcScan, pcArtnr).
+                lMatch = oResolved:GetLogical("match":u).
+            END.
         END.
         IF NOT lMatch THEN UNDO, THROW NEW AppError("De barcode hoort niet bij deze reservatielijn.":u, 400).
     END METHOD.

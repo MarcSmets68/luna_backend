@@ -11,6 +11,9 @@
   legacy returns are rejected: never credit the whole negative line again.
 - The browser holds scans until explicit confirmation; cancelling a scan
   does not persist anything, and navigating away never books stock. The
+  standard `nummer-aantal` label can identify the article; its encoded
+  quantity does not replace the operator's count of the full open balance.
+  The
   writer locks the existing bon and exact bon/lijn without waiting and
   refuses legacy claims; no persistent application claim is installed.
   The signed final balance on `gereserv-bevestigd` is written in the same
