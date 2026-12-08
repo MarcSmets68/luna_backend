@@ -13,8 +13,8 @@
   does not persist anything, and navigating away never books stock. The
   standard `nummer-aantal` label can identify the article; its encoded
   quantity does not replace the operator's count of the full open balance.
-  The
-  writer locks the existing bon and exact bon/lijn without waiting and
+  A label prefix is matched by article number, not by barcode or subcode.
+  The writer locks the existing bon and exact bon/lijn without waiting and
   refuses legacy claims; no persistent application claim is installed.
   The signed final balance on `gereserv-bevestigd` is written in the same
   transaction as the pick. Retries with the same target cannot book it twice.

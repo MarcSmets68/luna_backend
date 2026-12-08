@@ -19,7 +19,6 @@
 USING Progress.Lang.*.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
-USING Luna.BusinessLogic.NPPArtikelScanBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -607,8 +606,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         DEFINE VARIABLE dNummer AS DECIMAL NO-UNDO.
         DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
         DEFINE VARIABLE lMatch AS LOGICAL NO-UNDO.
-        DEFINE VARIABLE oScanner AS NPPArtikelScanBE NO-UNDO.
-        DEFINE VARIABLE oResolved AS JsonObject NO-UNDO.
+        DEFINE VARIABLE iDashPos AS INTEGER NO-UNDO.
+        DEFINE VARIABLE dLabelAantal AS DECIMAL NO-UNDO.
 
         FIND bScan NO-LOCK WHERE bScan.artnr EQ pcScan NO-ERROR.
         IF AVAILABLE bScan THEN
@@ -626,11 +625,21 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                 lMatch = CAN-FIND(FIRST bScan WHERE bScan.barcode EQ pcScan AND bScan.artnr EQ pcArtnr)
                     OR CAN-FIND(FIRST art-subcodes WHERE art-subcodes.barcode EQ pcScan
                         AND art-subcodes.artnr EQ pcArtnr).
-            IF NOT lMatch AND INDEX(pcScan, "-":u) GT 0 THEN
+            iDashPos = INDEX(pcScan, "-":u).
+            IF NOT lMatch AND iDashPos GT 1 AND iDashPos LT LENGTH(pcScan) THEN
             DO:
-                oScanner = NEW NPPArtikelScanBE().
-                oResolved = oScanner:ResolveScan(pcScan, pcArtnr).
-                lMatch = oResolved:GetLogical("match":u).
+                iNummer = INTEGER(SUBSTRING(pcScan, 1, iDashPos - 1)) NO-ERROR.
+                IF NOT ERROR-STATUS:ERROR AND iNummer NE ? AND iNummer GT 0 THEN
+                DO:
+                    dLabelAantal = DECIMAL(SUBSTRING(pcScan, iDashPos + 1)) NO-ERROR.
+                    IF NOT ERROR-STATUS:ERROR AND dLabelAantal NE ? THEN
+                    DO:
+                        FIND FIRST bScan WHERE bScan.nummer EQ iNummer
+                            NO-LOCK USE-INDEX artikel-x09 NO-ERROR.
+                        IF AVAILABLE bScan THEN
+                            lMatch = bScan.artnr EQ pcArtnr.
+                    END.
+                END.
             END.
         END.
         IF NOT lMatch THEN UNDO, THROW NEW AppError("De barcode hoort niet bij deze reservatielijn.":u, 400).
