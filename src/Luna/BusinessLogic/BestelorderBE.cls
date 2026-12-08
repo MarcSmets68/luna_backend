@@ -403,7 +403,7 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                 bAll.geparkeerd  = bBestelorder.geparkeerd
                 bAll.uRef        = bBestelorder.u-ref
                 bAll.opm         = bBestelorder.opm
-                bAll.tekst       = bBestelorder.tekst
+                bAll.tekst       = "":u
                 bAll.volgnr      = bBestelorder.volgnr
                 .
         END.
