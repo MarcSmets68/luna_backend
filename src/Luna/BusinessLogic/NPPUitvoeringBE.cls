@@ -467,6 +467,8 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
                     AND bDuplicate.l-artnr EQ bPart.artnr AND bDuplicate.lijnnr NE bBom.lijnnr) THEN
                     UNDO, THROW NEW AppError("Het productieonderdeel heeft geen eenduidige BOM-factor.":u, 409).
             END.
+            IF AVAILABLE bBom AND bBom.swVast THEN
+                UNDO, THROW NEW AppError("Productie met een vaste BOM-hoeveelheid kan hier niet veilig worden afgewerkt.":u, 409).
             dFactor = IF AVAILABLE bBom THEN bBom.aantal ELSE 1.
             dUsed = dProduction * dFactor.
             IF dUsed EQ ? OR dUsed LE 0 OR bPart.aantal EQ ? OR bPart.aantal LT dUsed THEN
