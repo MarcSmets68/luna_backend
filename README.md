@@ -298,40 +298,45 @@ $env:DLC = "C:\Progress\OpenEdge"
 **Currently running (checked 2026-10-15):** `MarcTest` runs on the developer
 machine itself, as a `java.exe` process (JDK 17, OpenEdge 12.8.0,
 `-Dpsc.as.alias=MarcTest`) listening on 8080/8443; `GET /web/test` answers
-`databaseConnected: true`. `MarcDev` was not running at that time (8081/8444
-not listening). Which backend revision a running instance serves is not
-recorded here - check `Backend/build` / restart after a merge.
+`databaseConnected: true`.
 
-## MarcDev instance (CI/CD target)
-A second PASOE instance, `MarcDev` (`C:\OpenEdge\WRK\MarcDev`, Tomcat ports
-8081/8444, same machine as `MarcTest`; not always running), exists so CI can
-compile/restart/smoke-test without touching `MarcTest` while someone is
-manually testing against it. Its `openedge.properties` (outside this
-workspace) mirrors `MarcTest`'s: same `Backend/build`/`Backend/src` PROPATH
-entries, the same `agentStartupParam` pointing at the shared `LunaNew`
-database (connection values: see "Database" below; `-cpinternal`/`-cpstream UTF-8`), and
-the same `handler1..handler25` mappings under `[MarcDev.ROOT.WEB]`.
+## PASOE CI on LH-BART
+The `pasoe-windows` runner on LH-BART compiles every PR and push to `main`
+or `development`. On pushes to those branches, CI also deploys the compiled
+backend to the `build` directory on the MarcTest PROPATH, restarts
+`C:\OpenEdge\MarcOepas`, and checks that `http://localhost:8080/web/test`
+reports `databaseConnected: true`. The old MarcDev instance is not used.
 
-**MarcDev intentionally shares the same database as `MarcTest`** —
-this was a deliberate choice over an isolated local copy, so CI exercises
-the real shared test data. This means a CI run and a manual `MarcTest`
-session can in principle race on the same rows (e.g. `bonnr` allocation);
-no isolation has been added for that. Whenever `MarcTest`'s
-`openedge.properties` handler list changes, mirror the same change into
-`MarcDev`'s.
+The runner service account needs access to the instance and write access to
+the Luna backend's generated `build` directory. MarcTest's local
+`openedge.properties` must have an absolute `build` entry before its
+sibling `src` on PROPATH, and its `agentStartupParam` must explicitly select
+`-db LunaNew -S 4500` (among the other connection options). CI refuses
+unverified database settings and never starts or changes the database broker.
 
-CI (`Backend/.github/workflows/ci.yml`) requires a **self-hosted GitHub
-Actions runner** registered with the label `pasoe-windows` on a machine with
-OpenEdge installed (currently the same machine both
-instances run on) — GitHub-hosted runners can't compile/run ABL. On every
-PR/push it runs `scripts/compile.ps1`; on push to `main`/`development` it
-also restarts `MarcDev` (`scripts/RestartMarcDev.ps1`) and smoke-tests it
-(`scripts/SmokeTestMarcDev.ps1`, polls `GET /web/test` until
-`databaseConnected: true`). A `concurrency` group serializes runs so two
-pushes never restart `MarcDev` at the same time. This automates the
-"compile clean + PASOE restarted + smoke-tested" part of `AGENTS.md`'s
-Definition of Done — it does not replace backend-tester's contract-level
-verification.
+### Serve a PR branch on demand
+
+Once the dispatch is on `main`, use **Actions → CI → Run workflow**, leaving
+the workflow branch on `main` and setting the `branch` input to the repository
+branch to test. Select comma-separated paths relative to that branch's `bruno/`.
+For PRs #43 and #44 respectively:
+
+```sh
+gh workflow run ci.yml -R MarcSmets68/luna_backend --ref main \
+  -f branch=devin/1796048360-lakorder-opvolging-backend \
+  -f requests=Lakproductie/GetOpvolging.bru
+gh workflow run ci.yml -R MarcSmets68/luna_backend --ref main \
+  -f branch=devin/1796048370-voorraad-aanvulling-live \
+  -f requests=Artikel/AanvullingSnapshot.bru,Artikel/AanvullingScopeVerplicht.bru
+```
+
+CI runs the selected bodyless GETs on localhost, without executing the
+collection's scripts or write requests. It checks the declared status
+assertion (200 by default); the `pasoe-get-results` artifact contains statuses
+and top-level array counts, not response data. If auth is enforced, set the
+`LUNA_CI_AUTH_TOKEN` Actions secret to a valid test token. Run the full Bruno
+contract separately for its JavaScript assertions. The selected branch stays
+deployed until another deployment; MarcTest is shared with manual testers.
 
 ## Database
 PASOE agents connect to the shared `LunaNew` test database (client/server,
@@ -556,11 +561,23 @@ it has gathered one page + 1 row. `artnr`/`groep` filters use existing
 indexes and narrow the scan quickly; an `omschrijving`-only filter still
 scans every candidate row, so combine it with `groep`/`artnr` where possible.
 
-Note: `artnr` values containing characters like `%` don't round-trip cleanly
-through the PASOE path (Tomcat rejects some percent-encoded path segments as
-malformed) - this is a transport-level limitation, not specific to this
-handler. Prefer the `artnr` query filter on the list endpoint to look up
-such records if this becomes an issue.
+PASOE can reject article numbers containing `%` in the URL path before
+the request reaches the handler. To access these articles, put the article
+number in the query string, encoding it once (for example,
+`ZTEST-CRUD%002` becomes `ZTEST-CRUD%25002`):
+
+| Method | Query form | Equivalent path operation |
+|--------|------------|---------------------------|
+| GET | `/web/artikel?mode=detail&artnr=ZTEST-CRUD%25002` | Exact article lookup |
+| GET | `/web/artikel?mode=beschikbaarheid&artnr=ZTEST-CRUD%25002` | Composite availability |
+| GET | `/web/artikel?mode=artlog&artnr=ZTEST-CRUD%25002` | Movement history (same pagination and filters) |
+| PUT | `/web/artikel?artnr=ZTEST-CRUD%25002` | Update |
+| DELETE | `/web/artikel?artnr=ZTEST-CRUD%25002` | Delete |
+
+GET without `mode` remains a paged list; `artnr` is a prefix filter in
+that form. A nonempty `mode` requires `artnr` and must be one of the three
+values above; otherwise the endpoint returns 400. Existing path forms
+remain unchanged.
 
 ## Klant CRUD (`/web/klant`)
 Full CRUD over a curated core subset of the `klant` (customer) table (~50
@@ -685,7 +702,7 @@ JSON-key-to-column field map.
 | Method | Path                            | Purpose                              |
 |--------|---------------------------------|---------------------------------------|
 | GET    | `/web/offerte`                  | List, paged. Query params: `klnr` (exact), `offgroep` (exact), `offnr` (prefix match on the string form), `naam` (substring), `page` (default 1), `pageSize` (default 25, max 200). Newest `offnr`/`versie` first. |
-| GET    | `/web/offerte/{offnr}/{versie}` | Get one. 404 if not found. |
+| GET    | `/web/offerte/{offnr}/{versie}` | Get one. 400 for non-numeric `offnr` or `versie`. 404 if not found. |
 | POST   | `/web/offerte`                  | Create. Either provide both `offnr` and `versie` (both positive integers, 409 if that combination already exists), or omit both for server auto-allocation (`offnr` = last `offnr` + 1, `versie` = 1). Providing exactly one of the two is 400. |
 | PUT    | `/web/offerte/{offnr}/{versie}` | Update. Partial - only fields present in the body are changed. 404 if not found. Business rule: if the body is non-empty, `verloren` was previously `true`, and the body does not itself include a `verloren` key, `verloren` is auto-cleared to `false` (an explicit `verloren` key in the body always wins). |
 | DELETE | `/web/offerte/{offnr}/{versie}` | Delete. Cascades to every `offlijn` row for this offnr+versie. 404 if not found. |
@@ -721,7 +738,7 @@ offerte and every method 404s if that offnr+versie doesn't exist.
 | Method | Path                                             | Purpose                              |
 |--------|--------------------------------------------------|---------------------------------------|
 | GET    | `/web/offerte/{offnr}/{versie}/lijn`              | List every line for this offerte, ordered by `lijnnr`. Not paged - a quote has a bounded number of lines. |
-| GET    | `/web/offerte/{offnr}/{versie}/lijn/{lijnnr}`     | Get one. 404 if not found. |
+| GET    | `/web/offerte/{offnr}/{versie}/lijn/{lijnnr}`     | Get one. 400 for non-numeric path parameters. 404 if not found. |
 | POST   | `/web/offerte/{offnr}/{versie}/lijn`              | Create. Provide `lijnnr` explicitly (positive integer, 409 if it already exists), or omit it for server auto-allocation (`MAX(lijnnr for this offerte, default 0) + 10`). 400 if more than one of `subtotaal`/`kolomtitel`/`infolijn` is `true`, or if `subtotaal: true` is requested with no preceding plain line (all three flags `false`) to sum. |
 | PUT    | `/web/offerte/{offnr}/{versie}/lijn/{lijnnr}`     | Update. Partial - only fields present in the body are changed. 404 if not found. 400 if the resulting merged state (existing row + body) would leave more than one of `subtotaal`/`kolomtitel`/`infolijn` `true`. |
 | DELETE | `/web/offerte/{offnr}/{versie}/lijn/{lijnnr}`     | Delete. 404 if not found. |
@@ -752,7 +769,7 @@ JSON-key-to-column field map.
 | GET    | `/web/bon`          | List, paged. Query params: `klnr` (exact, 0/absent = no filter), `type` (exact, 0/absent = no filter), `page` (default 1), `pageSize` (default 25, max 200). Newest `bonnr` first. |
 | GET    | `/web/bon/{bonnr}`  | Get one. 400 if `bonnr` is non-numeric. 404 if not found. |
 | POST   | `/web/bon`          | Create. `bonnr` is server-generated (last `bonnr` + 1, computed under the same lock/transaction as the insert - no race between the two). `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. |
-| PUT    | `/web/bon/{bonnr}`  | Update. Partial - only fields present in the body are changed. `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. 400 if `bonnr` is non-numeric, 404 if not found. |
+| PUT    | `/web/bon/{bonnr}`  | Update. Partial - only fields present in the body are changed. `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. 400 if `bonnr` is non-numeric, 404 if not found, 409 if changing `klnr` on a bon that was not already in status `O`. |
 | DELETE | `/web/bon/{bonnr}`  | Delete. 400 if `bonnr` is non-numeric. 404 if not found. 409 if the order still has related rows in `bonlijn`, `bonlijn_productie`, `bonlijn_variabel`, `bon_herstel`, `bon_led` or `bon_led_qc`. |
 
 `bonnr`, `bedrag` (`b-bedrag`) and `btw` (`tot-btw`) are **not writable**
@@ -760,6 +777,14 @@ via this API on create/update: `bonnr` is assigned server-side, and
 `bedrag`/`btw` are computed order totals owned by the order-lines feature
 (not yet exposed here). Sending them in a POST/PUT body is accepted but has
 no effect - the response always reflects the server-computed values.
+
+`POST /web/bon` creates only the header. After the lines are saved, a
+`PUT /web/bon/{bonnr}` that moves `stempel` from `O` to `V`, `B` or `D`
+adds the sum of the saved line amounts to `klant.besteld`, converted using
+the bon's currency. Repeating the processed status does not book it again.
+Cancellation keeps the legacy formula: it subtracts the currency-converted
+sum of `te-leveren * vprijs * (1 - korting / 100)` for non-delivered,
+non-held lines.
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 Unlike `/web/klant` and `/web/offerte`, invalid (non-numeric) `klnr`,
@@ -773,14 +798,8 @@ response returns `hasMore` and stops scanning as soon as it has gathered one
 page + 1 row. `klnr` uses the existing `bon-x3` index; a `type`-only filter
 scans every row in the table, so combine it with `klnr` where possible.
 
-**Known pre-existing quirk (not introduced by the CRUD work above):** the
-list endpoint's `klnr`/`page`/`pageSize` query-param validation uses the
-`INTEGER(...) NO-ERROR` + `EQ ?` pattern, but on this OpenEdge version a
-failed `INTEGER()` conversion with `NO-ERROR` leaves the target variable at
-its default (`0`), not the unknown value (`?`) - so e.g. `?klnr=abc`
-currently falls through to "treated as 0/no filter" instead of the `400`
-documented above, and a real fix means switching that check to
-`ERROR-STATUS:ERROR`.
+The list endpoint checks `ERROR-STATUS:ERROR` immediately after each
+`INTEGER(...) NO-ERROR` conversion for `klnr`, `page` and `pageSize`.
 
 **Fixed regression from the bonlijn-nesting refactor:** the single-get/
 update/delete `{bonnr}` path-segment validation used to use
@@ -788,7 +807,8 @@ update/delete `{bonnr}` path-segment validation used to use
 The refactor that introduced `ParseBonnr`/`ParseLijnnr` (shared by the
 nested `lijn` routes) temporarily switched those two methods to the
 `INTEGER(...) NO-ERROR` + `EQ ?` pattern, which on this OpenEdge version
-doesn't detect the failed conversion (see quirk above) - so
+doesn't detect the failed conversion: the target keeps its default value
+(`0`), not the unknown value (`?`). As a result,
 `GET/PUT/DELETE /web/bon/abc` and `.../lijn/abc` briefly returned `404`
 instead of `400`. `ParseBonnr`/`ParseLijnnr` have been switched back to
 `ERROR-STATUS:ERROR`, matching the pattern that already worked correctly
@@ -796,21 +816,6 @@ elsewhere in this file; `GET /web/bon/abc` and
 `GET /web/bon/123/lijn/abc` now correctly return `400`
 ("Invalid bonnr abc"/"Invalid lijnnr abc") again - confirmed live, numeric
 happy paths unaffected.
-
-**Still open (out of scope for the `/web/bon` fix above):**
-`Luna.Web.FactuurHandler`'s `ParseFacnr` and `Luna.Web.OfferteHandler`'s
-equivalent path-segment parsing still use the `INTEGER(...) NO-ERROR` +
-`EQ ?` pattern and have the identical quirk (`GET /web/factuur/abc` /
-`GET /web/offerte/abc` -> `404`, not `400`), as does this list endpoint's
-own `klnr`/`page`/`pageSize` query-param validation above. `Luna.Web.
-BestelorderHandler`'s `{ordnr}` path-segment handling has an even more
-silent variant of the same quirk - it doesn't check for the failed
-conversion at all (`IF iOrdnr EQ ? THEN iOrdnr = 0`), so a non-numeric
-`ordnr` is treated as `0`/not-found rather than raising `400`. `Luna.Web.
-KlantHandler` and `Luna.Web.LeverancierHandler` had the identical
-path-segment quirk and have been fixed (see their sections above) - worth a
-follow-up ticket to switch the remaining handlers (`Factuur`, `Offerte`,
-`Bestelorder`) to `ERROR-STATUS:ERROR` too.
 
 ## Bonlijn CRUD (`/web/bon/{bonnr}/lijn`)
 Full CRUD over a curated core subset of the `bonlijn` (order line) table
@@ -860,7 +865,7 @@ by `facnr` is treated identically to "doesn't exist" - always `404`.
 | Method | Path                    | Purpose                              |
 |--------|-------------------------|---------------------------------------|
 | GET    | `/web/factuur`          | List, paged. Query params: `klnr` (exact), `naam` (substring), `datum` (exact, `YYYY-MM-DD`), `projectnr` (exact), `page` (default 1), `pageSize` (default 25, max 200). Newest `datum` then `facnr` first. |
-| GET    | `/web/factuur/{facnr}`  | Get one. 404 if not found or if it's a credit note. |
+| GET    | `/web/factuur/{facnr}`  | Get one. 400 for non-numeric `facnr`. 404 if not found or if it's a credit note. |
 | POST   | `/web/factuur`          | Create. Body must include `facnr` (positive integer). 409 if it already exists (as an invoice or a credit note - `facnr` is unique across both). `type` in the body is ignored - always created as an invoice. |
 | PUT    | `/web/factuur/{facnr}`  | Update. Partial - only fields present in the body are changed. `facnr`/`type` are immutable/not settable. 404 if not found or it's a credit note. |
 | DELETE | `/web/factuur/{facnr}`  | Delete. Cascades to every `faclijn` row for this `facnr` and, for each of those, every `fac_led` row - no orphan lines/LED-detail rows are left behind. 404 if not found or it's a credit note. |
@@ -966,9 +971,9 @@ different tables.
 |--------|---------------------------------------------------|---------|
 | GET    | `/web/bestelorder/config`                         | Returns `{"writesEnabled": boolean}` reflecting `BESTELORDER_WRITES_ENABLED`. |
 | GET    | `/web/bestelorder`                                | List, paged. Query params: `levnr` (exact, 0/absent = no filter), `ordnr` (prefix match on the string form, absent = no filter), `naam` (substring match on the leverancier name, case-insensitive, absent = no filter), `sortField` (`ordnr`/`datum`/`naam`/`stempel`, absent/unrecognized falls back to `ordnr`), `sortDir` (`asc`/`desc`, absent/unrecognized falls back to `desc`), `page` (default 1), `pageSize` (default 25, max 200). Response echoes the effective `sortField`/`sortDir`. Defaults to newest `ordnr` first. |
-| GET    | `/web/bestelorder/{ordnr}`                        | Get one. 404 if not found. |
-| GET    | `/web/bestelorder/{ordnr}/lijn`                   | List the `ordlijn` (purchase order line) rows for this order, ordered by `lijnnr`. Does **not** 404 if `{ordnr}` doesn't exist - returns `{"items": []}`. |
-| GET    | `/web/bestelorder/{ordnr}/lijn/{lijnnr}`          | Get one `ordlijn`. 404 if not found. |
+| GET    | `/web/bestelorder/{ordnr}`                        | Get one. 404 if not found, 400 if non-numeric `{ordnr}`. |
+| GET    | `/web/bestelorder/{ordnr}/lijn`                   | List the `ordlijn` (purchase order line) rows for this order, ordered by `lijnnr`. Returns `{"items": []}` if a numeric `{ordnr}` doesn't exist; 400 if non-numeric. |
+| GET    | `/web/bestelorder/{ordnr}/lijn/{lijnnr}`          | Get one `ordlijn`. 404 if not found, 400 if non-numeric. |
 | POST   | `/web/bestelorder`                                | Create a new open (`stempel = "O"`) supplier purchase order + optional `lines`. Allocates `ordnr` as `last ordnr + 1` inside a short transaction with `EXCLUSIVE-LOCK NO-WAIT`. Validates open balance on linked `bonlijn`/`bonlijn_productie`; no automatic rounding. Gated (`403` when off). |
 | PUT    | `/web/bestelorder/{ordnr}`                        | Update header fields on an open (`stempel = "O"`) purchase order. Optional `propagateLevDatum: true` updates non-`D` lines matching the previous header `levDatum`. Returns `409` if `stempel != "O"` or locked. Gated (`403` when off). |
 | POST   | `/web/bestelorder/{ordnr}/annuleer`               | Cancel a purchase order (`O`, `V`, or `B`): sets header + open lines to `stempel = "D"`, zeroes `te-leveren`, decrements linked `besteld`, adjusts `lever.besteld` & `artikel.besteld-lv` for `V`/`B` backorders, and writes `order-annulatie` + `order-annulijn`. Refuses orders with active `ex_productie`/transit lines. Gated (`403` when off). |
@@ -979,11 +984,9 @@ different tables.
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 
-Unlike `/web/bon`, invalid/non-numeric `levnr`, `page`, `pageSize` or
-`{ordnr}` on GET routes are **not** rejected with `400` - they silently fall
-back to "no filter"/default page/pageSize, or (for `{ordnr}`) to a value that
-will not match any row and therefore surfaces as a normal `404`. Same approach
-as `/web/klant` and `/web/offerte`.
+Non-numeric `{ordnr}` path segments return `400` on all routes. Unlike
+`/web/bon`, invalid list query parameters `levnr`, `page` and `pageSize`
+still fall back to no filter or the pagination defaults.
 
 Same pagination approach as `/web/bon`: no exact `totalCount`, the list
 response returns `hasMore` and stops scanning as soon as it has gathered one

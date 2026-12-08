@@ -9,16 +9,25 @@ on:
     branches:
       - main
       - development
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Repository branch to compile and serve on LH-BART
+        required: true
+        type: string
+      requests:
+        description: Comma-separated read-only .bru paths relative to the branch's bruno folder
+        required: true
+        default: Test Endpoint.bru
+        type: string
 
-concurrency:
-  # MarcDev is a single shared PASOE instance - never let two runs restart it
-  # or hit LunaNew at the same time.
-  group: pasoe-marcdev
-  cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
   compile:
     name: Compile (all branches/PRs)
+    if: github.event_name != 'workflow_dispatch'
     runs-on: [self-hosted, pasoe-windows]
     steps:
       - name: Checkout code
@@ -29,22 +38,74 @@ jobs:
         run: ./scripts/compile.ps1
 
   deploy-marcdev:
-    name: Restart MarcDev & smoke test
+    name: Restart MarcTest & smoke test
     needs: compile
-    if: github.event_name == 'push'
+    if: >-
+      ${{ !cancelled() &&
+          ((github.event_name == 'push' && needs.compile.result == 'success') ||
+           (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
     runs-on: [self-hosted, pasoe-windows]
+    timeout-minutes: 30
+    concurrency:
+      # LH-BART runs one job at a time. Isolate dispatches from the shared push group:
+      # GitHub replaces an older pending job of the same group, even without cancellation in progress.
+      group: ${{ github.event_name == 'workflow_dispatch' && format('pasoe-marcdev-dispatch-{0}', github.run_id) || 'pasoe-marcdev' }}
+      cancel-in-progress: false
     steps:
-      - name: Checkout code
+      - name: Verify LH-BART runner
+        shell: powershell
+        run: |
+          if ($env:RUNNER_NAME -ne 'LH-BART') {
+            throw 'The MarcOepas deployment must run on LH-BART.'
+          }
+
+      - name: Checkout CI scripts
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Checkout selected branch
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ inputs.branch }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Validate selected requests
+        if: github.event_name == 'workflow_dispatch'
+        shell: powershell
+        env:
+          BRUNO_REQUESTS: ${{ inputs.requests }}
+        run: ./scripts/Invoke-PasoeReadOnlyChecks.ps1 -CollectionPath ./candidate/bruno -Requests $env:BRUNO_REQUESTS -ValidateOnly
 
       - name: Compile ABL sources
         shell: powershell
-        run: ./scripts/compile.ps1
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            ./scripts/compile.ps1 -BackendRoot ./candidate
+          } else {
+            ./scripts/compile.ps1
+          }
 
-      - name: Restart MarcDev PASOE instance
+      - name: Deploy, restart and smoke-test MarcTest PASOE
         shell: powershell
-        run: ./scripts/RestartMarcDev.ps1
+        run: |
+          $build = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { './candidate/build' } else { './build' }
+          ./scripts/RestartMarcDev.ps1 -BuildPath $build
 
-      - name: Smoke test MarcDev
+      - name: Run selected read-only requests
+        if: github.event_name == 'workflow_dispatch'
         shell: powershell
-        run: ./scripts/SmokeTestMarcDev.ps1
+        env:
+          BRUNO_REQUESTS: ${{ inputs.requests }}
+          LUNA_CI_AUTH_TOKEN: ${{ secrets.LUNA_CI_AUTH_TOKEN }}
+        run: ./scripts/Invoke-PasoeReadOnlyChecks.ps1 -CollectionPath ./candidate/bruno -Requests $env:BRUNO_REQUESTS -ReportPath ./pasoe-get-results.json
+
+      - name: Upload read-only check results
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pasoe-get-results
+          path: pasoe-get-results.json
+          if-no-files-found: ignore

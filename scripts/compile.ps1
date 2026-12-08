@@ -7,9 +7,11 @@
     the project's primary compile workflow (no PDSOE/Eclipse).
 #>
 
+param([string]$BackendRoot = (Split-Path -Parent $PSScriptRoot))
+
 $ErrorActionPreference = "Stop"
 
-$backendRoot = Split-Path -Parent $PSScriptRoot
+$backendRoot = (Resolve-Path -LiteralPath $BackendRoot).ProviderPath
 $srcDir      = Join-Path $backendRoot "src"
 $buildDir    = Join-Path $backendRoot "build"
 $dlc         = if ($env:DLC) { $env:DLC } else { "C:\Progress\OpenEdge" }

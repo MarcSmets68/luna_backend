@@ -314,9 +314,7 @@ CLASS Luna.BusinessLogic.BonBE:
             CREATE bon.
             ASSIGN bon.bonnr = iNewBonnr.
 
-            /* TODO: klant.besteld update bij order-aanmaak - formule nog te
-               bevestigen, zie architect-ontwerp Orders-iteratie-1. */
-
+            /* UpdateBon books klant.besteld after the lines have been saved. */
             ApplyFields( INPUT poBody, BUFFER bon ).
 
             CREATE ttBon.
@@ -332,8 +330,12 @@ CLASS Luna.BusinessLogic.BonBE:
                  are changed (partial update); `bonnr`/`bedrag`/`btw` are never
                  written here - see ApplyFields.
         Errors : AppError code 404 - bonnr not found.
+                 AppError code 409 - customer changed on a non-open bon.
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateBon( INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject ):
+
+        DEFINE VARIABLE cOldStempel AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iOldKlnr    AS INTEGER   NO-UNDO.
 
         EMPTY TEMP-TABLE ttBon.
 
@@ -342,7 +344,17 @@ CLASS Luna.BusinessLogic.BonBE:
             IF NOT AVAILABLE bon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
 
+            ASSIGN
+                cOldStempel = bon.stempel
+                iOldKlnr    = bon.klnr.
             ApplyFields( INPUT poBody, BUFFER bon ).
+
+            IF cOldStempel NE "O":u AND bon.klnr NE iOldKlnr THEN
+                UNDO, THROW NEW Progress.Lang.AppError(
+                    SUBSTITUTE("Customer cannot be changed on bon &1 unless its status is 'O'":u, piBonnr), 409).
+
+            IF cOldStempel EQ "O":u AND LOOKUP(bon.stempel, "V,B,D":u) GT 0 THEN
+                AdjustKlantBesteld( BUFFER bon, INPUT SumNettoBonlijnen(piBonnr), INPUT 1 ).
 
             CREATE ttBon.
             CopyToTt( BUFFER bon, BUFFER ttBon ).
@@ -651,11 +663,10 @@ CLASS Luna.BusinessLogic.BonBE:
     /*------------------------------------------------------------------------------
         Purpose: Releases the reservation (both besteld-kl and
                  gereserveerd, per ReleaseReservationForLijn above) for
-                 every non-deleted, non-hold bonlijn of the given bon, and
-                 accumulates the net order value (pdWsNet) used afterwards
-                 by UpdateKlantBesteld. 1-on-1 port of the legacy annul-bon
-                 loop (Bon.w, lines 10455-10540, verified against the real
-                 legacy source), updated per the bon-auto-reservering
+                 every non-deleted, non-hold bonlijn of the given bon and
+                 accumulates the legacy net value of the undelivered quantity.
+                 Port of the legacy annul-bon loop (Bon.w, lines 10455-10540),
+                 updated per the bon-auto-reservering
                  design doc §6.1 to release from both fields (not just
                  besteld-kl) using bonlijn.gereserv (not bonlijn.te-leveren)
                  as the release amount.
@@ -676,20 +687,32 @@ CLASS Luna.BusinessLogic.BonBE:
     END METHOD.
 
     /*------------------------------------------------------------------------------
-        Purpose: Reduces klant.besteld by the order value being released,
-                 converted to the customer's/order's currency via
-                 ConvertToOrderCurrency (legacy Bprijs.p equivalent).
+        Purpose: Sums the persisted net line amounts
+                 (ws-nettofac in the normal LstBon.p save path).
     ------------------------------------------------------------------------------*/
-    METHOD PRIVATE VOID UpdateKlantBesteld( BUFFER pbBon FOR bon, INPUT pdWsNet AS DECIMAL ):
+    METHOD PRIVATE DECIMAL SumNettoBonlijnen( INPUT piBonnr AS INTEGER ):
+
+        DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
+
+        FOR EACH bonlijn SHARE-LOCK WHERE bonlijn.bonnr EQ piBonnr:
+            dNetto = dNetto + bonlijn.bedrag.
+        END.
+
+        RETURN dNetto.
+
+    END METHOD.
+
+    METHOD PRIVATE VOID AdjustKlantBesteld( BUFFER pbBon FOR bon, INPUT pdNetto AS DECIMAL, INPUT piSign AS INTEGER ):
 
         DEFINE VARIABLE dWsBedrag AS DECIMAL NO-UNDO.
 
+        dWsBedrag = ConvertToOrderCurrency(pdNetto, pbBon.munt).
+        IF dWsBedrag EQ 0 THEN
+            RETURN.
+
         FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ pbBon.klnr NO-ERROR.
         IF AVAILABLE klant THEN
-        DO:
-            dWsBedrag = ConvertToOrderCurrency(pdWsNet, pbBon.munt).
-            klant.besteld = klant.besteld - dWsBedrag.
-        END.
+            klant.besteld = klant.besteld + (piSign * dWsBedrag).
         RELEASE klant.
 
     END METHOD.
@@ -717,8 +740,8 @@ CLASS Luna.BusinessLogic.BonBE:
                  pbesteld-kl, incl. BOM sub-components), reduces
                  klant.besteld by the released order value, zeroes the bon
                  amount fields (except tot-btw) and sets stempel to "O".
-                 1-on-1 port of the legacy annul-bon procedure (Bon.w),
-                 verified against the real legacy source.
+                 Uses the legacy undelivered value for klant.besteld
+                 (Bon.w:10554-10556).
         Errors : AppError code 404 - bonnr not found.
                  AppError code 409 - bon.stempel is neither "V" nor "B".
     ------------------------------------------------------------------------------*/
@@ -728,23 +751,19 @@ CLASS Luna.BusinessLogic.BonBE:
 
         EMPTY TEMP-TABLE ttBon.
 
-        FIND FIRST bon NO-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
-        IF NOT AVAILABLE bon THEN
-            UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
-
-        IF bon.stempel NE "V":u AND bon.stempel NE "B":u THEN
-            UNDO, THROW NEW Progress.Lang.AppError(
-                SUBSTITUTE("Bon &1 has stempel '&2' and cannot be cancelled (must be 'V' or 'B')":u,
-                    piBonnr, bon.stempel), 409).
-
         DO TRANSACTION:
             FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
             IF NOT AVAILABLE bon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
 
+            IF bon.stempel NE "V":u AND bon.stempel NE "B":u THEN
+                UNDO, THROW NEW Progress.Lang.AppError(
+                    SUBSTITUTE("Bon &1 has stempel '&2' and cannot be cancelled (must be 'V' or 'B')":u,
+                        piBonnr, bon.stempel), 409).
+
             ClearBedragVelden( BUFFER bon ).
             ReleaseReservationsForBon( BUFFER bon, OUTPUT dWsNet ).
-            UpdateKlantBesteld( BUFFER bon, INPUT dWsNet ).
+            AdjustKlantBesteld( BUFFER bon, INPUT dWsNet, INPUT -1 ).
 
             bon.stempel = "O":u.
 

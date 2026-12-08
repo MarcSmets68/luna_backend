@@ -1,0 +1,27 @@
+meta {
+  name: GetPercentArtnrBeschikbaarheid
+  type: http
+  seq: 35
+}
+
+get {
+  url: {{baseUrl}}/web/artikel?mode=beschikbaarheid&artnr=ZTEST-CRUD%25002
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.artnr: eq ZTEST-CRUD%002
+  res.body.isSamengesteld: eq false
+}
+
+docs {
+  Availability for CreatePercentArtnr.bru without placing the article
+  number in the path, e.g. {"artnr":"ZTEST-CRUD%002","isSamengesteld":false,"componenten":[]}.
+}

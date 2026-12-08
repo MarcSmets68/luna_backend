@@ -1,0 +1,26 @@
+meta {
+  name: GetInvalidMode
+  type: http
+  seq: 38
+}
+
+get {
+  url: {{baseUrl}}/web/artikel?mode=detail%2Cbeschikbaarheid&artnr=ZTEST-CRUD%25002
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Rejects multiple mode values instead of falling through to the article list:
+  {"error":{"message":"Invalid mode detail,beschikbaarheid","code":400}}.
+}

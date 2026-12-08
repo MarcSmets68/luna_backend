@@ -1,0 +1,26 @@
+meta {
+  name: GetPercentArtnrArtlog
+  type: http
+  seq: 36
+}
+
+get {
+  url: {{baseUrl}}/web/artikel?mode=artlog&artnr=ZTEST-CRUD%25002&pageSize=3
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.pageSize: eq 3
+}
+
+docs {
+  Movement history for CreatePercentArtnr.bru, e.g.
+  {"items":[],"page":1,"pageSize":3,"hasMore":false}.
+}
