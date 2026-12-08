@@ -51,6 +51,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         FIELD lijnnr            AS INTEGER
         FIELD groepnr           AS INTEGER
         FIELD artnr             AS CHARACTER
+        FIELD scanArtnr         AS CHARACTER
         FIELD omschrijving      AS CHARACTER
         FIELD teLeveren         AS DECIMAL
         FIELD gereserv          AS DECIMAL
@@ -535,6 +536,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                 ttDetail.lijnnr            = bonlijn.lijnnr
                 ttDetail.groepnr           = bonlijn.groepnr
                 ttDetail.artnr             = (IF AVAILABLE artikel AND TRIM(artikel.x-ref) NE "":u THEN artikel.x-ref ELSE bonlijn.artnr)
+                ttDetail.scanArtnr         = bonlijn.artnr
                 ttDetail.omschrijving      = bonlijn.omschr
                 ttDetail.teLeveren         = bonlijn.te-leveren
                 ttDetail.gereserv          = bonlijn.gereserv
@@ -568,6 +570,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
             oItem:Add("lijnnr":u, ttDetail.lijnnr).
             oItem:Add("groepnr":u, ttDetail.groepnr).
             oItem:Add("artnr":u, ttDetail.artnr).
+            oItem:Add("scanArtnr":u, ttDetail.scanArtnr).
             oItem:Add("omschrijving":u, ttDetail.omschrijving).
             oItem:Add("teLeveren":u, ttDetail.teLeveren).
             oItem:Add("gereserv":u, ttDetail.gereserv).

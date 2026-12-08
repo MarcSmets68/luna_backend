@@ -436,7 +436,9 @@ running or the agent needs a restart to pick up `agentStartupParam`.
 Use the existing prefix mapping `Luna.Web.NPPReservatieHandler: /npp/reservaties`
 on MarcTest for both reads and actions. The queue GET accepts
 `mode=direct|productie` (and `sikta` while enabled); the detail GET accepts optional `groepnr` and reports
-`writesEnabled`. Actions require a valid session even when `AUTH_ENFORCE=false`.
+`writesEnabled`. Each detail item has `artnr` for display (the article's nonblank `x-ref`, otherwise
+the line's article number) and `scanArtnr` for manual scan entry (the stored `bonlijn.artnr`).
+Actions require a valid session even when `AUTH_ENFORCE=false`.
 
 | POST suffix after `/{bonnr}/lijn/{lijnnr}` | JSON body | Result |
 | --- | --- | --- |

@@ -1,0 +1,42 @@
+meta {
+  name: DetailScanArtnr
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/npp/reservaties/2177756?groepnr=6
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.bonnr: eq 2177756
+  res.body.groepnr: eq 6
+  res.body.items: isArray
+}
+
+tests {
+  test("detail lines expose scanArtnr separately from the display article", function() {
+    var items = res.body.items;
+    items.forEach(function(item) { expect(item).to.have.property("scanArtnr"); });
+    var line = items.find(function(item) { return item.lijnnr === 210000 && item.groepnr === 6; });
+    expect(line).to.exist;
+    expect(line.artnr).to.equal("NOMALED.D.SL2.CV.24.150.0.V2");
+    expect(line.scanArtnr).to.equal("SNP.SL150-24VF-1");
+  });
+}
+
+docs {
+  Read-only regression on the LunaNew test fixture (port 4500), bon 2177756,
+  line 210000, group 6. The existing artnr is the x-ref when present, otherwise
+  the stored article number. scanArtnr is always the stored bonlijn.artnr and
+  is the manual entry value when there is no barcode. This GET needs no
+  reservation write flag and does not depend on the confirmation status.
+}
