@@ -1,0 +1,25 @@
+meta {
+  name: BevestigZonderToken401
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/web/npp/reservaties/1/lijn/1/bevestig
+  body: json
+  auth: none
+}
+
+body:json {
+  {"scan":"PILOT","groepnr":0,"aantal":1,"doel":1}
+}
+
+assert {
+  res.status: eq 401
+  res.body.error.code: eq 401
+}
+
+docs {
+  No token: the strict guard answers 401 before applying the write flag.
+  This also applies with AUTH_ENFORCE=false.
+}

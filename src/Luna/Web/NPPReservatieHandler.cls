@@ -26,11 +26,9 @@ USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonDataType.
-USING OpenEdge.Net.HTTP.HttpHeader.
 USING Luna.BusinessLogic.NPPReservatieBE.
 USING Luna.Web.Util.QueryParamHelper.
 USING Luna.BusinessLogic.AuthGuard.
-USING Luna.BusinessLogic.AuthBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -179,22 +177,6 @@ CLASS Luna.Web.NPPReservatieHandler INHERITS WebHandler:
 
     END METHOD.
 
-    METHOD PRIVATE CHARACTER Authenticate( INPUT poRequest AS IWebRequest ):
-        DEFINE VARIABLE oHeader AS HttpHeader NO-UNDO.
-        DEFINE VARIABLE oAuth   AS AuthBE     NO-UNDO.
-        DEFINE VARIABLE cActor  AS CHARACTER  NO-UNDO.
-        DEFINE VARIABLE iNiveau AS INTEGER    NO-UNDO.
-
-        IF poRequest:HasHeader("X-Auth-Token":u) THEN
-        DO:
-            oHeader = CAST(poRequest:GetHeader("X-Auth-Token":u), HttpHeader).
-            oAuth = NEW AuthBE().
-            IF oAuth:ValidateToken(oHeader:Value, OUTPUT cActor, OUTPUT iNiveau) THEN
-                RETURN cActor.
-        END.
-        UNDO, THROW NEW AppError("Ongeldige of verlopen sessie.":u, 401).
-    END METHOD.
-
     METHOD PRIVATE INTEGER ParseId( INPUT pcId AS CHARACTER ):
         DEFINE VARIABLE iId AS INTEGER NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
@@ -222,7 +204,8 @@ CLASS Luna.Web.NPPReservatieHandler INHERITS WebHandler:
         DEFINE VARIABLE oBody    AS JsonObject NO-UNDO.
         DEFINE VARIABLE oService AS NPPReservatieBE NO-UNDO.
 
-        cActor = Authenticate(poRequest).
+        IF NOT AuthGuard:Check(poRequest, OUTPUT cActor) THEN
+            RETURN 0.
         cRest = GetPathRemainder(poRequest).
         IF NUM-ENTRIES(cRest, "/":u) NE 4 THEN
             UNDO, THROW NEW AppError("Onbekende reservatieactie.":u, 404).
