@@ -475,7 +475,8 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
                 UNDO, THROW NEW AppError("Onvoldoende open hoeveelheid van een productieonderdeel.":u, 409).
 
             IF bPart.aantal EQ dUsed AND CAN-FIND(FIRST bOrderLine WHERE bOrderLine.bonnr EQ bPart.bonnr
-                AND bOrderLine.blijnnr EQ bPart.blijnnr AND bOrderLine.volgnr EQ bPart.lijnnr) THEN
+                AND bOrderLine.blijnnr EQ bPart.blijnnr AND bOrderLine.volgnr EQ bPart.lijnnr
+                AND bOrderLine.stempel NE "D":u) THEN
                 UNDO, THROW NEW AppError("Een actieve inkooplink blokkeert het verwijderen van het productieonderdeel.":u, 409).
 
             IF bComponent.type NE "led_montage":u THEN DO:
