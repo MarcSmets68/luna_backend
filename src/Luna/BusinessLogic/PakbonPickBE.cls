@@ -187,7 +187,7 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
                         FIND FIRST bMunt NO-LOCK WHERE bMunt.kode EQ bArtikel.munt NO-ERROR.
                         dKoers = IF AVAILABLE bMunt THEN bMunt.koers ELSE 1.
                         OntvangstPickBE:LogArtikel(BUFFER bArtikel, cDoc, bPakbon.klnr, bPakbon.naam,
-                            "V":u, -bPakLijn.te-leveren, bArtikel.aprijs, bArtikel.munt, dKoers,
+                            "V":u, 0 - bPakLijn.te-leveren, bArtikel.aprijs, bArtikel.munt, dKoers,
                             "":u, (IF bArtikel.soort THEN "GEMEND":u ELSE "":u), pcKode, 0).
                     END.
                 END.

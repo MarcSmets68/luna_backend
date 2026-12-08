@@ -232,19 +232,19 @@ CLASS Luna.BusinessLogic.BestelOntvangstBE:
                         bComponent.pbesteld-kl = bComponent.pbesteld-kl -
                             (IF NOT lAuto AND bArtLijn.swVast THEN bArtLijn.aantal ELSE dAftrek * bArtLijn.aantal).
                         OntvangstPickBE:LogArtikel(BUFFER bComponent, "":u, bOrder.levnr, bOrder.naam,
-                            "V":u, -dAfboeken, bComponent.aprijs, bOrder.munt, dKoers, "":u,
+                            "V":u, 0 - dAfboeken, bComponent.aprijs, bOrder.munt, dKoers, "":u,
                             "PRODUCTIE SAMENGESTELD - ":u + bArtikel.artnr, pcKode, 0).
                         RELEASE bComponent.
                     END.
 
                 IF AVAILABLE bAlu THEN
                     OntvangstPickBE:LogArtikel(BUFFER bAlu, cDoc, bOrder.levnr, bOrder.naam,
-                        "P":u, -dAantal * dFactor, bAlu.vprijs, bOrder.munt, dKoers,
+                        "P":u, 0 - dAantal * dFactor, bAlu.vprijs, bOrder.munt, dKoers,
                         "":u, "PRODUCTIE":u, pcKode, dVoor - dAantal).
                 IF lExtern AND (bArtikel.led-coating NE "":u OR bArtikel.swExProductie) THEN cSuffix = " (PRODUCTIE)":u.
                 OntvangstPickBE:LogArtikel(BUFFER bArtikel, cDoc, bOrder.levnr, bOrder.naam,
                     "L":u, dAftrek, bLijn.vprijs, bOrder.munt, dKoers, cRef, cOpm + cSuffix,
-                    pcKode, -(dAantal - dAftrek)).
+                    pcKode, dAftrek - dAantal).
                 IF dAantal GT dAftrek THEN
                     OntvangstPickBE:LogArtikel(BUFFER bArtikel, cDoc, bOrder.levnr, bOrder.naam,
                         "L":u, dAantal - dAftrek, bLijn.vprijs, bOrder.munt, dKoers, cRef,
