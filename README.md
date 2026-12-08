@@ -529,6 +529,9 @@ classification fields are exposed for now). See
 | GET    | `/web/artikel/{artnr}/artlog` | Fase 1/FR-5: paged/filtered `artlog` movement history, see `Luna.BusinessLogic.ArtlogBE`. Query params: `page`, `pageSize`, `datumVan`, `datumTot` (`YYYY-MM-DD`), `beweging` (raw code, unmapped - see BR-3 note below). 404 if `artnr` doesn't exist; an empty `items` array if it has no `artlog` rows. |
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
+Write requests return 409 immediately if another session holds a required
+record lock. This is distinct from 404 for a missing record. See
+[transaction and lock rules](docs/coexistentie.md#4-transacties-en-locks).
 
 ### Fase 1 voorraad-verrijking (`docs/architecture/voorraad-fase1-ontwerp.md`)
 Every list/detail row now also carries: `voorraadExtern` (`x-aantal`),
@@ -1018,7 +1021,7 @@ in that doc's §1.4 and §1.5 - the `X-Auth-Token` header instead of
 | Method | Path         | Purpose                                          |
 |--------|--------------|---------------------------------------------------|
 | POST   | `/web/login`  | Body `{"kode": "...", "password": "..."}`. 200 with `{token, kode, naam, niveau, everyoneAdminActive, expiresAt}` on success. 400 (empty field), 401 (unknown kode/wrong password, identical generic message), 403 (passief account, after the password check). |
-| POST   | `/web/logout` | Requires `X-Auth-Token: <token>` header (not `Authorization` - see deviation note above). 200 `{"message": "Uitgelogd"}` on success, 401 if the token is missing/unknown/expired. Deletes the `authenticationToken` row. |
+| POST   | `/web/logout` | Requires `X-Auth-Token: <token>` header (not `Authorization` - see deviation note above). 200 `{"message": "Uitgelogd"}` on success, 401 if the token is missing/unknown/expired, 409 if a valid token is locked. Deletes the `authenticationToken` row on success. |
 
 - **`AUTH_EVERYONE_ADMIN` feature flag**: an OS-environment variable read
   fresh (no caching) via `OS-GETENV()` on every `AuthBE:GetEffectiveNiveau()`

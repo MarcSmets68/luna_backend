@@ -148,7 +148,9 @@ CLASS Luna.BusinessLogic.LedKleurafwerkingBE:
             FIND FIRST led_kleurafwerking EXCLUSIVE-LOCK
                 WHERE led_kleurafwerking.kleursoort EQ pcKleursoort
                   AND led_kleurafwerking.kode       EQ pcKode
-                NO-ERROR.
+                NO-WAIT NO-ERROR.
+            IF LOCKED led_kleurafwerking THEN
+                UNDO, THROW NEW Progress.Lang.AppError("led_kleurafwerking is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE led_kleurafwerking THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("led_kleurafwerking &1/&2 already exists":u, pcKleursoort, pcKode), 409).
@@ -183,7 +185,9 @@ CLASS Luna.BusinessLogic.LedKleurafwerkingBE:
             FIND FIRST led_kleurafwerking EXCLUSIVE-LOCK
                 WHERE led_kleurafwerking.kleursoort EQ pcKleursoort
                   AND led_kleurafwerking.kode       EQ pcKode
-                NO-ERROR.
+                NO-WAIT NO-ERROR.
+            IF LOCKED led_kleurafwerking THEN
+                UNDO, THROW NEW Progress.Lang.AppError("led_kleurafwerking is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE led_kleurafwerking THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("led_kleurafwerking &1/&2 not found":u, pcKleursoort, pcKode), 404).
@@ -210,7 +214,9 @@ CLASS Luna.BusinessLogic.LedKleurafwerkingBE:
             FIND FIRST led_kleurafwerking EXCLUSIVE-LOCK
                 WHERE led_kleurafwerking.kleursoort EQ pcKleursoort
                   AND led_kleurafwerking.kode       EQ pcKode
-                NO-ERROR.
+                NO-WAIT NO-ERROR.
+            IF LOCKED led_kleurafwerking THEN
+                UNDO, THROW NEW Progress.Lang.AppError("led_kleurafwerking is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE led_kleurafwerking THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("led_kleurafwerking &1/&2 not found":u, pcKleursoort, pcKode), 404).

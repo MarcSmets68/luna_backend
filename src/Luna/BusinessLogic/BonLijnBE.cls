@@ -389,7 +389,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
             ELSE
             DO:
                 FIND LAST bonlijn USE-INDEX bonlijn-x1 EXCLUSIVE-LOCK
-                    WHERE bonlijn.bonnr EQ piBonnr NO-ERROR.
+                    WHERE bonlijn.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+                IF LOCKED bonlijn THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
 
                 iNewLijnnr = (IF AVAILABLE bonlijn THEN bonlijn.lijnnr ELSE 0) + 1.
 
@@ -499,7 +501,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         DO TRANSACTION:
             FIND FIRST bonlijn EXCLUSIVE-LOCK
                 WHERE bonlijn.bonnr EQ piBonnr
-                  AND bonlijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND bonlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bonlijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bonlijn &1/&2 not found":u, piBonnr, piLijnnr), 404).
@@ -562,7 +566,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         DO TRANSACTION:
             FIND FIRST bonlijn EXCLUSIVE-LOCK
                 WHERE bonlijn.bonnr EQ piBonnr
-                  AND bonlijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND bonlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bonlijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bonlijn &1/&2 not found":u, piBonnr, piLijnnr), 404).
@@ -577,4 +583,3 @@ CLASS Luna.BusinessLogic.BonLijnBE:
     END METHOD.
 
 END CLASS.
-

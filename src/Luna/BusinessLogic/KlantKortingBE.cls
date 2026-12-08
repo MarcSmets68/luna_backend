@@ -249,7 +249,9 @@ CLASS Luna.BusinessLogic.KlantKortingBE:
             FIND FIRST korting EXCLUSIVE-LOCK
                 WHERE korting.klnr EQ cKlnr
                   AND korting.artnr EQ cArtnr
-                  AND korting.swGroep EQ FALSE NO-ERROR.
+                  AND korting.swGroep EQ FALSE NO-WAIT NO-ERROR.
+            IF LOCKED korting THEN
+                UNDO, THROW NEW Progress.Lang.AppError("korting is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE korting THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE('Korting for klnr &1 / artnr &2 already exists':u, piKlnr, cArtnr), 409).
@@ -294,7 +296,9 @@ CLASS Luna.BusinessLogic.KlantKortingBE:
             FIND FIRST korting EXCLUSIVE-LOCK
                 WHERE korting.klnr EQ cKlnr
                   AND korting.artnr EQ pcArtnr
-                  AND korting.swGroep EQ FALSE NO-ERROR.
+                  AND korting.swGroep EQ FALSE NO-WAIT NO-ERROR.
+            IF LOCKED korting THEN
+                UNDO, THROW NEW Progress.Lang.AppError("korting is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE korting THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE('Korting &1/&2 not found':u, piKlnr, pcArtnr), 404).
@@ -326,7 +330,9 @@ CLASS Luna.BusinessLogic.KlantKortingBE:
             FIND FIRST korting EXCLUSIVE-LOCK
                 WHERE korting.klnr EQ cKlnr
                   AND korting.artnr EQ pcArtnr
-                  AND korting.swGroep EQ FALSE NO-ERROR.
+                  AND korting.swGroep EQ FALSE NO-WAIT NO-ERROR.
+            IF LOCKED korting THEN
+                UNDO, THROW NEW Progress.Lang.AppError("korting is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE korting THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE('Korting &1/&2 not found':u, piKlnr, pcArtnr), 404).

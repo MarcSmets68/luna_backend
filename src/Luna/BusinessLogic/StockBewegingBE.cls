@@ -215,7 +215,9 @@ CLASS Luna.BusinessLogic.StockBewegingBE:
         /* Step 6/7 + booking: all inside one transaction. */
         DO TRANSACTION:
 
-            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ cArtnr NO-ERROR.
+            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ cArtnr NO-WAIT NO-ERROR.
+            IF LOCKED artikel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
 
             IF NOT AVAILABLE artikel THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 not found":u, cArtnr), 404).
@@ -275,7 +277,9 @@ CLASS Luna.BusinessLogic.StockBewegingBE:
                ArtlogBE's class header documents for this artnr/lijnnr
                access pattern). Do NOT use NO-LOCK here. */
             FIND LAST artlog EXCLUSIVE-LOCK WHERE artlog.artnr EQ cArtnr
-                USE-INDEX artlog-x1 NO-ERROR.
+                USE-INDEX artlog-x1 NO-WAIT NO-ERROR.
+            IF LOCKED artlog THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artlog is in gebruik. Probeer opnieuw.":u, 409).
 
             iNieuwLijnnr = (IF AVAILABLE artlog THEN artlog.lijnnr ELSE 0) + 1.
 

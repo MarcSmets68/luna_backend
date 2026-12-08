@@ -42,7 +42,11 @@ Noteer per schrijfactie in de module-doc: **V12-programma + regel(s)** → **Lun
 - Reads: `NO-LOCK`.
 - Writes: `EXCLUSIVE-LOCK` enkel binnen een expliciet, kort `DO TRANSACTION`-blok.
 - Nooit wachten op een lock vanuit een webrequest: `NO-WAIT` + `LOCKED`-check → HTTP **409**
-  met een duidelijke melding ("record in gebruik door …").
+  met een duidelijke melding dat het record in gebruik is en de client opnieuw kan proberen.
+  Controleer `LOCKED` vóór `AVAILABLE`, zodat lock-contention niet als een ontbrekend
+  record wordt behandeld. In een schrijvende `FOR EACH`: lees `NO-LOCK` en neem per rij
+  de lock met `FIND CURRENT ... EXCLUSIVE-LOCK NO-WAIT NO-ERROR`.
+  Passieve cleanup van verlopen sessies slaat vergrendelde tokens over en blijft HTTP **401** geven.
 - Geen user-interactie of externe calls (mail, Gemini, bestanden) binnen een transactie.
 
 ## 5. Testen

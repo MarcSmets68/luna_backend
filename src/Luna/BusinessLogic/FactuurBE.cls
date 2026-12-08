@@ -279,7 +279,9 @@ CLASS Luna.BusinessLogic.FactuurBE:
             UNDO, THROW NEW Progress.Lang.AppError("facnr must be a positive integer":u, 400).
 
         DO TRANSACTION:
-            FIND FIRST factuur EXCLUSIVE-LOCK WHERE factuur.facnr EQ iFacnr NO-ERROR.
+            FIND FIRST factuur EXCLUSIVE-LOCK WHERE factuur.facnr EQ iFacnr NO-WAIT NO-ERROR.
+            IF LOCKED factuur THEN
+                UNDO, THROW NEW Progress.Lang.AppError("factuur is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE factuur THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Factuur &1 already exists":u, iFacnr), 409).
 
@@ -314,7 +316,9 @@ CLASS Luna.BusinessLogic.FactuurBE:
         DO TRANSACTION:
             FIND FIRST factuur EXCLUSIVE-LOCK
                 WHERE factuur.facnr EQ piFacnr
-                  AND factuur.type EQ TRUE NO-ERROR.
+                  AND factuur.type EQ TRUE NO-WAIT NO-ERROR.
+            IF LOCKED factuur THEN
+                UNDO, THROW NEW Progress.Lang.AppError("factuur is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE factuur THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Factuur &1 not found":u, piFacnr), 404).
 
@@ -341,14 +345,24 @@ CLASS Luna.BusinessLogic.FactuurBE:
         DO TRANSACTION:
             FIND FIRST factuur EXCLUSIVE-LOCK
                 WHERE factuur.facnr EQ piFacnr
-                  AND factuur.type EQ TRUE NO-ERROR.
+                  AND factuur.type EQ TRUE NO-WAIT NO-ERROR.
+            IF LOCKED factuur THEN
+                UNDO, THROW NEW Progress.Lang.AppError("factuur is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE factuur THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Factuur &1 not found":u, piFacnr), 404).
 
-            FOR EACH faclijn EXCLUSIVE-LOCK WHERE faclijn.facnr EQ piFacnr:
-                FOR EACH fac_led EXCLUSIVE-LOCK
+            FOR EACH faclijn NO-LOCK WHERE faclijn.facnr EQ piFacnr:
+                FIND CURRENT faclijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED faclijn THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("faclijn is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE faclijn THEN NEXT.
+                FOR EACH fac_led NO-LOCK
                     WHERE fac_led.facnr  EQ faclijn.facnr
                       AND fac_led.lijnnr EQ faclijn.lijnnr:
+                    FIND CURRENT fac_led EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                    IF LOCKED fac_led THEN
+                        UNDO, THROW NEW Progress.Lang.AppError("fac_led is in gebruik. Probeer opnieuw.":u, 409).
+                    IF NOT AVAILABLE fac_led THEN NEXT.
                     DELETE fac_led.
                 END.
                 DELETE faclijn.

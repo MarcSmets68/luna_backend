@@ -565,7 +565,9 @@ CLASS Luna.BusinessLogic.ArtikelBE:
         cArtnr = TRIM(poBody:GetCharacter("artnr":u)).
 
         DO TRANSACTION:
-            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ cArtnr NO-ERROR.
+            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ cArtnr NO-WAIT NO-ERROR.
+            IF LOCKED artikel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE artikel THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 already exists":u, cArtnr), 409).
 
@@ -592,7 +594,9 @@ CLASS Luna.BusinessLogic.ArtikelBE:
         EMPTY TEMP-TABLE ttArtikel.
 
         DO TRANSACTION:
-            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ pcArtnr NO-ERROR.
+            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ pcArtnr NO-WAIT NO-ERROR.
+            IF LOCKED artikel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE artikel THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 not found":u, pcArtnr), 404).
 
@@ -613,7 +617,9 @@ CLASS Luna.BusinessLogic.ArtikelBE:
     METHOD PUBLIC VOID DeleteArtikel( INPUT pcArtnr AS CHARACTER ):
 
         DO TRANSACTION:
-            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ pcArtnr NO-ERROR.
+            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ pcArtnr NO-WAIT NO-ERROR.
+            IF LOCKED artikel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE artikel THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 not found":u, pcArtnr), 404).
 

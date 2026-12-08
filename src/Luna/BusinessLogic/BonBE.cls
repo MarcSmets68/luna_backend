@@ -288,7 +288,9 @@ CLASS Luna.BusinessLogic.BonBE:
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC INTEGER AllocateBonnr():
 
-        FIND LAST bon USE-INDEX bon-x1 EXCLUSIVE-LOCK NO-ERROR.
+        FIND LAST bon USE-INDEX bon-x1 EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+        IF LOCKED bon THEN
+            UNDO, THROW NEW Progress.Lang.AppError("bon is in gebruik. Probeer opnieuw.":u, 409).
 
         RETURN (IF AVAILABLE bon THEN bon.bonnr ELSE 0) + 1.
 
@@ -340,7 +342,9 @@ CLASS Luna.BusinessLogic.BonBE:
         EMPTY TEMP-TABLE ttBon.
 
         DO TRANSACTION:
-            FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
+            FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+            IF LOCKED bon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
 
@@ -425,7 +429,9 @@ CLASS Luna.BusinessLogic.BonBE:
                 SUBSTITUTE("Bon &1 has order lines with besteld <> 0 and cannot be deleted":u, piBonnr), 409).
 
         DO TRANSACTION:
-            FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
+            FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+            IF LOCKED bon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
 
@@ -438,7 +444,11 @@ CLASS Luna.BusinessLogic.BonBE:
                above - future-proofing against that guard changing (e.g.
                if a cascading bon-delete is ever approved), not a
                currently-reachable code path. */
-            FOR EACH bonlijn OF bon EXCLUSIVE-LOCK:
+            FOR EACH bonlijn OF bon NO-LOCK:
+                FIND CURRENT bonlijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bonlijn THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE bonlijn THEN NEXT.
                 ReleaseReservationForLijn( BUFFER bonlijn, BUFFER bon ).
             END.
 
@@ -563,7 +573,9 @@ CLASS Luna.BusinessLogic.BonBE:
         dOffAantal = GetOffAantal( BUFFER pbBon, BUFFER pbBonlijn ).
 
         FOR EACH artlijn OF pbArtikel NO-LOCK:
-            FIND FIRST bfArtikel WHERE bfArtikel.artnr EQ artlijn.l-artnr EXCLUSIVE-LOCK NO-ERROR.
+            FIND FIRST bfArtikel WHERE bfArtikel.artnr EQ artlijn.l-artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bfArtikel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE bfArtikel AND bfArtikel.stock THEN
             DO:
                 /* Clamped at 0 (MAX(0, ...)) rather than an unconditional
@@ -587,7 +599,9 @@ CLASS Luna.BusinessLogic.BonBE:
                     bfArtikel.pbesteld-kl = MAX(0, bfArtikel.pbesteld-kl + (pdQtyDelta * artlijn.aantal)).
 
                     FOR EACH bfArtlijn OF bfArtikel NO-LOCK:
-                        FIND FIRST bf2Artikel WHERE bf2Artikel.artnr EQ bfArtlijn.l-artnr EXCLUSIVE-LOCK NO-ERROR.
+                        FIND FIRST bf2Artikel WHERE bf2Artikel.artnr EQ bfArtlijn.l-artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                        IF LOCKED bf2Artikel THEN
+                            UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
                         IF AVAILABLE bf2Artikel AND bf2Artikel.stock THEN
                             bf2Artikel.pbesteld-kl = MAX(0, bf2Artikel.pbesteld-kl +
                                 (IF bfArtlijn.swVast THEN dSign * (bfArtlijn.aantal * (artlijn.aantal * dOffAantal))
@@ -633,7 +647,9 @@ CLASS Luna.BusinessLogic.BonBE:
         IF pbBonlijn.gereserv GT 0 AND pbBonlijn.artnr NE "":u THEN
         DO:
             FIND FIRST artikel EXCLUSIVE-LOCK
-                WHERE artikel.artnr EQ pbBonlijn.artnr AND artikel.stock NO-ERROR.
+                WHERE artikel.artnr EQ pbBonlijn.artnr AND artikel.stock NO-WAIT NO-ERROR.
+            IF LOCKED artikel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE artikel THEN
             DO:
                 ASSIGN
@@ -650,9 +666,13 @@ CLASS Luna.BusinessLogic.BonBE:
         /* Requirement 7 (design doc §6/§6.1 point 4) - clean up the
            production sub-lines the auto-reserve step created, so a
            cancel/delete doesn't leave orphaned bonlijn_productie rows. */
-        FOR EACH bonlijn_productie EXCLUSIVE-LOCK
+        FOR EACH bonlijn_productie NO-LOCK
             WHERE bonlijn_productie.bonnr   EQ pbBonlijn.bonnr
               AND bonlijn_productie.blijnnr EQ pbBonlijn.lijnnr:
+            FIND CURRENT bonlijn_productie EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn_productie THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn_productie is in gebruik. Probeer opnieuw.":u, 409).
+            IF NOT AVAILABLE bonlijn_productie THEN NEXT.
             DELETE bonlijn_productie.
         END.
 
@@ -677,7 +697,12 @@ CLASS Luna.BusinessLogic.BonBE:
 
         FOR EACH bonlijn OF pbBon
             WHERE bonlijn.stempel NE "D":u
-              AND bonlijn.hold EQ FALSE EXCLUSIVE-LOCK:
+              AND bonlijn.hold EQ FALSE NO-LOCK:
+            FIND CURRENT bonlijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
+            IF NOT AVAILABLE bonlijn THEN NEXT.
+            IF bonlijn.stempel EQ "D":u OR bonlijn.hold NE FALSE THEN NEXT.
 
             pdWsNet = pdWsNet + (bonlijn.te-leveren * (bonlijn.vprijs * (1 - (bonlijn.korting / 100)))).
 
@@ -694,7 +719,12 @@ CLASS Luna.BusinessLogic.BonBE:
 
         DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
 
-        FOR EACH bonlijn SHARE-LOCK WHERE bonlijn.bonnr EQ piBonnr:
+        FOR EACH bonlijn NO-LOCK WHERE bonlijn.bonnr EQ piBonnr:
+            FIND CURRENT bonlijn SHARE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
+            IF NOT AVAILABLE bonlijn THEN NEXT.
+            IF bonlijn.bonnr NE piBonnr THEN NEXT.
             dNetto = dNetto + bonlijn.bedrag.
         END.
 
@@ -710,7 +740,9 @@ CLASS Luna.BusinessLogic.BonBE:
         IF dWsBedrag EQ 0 THEN
             RETURN.
 
-        FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ pbBon.klnr NO-ERROR.
+        FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ pbBon.klnr NO-WAIT NO-ERROR.
+        IF LOCKED klant THEN
+            UNDO, THROW NEW Progress.Lang.AppError("klant is in gebruik. Probeer opnieuw.":u, 409).
         IF AVAILABLE klant THEN
             klant.besteld = klant.besteld + (piSign * dWsBedrag).
         RELEASE klant.
@@ -752,7 +784,9 @@ CLASS Luna.BusinessLogic.BonBE:
         EMPTY TEMP-TABLE ttBon.
 
         DO TRANSACTION:
-            FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
+            FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+            IF LOCKED bon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
 

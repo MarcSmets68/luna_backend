@@ -75,7 +75,9 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBE:
         DO TRANSACTION:
             FIND FIRST bonlijn EXCLUSIVE-LOCK
                 WHERE bonlijn.bonnr  EQ piBonnr
-                  AND bonlijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND bonlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bonlijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bonlijn &1/&2 not found":u, piBonnr, piLijnnr), 404).
@@ -94,7 +96,9 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBE:
 
             bonlijn.gereserv = dNewGereserv.
 
-            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ bonlijn.artnr NO-ERROR.
+            FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ bonlijn.artnr NO-WAIT NO-ERROR.
+            IF LOCKED artikel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE artikel THEN
             DO:
                 artikel.gereserveerd = artikel.gereserveerd + pdDelta.
@@ -119,4 +123,3 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBE:
     END METHOD.
 
 END CLASS.
-

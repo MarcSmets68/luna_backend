@@ -244,7 +244,9 @@ CLASS Luna.BusinessLogic.PakbonBE:
         EMPTY TEMP-TABLE ttPakbon.
 
         DO TRANSACTION:
-            FIND LAST pakbon USE-INDEX pakbon-x1 EXCLUSIVE-LOCK NO-ERROR.
+            FIND LAST pakbon USE-INDEX pakbon-x1 EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED pakbon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("pakbon is in gebruik. Probeer opnieuw.":u, 409).
 
             iNewPaknr = (IF AVAILABLE pakbon THEN pakbon.paknr ELSE 0) + 1.
 
@@ -266,7 +268,9 @@ CLASS Luna.BusinessLogic.PakbonBE:
         EMPTY TEMP-TABLE ttPakbon.
 
         DO TRANSACTION:
-            FIND FIRST pakbon EXCLUSIVE-LOCK WHERE pakbon.paknr EQ piPaknr NO-ERROR.
+            FIND FIRST pakbon EXCLUSIVE-LOCK WHERE pakbon.paknr EQ piPaknr NO-WAIT NO-ERROR.
+            IF LOCKED pakbon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("pakbon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE pakbon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Pakbon &1 not found":u, piPaknr), 404).
 
@@ -291,7 +295,9 @@ CLASS Luna.BusinessLogic.PakbonBE:
                 SUBSTITUTE("Pakbon &1 has related paklijn rows and cannot be deleted":u, piPaknr), 409).
 
         DO TRANSACTION:
-            FIND FIRST pakbon EXCLUSIVE-LOCK WHERE pakbon.paknr EQ piPaknr NO-ERROR.
+            FIND FIRST pakbon EXCLUSIVE-LOCK WHERE pakbon.paknr EQ piPaknr NO-WAIT NO-ERROR.
+            IF LOCKED pakbon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("pakbon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE pakbon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Pakbon &1 not found":u, piPaknr), 404).
 
@@ -311,7 +317,9 @@ CLASS Luna.BusinessLogic.PakbonBE:
         EMPTY TEMP-TABLE ttPakbon.
 
         DO TRANSACTION:
-            FIND FIRST pakbon EXCLUSIVE-LOCK WHERE pakbon.paknr EQ piPaknr NO-ERROR.
+            FIND FIRST pakbon EXCLUSIVE-LOCK WHERE pakbon.paknr EQ piPaknr NO-WAIT NO-ERROR.
+            IF LOCKED pakbon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("pakbon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE pakbon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Pakbon &1 not found":u, piPaknr), 404).
 
@@ -331,4 +339,3 @@ CLASS Luna.BusinessLogic.PakbonBE:
     END METHOD.
 
 END CLASS.
-

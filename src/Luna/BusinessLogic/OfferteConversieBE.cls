@@ -270,7 +270,9 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
 
             FIND FIRST offerte EXCLUSIVE-LOCK
                 WHERE offerte.offnr EQ piOffnr
-                  AND offerte.versie EQ piVersie NO-ERROR.
+                  AND offerte.versie EQ piVersie NO-WAIT NO-ERROR.
+            IF LOCKED offerte THEN
+                UNDO, THROW NEW Progress.Lang.AppError("offerte is in gebruik. Probeer opnieuw.":u, 409).
 
             IF NOT AVAILABLE offerte THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
@@ -549,7 +551,11 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
 
                 CreateOngroepeerdeLijn( BUFFER pbOfferte, BUFFER bOfflijn ).
 
-                FIND CURRENT bOfflijn EXCLUSIVE-LOCK.
+                FIND CURRENT bOfflijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bOfflijn THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE bOfflijn THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("Offertelijn niet gevonden.":u, 404).
                 ASSIGN
                     bOfflijn.stempel    = "D":u
                     bOfflijn.te-leveren = 0
@@ -685,8 +691,13 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         /* --- Mark every source offlijn row of this group (subtotaal AND
                item rows together) as converted, exactly once - not once
                per physical copy. --- */
-        FOR EACH bItemLijn OF pbOfferte EXCLUSIVE-LOCK
+        FOR EACH bItemLijn OF pbOfferte NO-LOCK
             WHERE bItemLijn.groepnr EQ piOldGroepnr:
+            FIND CURRENT bItemLijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bItemLijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
+            IF NOT AVAILABLE bItemLijn THEN NEXT.
+            IF bItemLijn.groepnr NE piOldGroepnr THEN NEXT.
             IF NOT IsOverdraagbaar( BUFFER bItemLijn ) THEN NEXT.
             ASSIGN
                 bItemLijn.stempel    = "D":u

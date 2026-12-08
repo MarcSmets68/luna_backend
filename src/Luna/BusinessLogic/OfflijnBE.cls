@@ -292,7 +292,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 FIND FIRST offlijn EXCLUSIVE-LOCK
                     WHERE offlijn.offnr EQ piOffnr
                       AND offlijn.versie EQ piVersie
-                      AND offlijn.lijnnr EQ iLijnnr NO-ERROR.
+                      AND offlijn.lijnnr EQ iLijnnr NO-WAIT NO-ERROR.
+                IF LOCKED offlijn THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
                 IF AVAILABLE offlijn THEN
                     UNDO, THROW NEW Progress.Lang.AppError(
                         SUBSTITUTE("Offlijn &1/&2/&3 already exists":u, piOffnr, piVersie, iLijnnr), 409).
@@ -301,7 +303,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
             DO:
                 FIND LAST offlijn USE-INDEX offlijn-x1 EXCLUSIVE-LOCK
                     WHERE offlijn.offnr EQ piOffnr
-                      AND offlijn.versie EQ piVersie NO-ERROR.
+                      AND offlijn.versie EQ piVersie NO-WAIT NO-ERROR.
+                IF LOCKED offlijn THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
 
                 iLijnnr = (IF AVAILABLE offlijn THEN offlijn.lijnnr ELSE 0) + 10.
             END.
@@ -365,7 +369,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
             FIND FIRST offlijn EXCLUSIVE-LOCK
                 WHERE offlijn.offnr EQ piOffnr
                   AND offlijn.versie EQ piVersie
-                  AND offlijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND offlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED offlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE offlijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offlijn &1/&2/&3 not found":u, piOffnr, piVersie, piLijnnr), 404).
@@ -434,21 +440,31 @@ CLASS Luna.BusinessLogic.OfflijnBE:
             FIND FIRST bTarget EXCLUSIVE-LOCK
                 WHERE bTarget.offnr EQ piOffnr
                   AND bTarget.versie EQ piVersie
-                  AND bTarget.lijnnr EQ piLijnnr NO-ERROR.
+                  AND bTarget.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bTarget THEN
+                UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bTarget THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offlijn &1 not found":u, piLijnnr), 404).
 
             IF pcDirection EQ "up":u THEN
+            DO:
                 FIND LAST bNeighbor EXCLUSIVE-LOCK
                     WHERE bNeighbor.offnr EQ piOffnr
                       AND bNeighbor.versie EQ piVersie
-                      AND bNeighbor.lijnnr LT piLijnnr NO-ERROR.
+                      AND bNeighbor.lijnnr LT piLijnnr NO-WAIT NO-ERROR.
+                IF LOCKED bNeighbor THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
+            END.
             ELSE
+            DO:
                 FIND FIRST bNeighbor EXCLUSIVE-LOCK
                     WHERE bNeighbor.offnr EQ piOffnr
                       AND bNeighbor.versie EQ piVersie
-                      AND bNeighbor.lijnnr GT piLijnnr NO-ERROR.
+                      AND bNeighbor.lijnnr GT piLijnnr NO-WAIT NO-ERROR.
+                IF LOCKED bNeighbor THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
+            END.
 
             IF NOT AVAILABLE bNeighbor THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
@@ -493,7 +509,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
             FIND FIRST offlijn EXCLUSIVE-LOCK
                 WHERE offlijn.offnr EQ piOffnr
                   AND offlijn.versie EQ piVersie
-                  AND offlijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND offlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED offlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE offlijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offlijn &1/&2/&3 not found":u, piOffnr, piVersie, piLijnnr), 404).

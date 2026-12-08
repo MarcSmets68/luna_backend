@@ -468,7 +468,9 @@ CLASS Luna.BusinessLogic.KlantBE:
             UNDO, THROW NEW Progress.Lang.AppError("klnr must be a positive integer":u, 400).
 
         DO TRANSACTION:
-            FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ iKlnr NO-ERROR.
+            FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ iKlnr NO-WAIT NO-ERROR.
+            IF LOCKED klant THEN
+                UNDO, THROW NEW Progress.Lang.AppError("klant is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE klant THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Klant &1 already exists":u, iKlnr), 409).
 
@@ -495,7 +497,9 @@ CLASS Luna.BusinessLogic.KlantBE:
         EMPTY TEMP-TABLE ttKlant.
 
         DO TRANSACTION:
-            FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ piKlnr NO-ERROR.
+            FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ piKlnr NO-WAIT NO-ERROR.
+            IF LOCKED klant THEN
+                UNDO, THROW NEW Progress.Lang.AppError("klant is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE klant THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Klant &1 not found":u, piKlnr), 404).
 
@@ -537,19 +541,33 @@ CLASS Luna.BusinessLogic.KlantBE:
         cKlnrForKorting = STRING(piKlnr).
 
         DO TRANSACTION:
-            FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ piKlnr NO-ERROR.
+            FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ piKlnr NO-WAIT NO-ERROR.
+            IF LOCKED klant THEN
+                UNDO, THROW NEW Progress.Lang.AppError("klant is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE klant THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Klant &1 not found":u, piKlnr), 404).
 
-            FOR EACH klant-adr EXCLUSIVE-LOCK WHERE klant-adr.klnr EQ piKlnr:
+            FOR EACH klant-adr NO-LOCK WHERE klant-adr.klnr EQ piKlnr:
+                FIND CURRENT klant-adr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED klant-adr THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("klant-adr is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE klant-adr THEN NEXT.
                 DELETE klant-adr.
             END.
 
-            FOR EACH klant-contact EXCLUSIVE-LOCK WHERE klant-contact.klnr EQ piKlnr:
+            FOR EACH klant-contact NO-LOCK WHERE klant-contact.klnr EQ piKlnr:
+                FIND CURRENT klant-contact EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED klant-contact THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("klant-contact is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE klant-contact THEN NEXT.
                 DELETE klant-contact.
             END.
 
-            FOR EACH korting EXCLUSIVE-LOCK WHERE korting.klnr EQ cKlnrForKorting:
+            FOR EACH korting NO-LOCK WHERE korting.klnr EQ cKlnrForKorting:
+                FIND CURRENT korting EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED korting THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("korting is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE korting THEN NEXT.
                 DELETE korting.
             END.
 
@@ -592,7 +610,9 @@ CLASS Luna.BusinessLogic.KlantBE:
         EMPTY TEMP-TABLE ttKlantUitgebreid.
 
         DO TRANSACTION:
-            FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ piKlnr NO-ERROR.
+            FIND FIRST klant EXCLUSIVE-LOCK WHERE klant.klnr EQ piKlnr NO-WAIT NO-ERROR.
+            IF LOCKED klant THEN
+                UNDO, THROW NEW Progress.Lang.AppError("klant is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE klant THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Klant &1 not found":u, piKlnr), 404).
 

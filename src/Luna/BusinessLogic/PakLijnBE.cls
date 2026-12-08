@@ -193,7 +193,9 @@ CLASS Luna.BusinessLogic.PakLijnBE:
 
         DO TRANSACTION:
             FIND LAST paklijn USE-INDEX paklijn-x1 EXCLUSIVE-LOCK
-                WHERE paklijn.paknr EQ piPaknr NO-ERROR.
+                WHERE paklijn.paknr EQ piPaknr NO-WAIT NO-ERROR.
+            IF LOCKED paklijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("paklijn is in gebruik. Probeer opnieuw.":u, 409).
 
             iNewLijnnr = (IF AVAILABLE paklijn THEN paklijn.lijnnr ELSE 0) + 1.
 
@@ -222,7 +224,9 @@ CLASS Luna.BusinessLogic.PakLijnBE:
         DO TRANSACTION:
             FIND FIRST paklijn EXCLUSIVE-LOCK
                 WHERE paklijn.paknr  EQ piPaknr
-                  AND paklijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND paklijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED paklijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("paklijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE paklijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Paklijn &1/&2 not found":u, piPaknr, piLijnnr), 404).
@@ -244,7 +248,9 @@ CLASS Luna.BusinessLogic.PakLijnBE:
         DO TRANSACTION:
             FIND FIRST paklijn EXCLUSIVE-LOCK
                 WHERE paklijn.paknr  EQ piPaknr
-                  AND paklijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND paklijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED paklijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("paklijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE paklijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Paklijn &1/&2 not found":u, piPaknr, piLijnnr), 404).
@@ -280,4 +286,3 @@ CLASS Luna.BusinessLogic.PakLijnBE:
     END METHOD.
 
 END CLASS.
-

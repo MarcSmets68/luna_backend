@@ -113,16 +113,15 @@ CLASS Luna.Web.LogoutHandler INHERITS WebHandler:
 
     END METHOD.
 
-    /* Maps an AppError raised by AuthBE (401 only, per ontwerp paragraaf
-       1.3/1.7) to an HTTP status code, defaulting unrecognized codes to
-       500 so no ABL stack trace ever leaks to the client. */
+    /* Maps an AppError raised by AuthBE (401/409) to an HTTP status
+       code, defaulting unrecognized codes to 500. */
     METHOD PRIVATE VOID HandleAppError( INPUT poError AS Progress.Lang.AppError ):
 
         DEFINE VARIABLE iStatus AS INTEGER NO-UNDO.
 
         iStatus = poError:GetMessageNum(1).
 
-        IF LOOKUP(STRING(iStatus), "401":u) EQ 0 THEN
+        IF LOOKUP(STRING(iStatus), "401,409":u) EQ 0 THEN
             iStatus = INTEGER(StatusCodeEnum:InternalServerError).
 
         WriteErrorResponse(iStatus, poError:GetMessage(1)).

@@ -147,10 +147,14 @@ CLASS Luna.BusinessLogic.KlantContactBE:
 
         IF lStandaard THEN
         DO:
-            FOR EACH bOther EXCLUSIVE-LOCK
+            FOR EACH bOther NO-LOCK
                 WHERE bOther.klnr EQ pbKlantContact.klnr
                   AND bOther.lijnnr NE pbKlantContact.lijnnr
                   AND bOther.standaard EQ TRUE:
+                FIND CURRENT bOther EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bOther THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("klant-contact is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE bOther THEN NEXT.
                 bOther.standaard = FALSE.
             END.
         END.
@@ -242,7 +246,9 @@ CLASS Luna.BusinessLogic.KlantContactBE:
             DO:
                 FIND FIRST klant-contact EXCLUSIVE-LOCK
                     WHERE klant-contact.klnr EQ piKlnr
-                      AND klant-contact.lijnnr EQ iLijnnr NO-ERROR.
+                      AND klant-contact.lijnnr EQ iLijnnr NO-WAIT NO-ERROR.
+                IF LOCKED klant-contact THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("klant-contact is in gebruik. Probeer opnieuw.":u, 409).
                 IF AVAILABLE klant-contact THEN
                     UNDO, THROW NEW Progress.Lang.AppError(
                         SUBSTITUTE('Contact &1/&2 already exists':u, piKlnr, iLijnnr), 409).
@@ -250,7 +256,9 @@ CLASS Luna.BusinessLogic.KlantContactBE:
             ELSE
             DO:
                 FIND LAST klant-contact EXCLUSIVE-LOCK
-                    WHERE klant-contact.klnr EQ piKlnr NO-ERROR.
+                    WHERE klant-contact.klnr EQ piKlnr NO-WAIT NO-ERROR.
+                IF LOCKED klant-contact THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("klant-contact is in gebruik. Probeer opnieuw.":u, 409).
 
                 iLijnnr = (IF AVAILABLE klant-contact THEN klant-contact.lijnnr ELSE 0) + 10.
             END.
@@ -291,7 +299,9 @@ CLASS Luna.BusinessLogic.KlantContactBE:
         DO TRANSACTION:
             FIND FIRST klant-contact EXCLUSIVE-LOCK
                 WHERE klant-contact.klnr EQ piKlnr
-                  AND klant-contact.lijnnr EQ piLijnnr NO-ERROR.
+                  AND klant-contact.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED klant-contact THEN
+                UNDO, THROW NEW Progress.Lang.AppError("klant-contact is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE klant-contact THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE('Contact &1/&2 not found':u, piKlnr, piLijnnr), 404).
@@ -321,7 +331,9 @@ CLASS Luna.BusinessLogic.KlantContactBE:
         DO TRANSACTION:
             FIND FIRST klant-contact EXCLUSIVE-LOCK
                 WHERE klant-contact.klnr EQ piKlnr
-                  AND klant-contact.lijnnr EQ piLijnnr NO-ERROR.
+                  AND klant-contact.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED klant-contact THEN
+                UNDO, THROW NEW Progress.Lang.AppError("klant-contact is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE klant-contact THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE('Contact &1/&2 not found':u, piKlnr, piLijnnr), 404).

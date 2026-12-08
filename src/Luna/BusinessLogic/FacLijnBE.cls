@@ -241,7 +241,9 @@ CLASS Luna.BusinessLogic.FacLijnBE:
         DO TRANSACTION:
             FIND FIRST faclijn EXCLUSIVE-LOCK
                 WHERE faclijn.facnr EQ piFacnr
-                  AND faclijn.lijnnr EQ iLijnnr NO-ERROR.
+                  AND faclijn.lijnnr EQ iLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED faclijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("faclijn is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE faclijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Faclijn &1/&2 already exists":u, piFacnr, iLijnnr), 409).
@@ -281,7 +283,9 @@ CLASS Luna.BusinessLogic.FacLijnBE:
         DO TRANSACTION:
             FIND FIRST faclijn EXCLUSIVE-LOCK
                 WHERE faclijn.facnr EQ piFacnr
-                  AND faclijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND faclijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED faclijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("faclijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE faclijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Faclijn &1/&2 not found":u, piFacnr, piLijnnr), 404).
@@ -310,14 +314,20 @@ CLASS Luna.BusinessLogic.FacLijnBE:
         DO TRANSACTION:
             FIND FIRST faclijn EXCLUSIVE-LOCK
                 WHERE faclijn.facnr EQ piFacnr
-                  AND faclijn.lijnnr EQ piLijnnr NO-ERROR.
+                  AND faclijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED faclijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("faclijn is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE faclijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Faclijn &1/&2 not found":u, piFacnr, piLijnnr), 404).
 
-            FOR EACH fac_led EXCLUSIVE-LOCK
+            FOR EACH fac_led NO-LOCK
                 WHERE fac_led.facnr  EQ piFacnr
                   AND fac_led.lijnnr EQ piLijnnr:
+                FIND CURRENT fac_led EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED fac_led THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("fac_led is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE fac_led THEN NEXT.
                 DELETE fac_led.
             END.
 

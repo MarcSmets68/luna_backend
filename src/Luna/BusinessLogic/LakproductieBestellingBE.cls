@@ -165,7 +165,9 @@ CLASS Luna.BusinessLogic.LakproductieBestellingBE:
             FIND FIRST bonlijn_productie EXCLUSIVE-LOCK
                 WHERE bonlijn_productie.bonnr   EQ piBonnr
                   AND bonlijn_productie.blijnnr EQ piBlijnnr
-                  AND bonlijn_productie.lijnnr  EQ piVolgnr NO-ERROR.
+                  AND bonlijn_productie.lijnnr  EQ piVolgnr NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn_productie THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn_productie is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE bonlijn_productie THEN
                 bonlijn_productie.besteld = bonlijn_productie.besteld + pdAantal.
             RETURN.
@@ -173,7 +175,9 @@ CLASS Luna.BusinessLogic.LakproductieBestellingBE:
 
         FIND FIRST bonlijn EXCLUSIVE-LOCK
             WHERE bonlijn.bonnr  EQ piBonnr
-              AND bonlijn.lijnnr EQ piBlijnnr NO-ERROR.
+              AND bonlijn.lijnnr EQ piBlijnnr NO-WAIT NO-ERROR.
+        IF LOCKED bonlijn THEN
+            UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
         IF AVAILABLE bonlijn THEN
             bonlijn.besteld = bonlijn.besteld + pdAantal.
 
@@ -232,7 +236,9 @@ CLASS Luna.BusinessLogic.LakproductieBestellingBE:
         DO TRANSACTION:
             FIND FIRST lever NO-LOCK WHERE lever.levnr EQ iLevnr NO-ERROR.
 
-            FIND LAST bBestelling USE-INDEX order-x1 EXCLUSIVE-LOCK NO-ERROR.
+            FIND LAST bBestelling USE-INDEX order-x1 EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bBestelling THEN
+                UNDO, THROW NEW Progress.Lang.AppError("order is in gebruik. Probeer opnieuw.":u, 409).
             iNewOrdnr = (IF AVAILABLE bBestelling THEN bBestelling.ordnr ELSE 0) + 1.
 
             CREATE bBestelling.

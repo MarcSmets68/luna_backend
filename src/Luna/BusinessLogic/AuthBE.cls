@@ -219,9 +219,10 @@ CLASS Luna.BusinessLogic.AuthBE:
 
     /* Logout - valideert dat het token bestaat en niet verlopen is,
        verwijdert het authenticationToken-record (DELETE). Een verlopen
-       token wordt ook meteen opgeruimd (passieve cleanup, paragraaf 6)
+       token wordt zo mogelijk opgeruimd (passieve cleanup, paragraaf 6)
        maar telt niet als een geldige uitlog-actie.
-       Errors: AppError 401 - token ontbreekt/onbekend/verlopen. */
+       Errors: AppError 401 - token ontbreekt/onbekend/verlopen;
+       AppError 409 - geldig token is in gebruik. */
     METHOD PUBLIC VOID Logout( INPUT pcToken AS CHARACTER ):
 
         DEFINE VARIABLE lExpired AS LOGICAL NO-UNDO INITIAL FALSE.
@@ -239,8 +240,10 @@ CLASS Luna.BusinessLogic.AuthBE:
 
         DO TRANSACTION:
             FIND FIRST authenticationToken EXCLUSIVE-LOCK
-                WHERE authenticationToken.token EQ pcToken NO-ERROR.
-            IF AVAILABLE authenticationToken THEN
+                WHERE authenticationToken.token EQ pcToken NO-WAIT NO-ERROR.
+            IF LOCKED authenticationToken AND NOT lExpired THEN
+                UNDO, THROW NEW Progress.Lang.AppError("Sessie is in gebruik. Probeer opnieuw.":u, 409).
+            IF NOT LOCKED authenticationToken AND AVAILABLE authenticationToken THEN
                 DELETE authenticationToken.
         END.
 
@@ -252,7 +255,7 @@ CLASS Luna.BusinessLogic.AuthBE:
     /* Valideert een sessietoken en levert de gebruikerscontext (kode +
        effectief niveau, na "iedereen admin") - herbruikbaar door andere
        Business Entities in latere iteraties. Controleert expiryDate < NOW
-       en ruimt verlopen tokens meteen op (DELETE) - paragraaf 6.
+       en ruimt verlopen tokens op als ze niet vergrendeld zijn - paragraaf 6.
        Returns: TRUE + gevulde OUTPUT-parameters als het token geldig is,
        anders FALSE (en lege/0 OUTPUT-parameters). */
     METHOD PUBLIC LOGICAL ValidateToken(
@@ -278,8 +281,8 @@ CLASS Luna.BusinessLogic.AuthBE:
         DO:
             DO TRANSACTION:
                 FIND FIRST authenticationToken EXCLUSIVE-LOCK
-                    WHERE authenticationToken.token EQ pcToken NO-ERROR.
-                IF AVAILABLE authenticationToken THEN
+                    WHERE authenticationToken.token EQ pcToken NO-WAIT NO-ERROR.
+                IF NOT LOCKED authenticationToken AND AVAILABLE authenticationToken THEN
                     DELETE authenticationToken.
             END.
             RETURN FALSE.
