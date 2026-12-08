@@ -60,6 +60,7 @@ CLASS Luna.BusinessLogic.BestelorderBE:
        reference a bare `order` buffer in this class. */
     DEFINE BUFFER bBestelorder FOR order.
     DEFINE BUFFER bAnnulatie   FOR order-annulatie.
+    DEFINE BUFFER bAnnulijn    FOR order-annulijn.
 
     /* Result shape returned to the WebHandler. SERIALIZE-NAME controls the
        JSON array key so list responses read as {"items": [...]}. */
@@ -859,12 +860,18 @@ CLASS Luna.BusinessLogic.BestelorderBE:
         DEFINE VARIABLE dLineRest   AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE dLeverDelta AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE cOpm        AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lRecordHist AS LOGICAL   NO-UNDO.
 
         RequireWritesEnabled().
 
         cOpm = "":u.
-        IF VALID-OBJECT(poBody) AND poBody:Has("opm":u) AND NOT poBody:IsNull("opm":u) THEN
-            cOpm = TRIM(poBody:GetCharacter("opm":u)).
+        IF VALID-OBJECT(poBody) THEN
+        DO:
+            IF poBody:Has("reden":u) AND NOT poBody:IsNull("reden":u) THEN
+                cOpm = TRIM(poBody:GetCharacter("reden":u)).
+            ELSE IF poBody:Has("opm":u) AND NOT poBody:IsNull("opm":u) THEN
+                cOpm = TRIM(poBody:GetCharacter("opm":u)).
+        END.
 
         EMPTY TEMP-TABLE ttBestelorder.
         EMPTY TEMP-TABLE ttLijnKey.
@@ -900,7 +907,29 @@ CLASS Luna.BusinessLogic.BestelorderBE:
             END.
 
             bBestelorder.stempel = "D":u.
-            dNetTotal = 0.
+            dNetTotal   = 0.
+            lRecordHist = (cOldStempel NE "O":u OR bBestelorder.volgnr GT 0).
+
+            IF lRecordHist OR cOpm NE "":u THEN
+            DO:
+                FIND FIRST bAnnulatie
+                    WHERE bAnnulatie.ordnr EQ piOrdnr
+                      AND bAnnulatie.datum EQ TODAY
+                    EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bAnnulatie THEN
+                    UNDO, THROW NEW Progress.Lang.AppError(
+                        SUBSTITUTE("Annulatieregistratie voor bestelorder &1 is in gebruik door een andere gebruiker":u, piOrdnr), 409).
+                IF NOT AVAILABLE bAnnulatie THEN
+                DO:
+                    CREATE bAnnulatie.
+                    ASSIGN
+                        bAnnulatie.ordnr = piOrdnr
+                        bAnnulatie.datum = TODAY
+                        .
+                END.
+                IF cOpm NE "":u THEN
+                    bAnnulatie.opm = cOpm.
+            END.
 
             FOR EACH ttLijnKey NO-LOCK:
                 FIND FIRST ordlijn
@@ -930,6 +959,34 @@ CLASS Luna.BusinessLogic.BestelorderBE:
 
                 AdjustLinkedBesteld(ordlijn.bonnr, ordlijn.blijnnr, ordlijn.volgnr, ordlijn.artnr, - dLineRest).
 
+                IF lRecordHist AND dLineRest GT 0 THEN
+                DO:
+                    FIND FIRST bAnnulijn
+                        WHERE bAnnulijn.ordnr  EQ piOrdnr
+                          AND bAnnulijn.datum  EQ TODAY
+                          AND bAnnulijn.lijnnr EQ ordlijn.lijnnr
+                        EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                    IF LOCKED bAnnulijn THEN
+                        UNDO, THROW NEW Progress.Lang.AppError(
+                            SUBSTITUTE("Annulatielijn &1/&2 is in gebruik door een andere gebruiker":u,
+                                piOrdnr, ordlijn.lijnnr), 409).
+                    IF NOT AVAILABLE bAnnulijn THEN
+                    DO:
+                        CREATE bAnnulijn.
+                        ASSIGN
+                            bAnnulijn.ordnr   = piOrdnr
+                            bAnnulijn.datum   = TODAY
+                            bAnnulijn.lijnnr  = ordlijn.lijnnr
+                            bAnnulijn.artnr   = ordlijn.artnr
+                            bAnnulijn.omschr  = ordlijn.omschr
+                            bAnnulijn.bonnr   = ordlijn.bonnr
+                            bAnnulijn.blijnnr = ordlijn.blijnnr
+                            bAnnulijn.volgnr  = ordlijn.volgnr
+                            .
+                    END.
+                    bAnnulijn.aantal = bAnnulijn.aantal + dLineRest.
+                END.
+
                 ASSIGN
                     ordlijn.te-leveren = 0
                     ordlijn.stempel    = "D":u
@@ -947,26 +1004,6 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                     dLeverDelta   = ConvertToOrderCurrency(dNetTotal, bBestelorder.munt).
                     lever.besteld = lever.besteld - dLeverDelta.
                 END.
-            END.
-
-            IF cOpm NE "":u THEN
-            DO:
-                FIND FIRST bAnnulatie
-                    WHERE bAnnulatie.ordnr EQ piOrdnr
-                      AND bAnnulatie.datum EQ TODAY
-                    EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
-                IF LOCKED bAnnulatie THEN
-                    UNDO, THROW NEW Progress.Lang.AppError(
-                        SUBSTITUTE("Annulatieregistratie voor bestelorder &1 is in gebruik door een andere gebruiker":u, piOrdnr), 409).
-                IF NOT AVAILABLE bAnnulatie THEN
-                DO:
-                    CREATE bAnnulatie.
-                    ASSIGN
-                        bAnnulatie.ordnr = piOrdnr
-                        bAnnulatie.datum = TODAY
-                        .
-                END.
-                bAnnulatie.opm = cOpm.
             END.
 
             CREATE ttBestelorder.
