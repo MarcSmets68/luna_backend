@@ -769,7 +769,7 @@ JSON-key-to-column field map.
 | GET    | `/web/bon`          | List, paged. Query params: `klnr` (exact, 0/absent = no filter), `type` (exact, 0/absent = no filter), `page` (default 1), `pageSize` (default 25, max 200). Newest `bonnr` first. |
 | GET    | `/web/bon/{bonnr}`  | Get one. 400 if `bonnr` is non-numeric. 404 if not found. |
 | POST   | `/web/bon`          | Create. `bonnr` is server-generated (last `bonnr` + 1, computed under the same lock/transaction as the insert - no race between the two). `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. |
-| PUT    | `/web/bon/{bonnr}`  | Update. Partial - only fields present in the body are changed. `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. 400 if `bonnr` is non-numeric, 404 if not found. |
+| PUT    | `/web/bon/{bonnr}`  | Update. Partial - only fields present in the body are changed. `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. 400 if `bonnr` is non-numeric, 404 if not found, 409 if changing `klnr` on a bon that was not already in status `O`. |
 | DELETE | `/web/bon/{bonnr}`  | Delete. 400 if `bonnr` is non-numeric. 404 if not found. 409 if the order still has related rows in `bonlijn`, `bonlijn_productie`, `bonlijn_variabel`, `bon_herstel`, `bon_led` or `bon_led_qc`. |
 
 `bonnr`, `bedrag` (`b-bedrag`) and `btw` (`tot-btw`) are **not writable**
@@ -777,6 +777,14 @@ via this API on create/update: `bonnr` is assigned server-side, and
 `bedrag`/`btw` are computed order totals owned by the order-lines feature
 (not yet exposed here). Sending them in a POST/PUT body is accepted but has
 no effect - the response always reflects the server-computed values.
+
+`POST /web/bon` creates only the header. After the lines are saved, a
+`PUT /web/bon/{bonnr}` that moves `stempel` from `O` to `V`, `B` or `D`
+adds the sum of the saved line amounts to `klant.besteld`, converted using
+the bon's currency. Repeating the processed status does not book it again.
+Cancellation keeps the legacy formula: it subtracts the currency-converted
+sum of `te-leveren * vprijs * (1 - korting / 100)` for non-delivered,
+non-held lines.
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 Unlike `/web/klant` and `/web/offerte`, invalid (non-numeric) `klnr`,
