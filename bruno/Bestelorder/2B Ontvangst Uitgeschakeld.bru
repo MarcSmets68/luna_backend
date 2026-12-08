@@ -1,0 +1,28 @@
+meta {
+  name: 2B Ontvangst Uitgeschakeld
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{baseUrl}}/web/bestelorder/2147483647/lijn/2147483647/ontvangst
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 403
+}
+
+docs {
+  Safe gate test with an invalid payload. Expected {"error":{"message":"Ontvangst, pick en artikelverzending zijn uitgeschakeld (ONTVANGST_PICK_WRITES_ENABLED is niet actief).","code":403}}.
+}

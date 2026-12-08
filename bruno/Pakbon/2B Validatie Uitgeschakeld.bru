@@ -1,0 +1,28 @@
+meta {
+  name: 2B Validatie Uitgeschakeld
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{baseUrl}}/web/pakbon/2147483647/validatie
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 403
+}
+
+docs {
+  Gate test using an intentionally nonexistent paknr. Do not replace with a real paknr without approval. Enabled success: {"paknr":123,"validatie":true,"compleet":false,"afgedrukt":true,"printBijlage":false}.
+}

@@ -150,8 +150,10 @@ required.
   workspace) and the PASOE instance has been restarted to pick it up.
 - `handler9=Luna.Web.BestelorderHandler: /bestelorder` — maps
   `/web/bestelorder` (and, via the implicit trailing wildcard,
-  `/web/bestelorder/{ordnr}`) to the read-only bestelorder (purchase
-  order) WebHandler. Add this to the actual `openedge.properties` at
+  `/web/bestelorder/{ordnr}`) to the bestelorder (purchase order)
+  WebHandler. The 2B receipt and article-movement subroutes reuse this
+  mount and pick validation reuses `/pakbon`. See the
+  [2B endpoint contract](docs/modules/ontvangst-pick.md). Add the mount to the actual `openedge.properties` at
   `C:\OpenEdge\MarcOepas\conf` (outside this workspace) and restart the
   PASOE instance to pick it up.
 - `handler10=Luna.Web.DevUsersHandler: /dev-users` — maps `/web/dev-users`

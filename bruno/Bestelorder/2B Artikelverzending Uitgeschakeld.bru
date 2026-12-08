@@ -1,0 +1,28 @@
+meta {
+  name: 2B Artikelverzending Uitgeschakeld
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{baseUrl}}/web/bestelorder/verzending
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 403
+}
+
+docs {
+  Safe gate test with an invalid payload. When enabled, POST {levnr,artnr,datum,lijnnr} for an approved row only. Success: {"aantal":2,"printVerzending":true}.
+}

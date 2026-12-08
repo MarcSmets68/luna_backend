@@ -36,6 +36,7 @@ USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.PakbonBE.
+USING Luna.BusinessLogic.PakbonPickBE.
 USING Luna.BusinessLogic.PakLijnBE.
 USING Luna.BusinessLogic.AuthGuard.
 
@@ -184,7 +185,7 @@ CLASS Luna.Web.PakbonHandler INHERITS WebHandler:
 
         iStatus = poError:GetMessageNum(1).
 
-        IF LOOKUP(STRING(iStatus), "400,404,409":u) EQ 0 THEN
+        IF LOOKUP(STRING(iStatus), "400,403,404,409":u) EQ 0 THEN
             iStatus = INTEGER(StatusCodeEnum:InternalServerError).
 
         WriteErrorResponse(iStatus, poError:GetMessage(1)).
@@ -362,6 +363,8 @@ CLASS Luna.Web.PakbonHandler INHERITS WebHandler:
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandlePost( INPUT poRequest AS IWebRequest ):
 
+        DEFINE VARIABLE oPick       AS PakbonPickBE NO-UNDO.
+        DEFINE VARIABLE cKode       AS CHARACTER NO-UNDO.
         DEFINE VARIABLE oService    AS PakbonBE   NO-UNDO.
         DEFINE VARIABLE oPakLijnBE  AS PakLijnBE  NO-UNDO.
         DEFINE VARIABLE cRemainder  AS CHARACTER  NO-UNDO.
@@ -373,11 +376,21 @@ CLASS Luna.Web.PakbonHandler INHERITS WebHandler:
         DEFINE VARIABLE oItems      AS JsonArray  NO-UNDO.
         DEFINE VARIABLE cAfgehaaldId AS CHARACTER NO-UNDO.
 
+        cRemainder = GetPathRemainder(poRequest).
+        iSegCount  = SegmentCount(cRemainder).
+
+        IF iSegCount EQ 2 AND ENTRY(2, cRemainder, "/":u) EQ "validatie":u THEN
+        DO:
+            IF NOT AuthGuard:Check(poRequest, OUTPUT cKode) THEN RETURN 0.
+            iPaknr = ParsePaknr(cRemainder).
+            oPick = NEW PakbonPickBE().
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oPick:Valideer(iPaknr, cKode)).
+            RETURN 0.
+        END.
+
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
 
-        cRemainder = GetPathRemainder(poRequest).
-        iSegCount  = SegmentCount(cRemainder).
         oReqBody   = GetJsonBody(poRequest).
 
         IF iSegCount EQ 0 THEN
@@ -585,4 +598,3 @@ CLASS Luna.Web.PakbonHandler INHERITS WebHandler:
     END METHOD.
 
 END CLASS.
-

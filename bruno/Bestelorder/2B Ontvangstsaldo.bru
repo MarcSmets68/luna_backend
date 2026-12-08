@@ -1,0 +1,24 @@
+meta {
+  name: 2B Ontvangstsaldo
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{baseUrl}}/web/bestelorder/{{ordnr}}/lijn/{{lijnnr}}/ontvangst
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Read-only remaining quantity, e.g. {"teLeveren":5,"ontvangbaar":3,"wachtOpVerzending":2}.
+}
