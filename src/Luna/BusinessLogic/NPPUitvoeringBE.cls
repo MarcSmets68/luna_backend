@@ -65,6 +65,12 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         RETURN "gestopt":u.
     END METHOD.
 
+    METHOD PRIVATE LOGICAL CanStopZagen(INPUT pcMode AS CHARACTER, INPUT pcState AS CHARACTER, INPUT pcOwner AS CHARACTER):
+        RETURN pcMode EQ "zagen":u AND bLine.montage-datum NE ?
+            AND LOOKUP(pcState, "actief,gepauzeerd":u) GT 0
+            AND pcOwner NE ? AND pcOwner NE "":u AND pcOwner NE "LUNA":u AND bLine.LockID EQ pcOwner.
+    END METHOD.
+
     METHOD PRIVATE JsonObject TaskRow(INPUT pcMode AS CHARACTER):
         DEFINE VARIABLE oRow AS JsonObject NO-UNDO.
         oRow = NEW JsonObject().
@@ -89,6 +95,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE VARIABLE oRows AS JsonArray NO-UNDO.
         DEFINE VARIABLE cProgramme AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cOwner AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cState AS CHARACTER NO-UNDO.
 
         cProgramme = Programme(pcMode).
         oRows = NEW JsonArray().
@@ -97,8 +104,12 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
             FIRST bBon NO-LOCK WHERE bBon.bonnr EQ bLine.bonnr
                 AND bBon.stempel NE "O":u AND bBon.stempel NE "D":u
             BY (bBon.lev-dat EQ ?) BY bBon.lev-dat BY bLine.bonnr BY bLine.groepnr BY bLine.lijnnr:
-            IF NOT Eligible(BUFFER bLine, pcMode) THEN NEXT.
-            IF pcMode EQ "zagen":u AND WorkState(cProgramme, OUTPUT cOwner) EQ "afgewerkt":u THEN NEXT.
+            IF pcMode EQ "zagen":u THEN DO:
+                cState = WorkState(cProgramme, OUTPUT cOwner).
+                IF cState EQ "afgewerkt":u OR (NOT Eligible(BUFFER bLine, pcMode)
+                    AND NOT CanStopZagen(pcMode, cState, cOwner)) THEN NEXT.
+            END.
+            ELSE IF NOT Eligible(BUFFER bLine, pcMode) THEN NEXT.
             oRows:Add(TaskRow(pcMode)).
         END.
         oResult = NEW JsonObject().
@@ -125,6 +136,8 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         oResult:Add("writesEnabled":u, WritesEnabled()).
         oResult:Add("beschikbaar":u, Eligible(BUFFER bLine, pcMode)
             AND bBon.stempel NE "O":u AND bBon.stempel NE "D":u).
+        oResult:Add("alleenStoppen":u, CanStopZagen(pcMode, cState, cOwner)
+            AND NOT Eligible(BUFFER bLine, pcMode) AND bBon.stempel NE "O":u AND bBon.stempel NE "D":u).
         oParts = NEW JsonArray().
         IF pcMode EQ "sikta":u OR pcMode EQ "fur":u THEN
             FOR EACH bComponent NO-LOCK WHERE bComponent.bonnr EQ bLine.bonnr
@@ -160,12 +173,16 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         INPUT piGroep AS INTEGER, INPUT piLijn AS INTEGER):
         DEFINE VARIABLE cProgramme AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cOwner AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cState AS CHARACTER NO-UNDO.
         cProgramme = Programme(pcMode).
         FIND bBon NO-LOCK WHERE bBon.bonnr EQ piBon NO-ERROR.
         FIND bLine NO-LOCK WHERE bLine.bonnr EQ piBon AND bLine.lijnnr EQ piLijn NO-ERROR.
         RequireSelection(piGroep).
-        IF NOT Eligible(BUFFER bLine, pcMode) AND WorkState(cProgramme, OUTPUT cOwner) NE "afgewerkt":u THEN
-            UNDO, THROW NEW AppError("Deze regel staat niet op de gekozen werklijst.":u, 404).
+        IF NOT Eligible(BUFFER bLine, pcMode) THEN DO:
+            cState = WorkState(cProgramme, OUTPUT cOwner).
+            IF cState NE "afgewerkt":u AND NOT CanStopZagen(pcMode, cState, cOwner) THEN
+                UNDO, THROW NEW AppError("Deze regel staat niet op de gekozen werklijst.":u, 404).
+        END.
         RETURN Detail(pcMode).
     END METHOD.
 
@@ -213,9 +230,11 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
     END METHOD.
 
     METHOD PRIVATE VOID RequireReservations(INPUT pcMode AS CHARACTER):
+        DEFINE BUFFER bPurchase FOR ordlijn.
         DEFINE BUFFER bPart FOR bonlijn_productie.
         DEFINE BUFFER bDrawing FOR bon_led.
         DEFINE BUFFER bComponent FOR artikel.
+        DEFINE BUFFER bFixedBom FOR artlijn.
 
         IF pcMode EQ "assemblage":u THEN
         DO:
@@ -232,11 +251,19 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
             END.
         END.
         IF pcMode EQ "sikta":u OR pcMode EQ "fur":u THEN
+        DO:
+            IF CAN-FIND(FIRST bFixedBom WHERE bFixedBom.artnr EQ bLine.artnr AND bFixedBom.swVast EQ TRUE) THEN
+                UNDO, THROW NEW AppError("Productie met een vaste BOM-hoeveelheid kan hier niet veilig worden geboekt.":u, 409).
+            IF CAN-FIND(FIRST bPurchase WHERE bPurchase.bonnr EQ bLine.bonnr
+                AND bPurchase.blijnnr EQ bLine.lijnnr AND (bPurchase.volgnr EQ 0 OR bPurchase.volgnr EQ ?)
+                AND bPurchase.stempel NE "D":u AND bPurchase.te-leveren GT 0) THEN
+                UNDO, THROW NEW AppError("Er staat nog een inkoopbestelling open voor deze bonlijn.":u, 409).
             FOR EACH bPart NO-LOCK WHERE bPart.bonnr EQ bLine.bonnr AND bPart.blijnnr EQ bLine.lijnnr:
                 FIND bComponent NO-LOCK WHERE bComponent.artnr EQ bPart.artnr NO-ERROR.
                 IF NOT AVAILABLE bComponent OR (bComponent.type NE "led_montage":u AND bPart.swEffectief NE TRUE) THEN
                     UNDO, THROW NEW AppError("Bevestig eerst de reservering van de productieonderdelen.":u, 409).
             END.
+        END.
     END METHOD.
 
     METHOD PUBLIC JsonObject ApplyAction(INPUT pcMode AS CHARACTER, INPUT piBon AS INTEGER,
@@ -248,6 +275,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE VARIABLE cState AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cEvent AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cLocation AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lStopZagen AS LOGICAL NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
 
@@ -268,7 +296,12 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
             FIND bLine WHERE bLine.bonnr EQ piBon AND bLine.lijnnr EQ piLijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bLine THEN UNDO, THROW NEW AppError("De bonlijn is in gebruik.":u, 409).
             RequireSelection(piGroep).
-            IF bBon.stempel EQ "O":u OR bBon.stempel EQ "D":u OR NOT Eligible(BUFFER bLine, pcMode)
+            IF pcAction EQ "stop":u THEN DO:
+                cState = WorkState(cProgramme, OUTPUT cOwner).
+                lStopZagen = CanStopZagen(pcMode, cState, cOwner).
+            END.
+            IF bBon.stempel EQ "O":u OR bBon.stempel EQ "D":u
+                OR (NOT Eligible(BUFFER bLine, pcMode) AND NOT lStopZagen)
                 OR NOT (bBon.LockID EQ "LUNA":u OR bBon.LockID EQ "" OR bBon.LockID EQ pcActor)
                 OR NOT (bLine.LockID EQ "LUNA":u OR bLine.LockID EQ "" OR bLine.LockID EQ pcActor) THEN
                 UNDO, THROW NEW AppError("Deze regel is niet meer beschikbaar voor deze taak.":u, 409).
@@ -399,6 +432,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE BUFFER bComponent FOR artikel.
         DEFINE BUFFER bBom FOR artlijn.
         DEFINE BUFFER bDuplicate FOR artlijn.
+        DEFINE BUFFER bRequired FOR artlijn.
         DEFINE BUFFER bOrderLine FOR ordlijn.
         DEFINE VARIABLE dProduction AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dUsed AS DECIMAL NO-UNDO.
@@ -407,6 +441,17 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         dProduction = bLine.besteld.
         IF dProduction EQ ? OR dProduction LE 0 OR dProduction NE bLine.te-leveren - bLine.gereserv THEN
             UNDO, THROW NEW AppError("Het te produceren saldo is gewijzigd. Stop en start de taak opnieuw.":u, 409).
+
+        FOR EACH bRequired NO-LOCK WHERE bRequired.artnr EQ bArticle.artnr:
+            IF NOT CAN-FIND(FIRST bPart WHERE bPart.bonnr EQ bLine.bonnr
+                AND bPart.blijnnr EQ bLine.lijnnr AND bPart.artnr EQ bRequired.l-artnr
+                AND bPart.lijnnr EQ bRequired.lijnnr)
+                AND (CAN-FIND(FIRST bDuplicate WHERE bDuplicate.artnr EQ bRequired.artnr
+                         AND bDuplicate.l-artnr EQ bRequired.l-artnr AND bDuplicate.lijnnr NE bRequired.lijnnr)
+                     OR NOT CAN-FIND(FIRST bPart WHERE bPart.bonnr EQ bLine.bonnr
+                         AND bPart.blijnnr EQ bLine.lijnnr AND bPart.artnr EQ bRequired.l-artnr)) THEN
+                UNDO, THROW NEW AppError("Een BOM-onderdeel ontbreekt op de productiebonlijn.":u, 409).
+        END.
 
         FOR EACH bPick NO-LOCK WHERE bPick.bonnr EQ bLine.bonnr AND bPick.blijnnr EQ bLine.lijnnr
             BY bPick.artnr BY bPick.lijnnr:
@@ -431,7 +476,8 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
                 UNDO, THROW NEW AppError("Onvoldoende open hoeveelheid van een productieonderdeel.":u, 409).
 
             IF bPart.aantal EQ dUsed AND CAN-FIND(FIRST bOrderLine WHERE bOrderLine.bonnr EQ bPart.bonnr
-                AND bOrderLine.blijnnr EQ bPart.blijnnr AND bOrderLine.volgnr EQ bPart.lijnnr) THEN
+                AND bOrderLine.blijnnr EQ bPart.blijnnr AND bOrderLine.volgnr EQ bPart.lijnnr
+                AND bOrderLine.stempel NE "D":u) THEN
                 UNDO, THROW NEW AppError("Een actieve inkooplink blokkeert het verwijderen van het productieonderdeel.":u, 409).
 
             IF bComponent.type NE "led_montage":u THEN DO:
