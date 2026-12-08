@@ -34,7 +34,7 @@ Frontend: aparte repo `luna_frontend` (Next.js), praat met deze backend via `/we
 - [ ] `scripts/compile.ps1` compileert zonder fouten.
 - [ ] PASOE (MarcTest) herstart en `GET /web/test` → `databaseConnected:true`.
 - [ ] Bruno-request(s) toegevoegd/bijgewerkt en groen.
-- [ ] Nieuwe handler-mapping toegevoegd aan **beide** PASOE-instanties en in README.
+- [ ] Nieuwe handler-mapping toegevoegd aan MarcTest en in README.
 - [ ] Label `writes-db`? → coexistentie-checklist uit de PR-template doorlopen.
 - [ ] README (endpoint-sectie) en, indien van toepassing, `docs/modules/<module>.md` bijgewerkt.
 - [ ] PR verwijst naar het issue (`Closes #N`).
@@ -62,10 +62,9 @@ Frontend: aparte repo `luna_frontend` (Next.js), praat met deze backend via `/we
 
 | Instantie | Poorten | Gebruik |
 |---|---|---|
-| MarcTest | 8080 / 8443 | Manueel testen, frontend-dev |
-| MarcDev | 8081 / 8444 | CI-doel (self-hosted runner `pasoe-windows`) |
+| MarcTest (MarcOepas, LH-BART) | 8080 / 8443 | Manueel testen, frontend-dev, CI (self-hosted runner `pasoe-windows`) |
 
-Beide gebruiken DB `LunaNew`. Env-vars via `scripts/luna-env.local` (gitignored):
+MarcTest gebruikt de test-DB `LunaNew` op poort 4500. Env-vars via `scripts/luna-env.local` (gitignored):
 `AUTH_ENFORCE`, `DEV_ENDPOINTS_ENABLED`, `AUTH_EVERYONE_ADMIN`, `GEMINI_API_KEY`.
 
 ## Bekende schuld (zie issues met label `type:chore`)

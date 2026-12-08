@@ -1,4 +1,129 @@
-$env:DLC = 'C:\Progress\OpenEdge'
-. "$PSScriptRoot\Load-LunaEnv.ps1"
-& "C:\OpenEdge\WRK\MarcDev\bin\tcman.bat" stop
-& "C:\OpenEdge\WRK\MarcDev\bin\tcman.bat" start
+param(
+    [string]$InstancePath = 'C:\OpenEdge\MarcOepas',
+    [string]$AblApp = 'MarcTest',
+    [ValidateRange(1, 65535)][int]$HttpPort = 8080,
+    [string]$BuildPath
+)
+
+$ErrorActionPreference = 'Stop'
+
+$sections = @{}
+$section = $null
+foreach ($line in Get-Content -LiteralPath (Join-Path $InstancePath 'conf\openedge.properties')) {
+    if ($line -match '^\s*\[([^\]]+)\]\s*$') {
+        $section = $Matches[1]
+        if (-not $sections.ContainsKey($section)) { $sections[$section] = @{} }
+    } elseif ($section -and $line -match '^\s*(agentStartupParam|PROPATH)\s*=\s*(.*)$') {
+        $key = $Matches[1]
+        if ($sections[$section].ContainsKey($key)) {
+            throw "Duplicate $key in [$section]."
+        }
+        $sections[$section][$key] = $Matches[2]
+    }
+}
+
+$sessionManager = $sections["AppServer.SessMgr.$AblApp"]
+$startup = if ($sessionManager) { $sessionManager['agentStartupParam'] }
+$options = @([regex]::Matches([string]$startup, '"[^"]*"|[^\s"]+') | ForEach-Object { $_.Value.Trim('"') })
+$dbIndex = [array]::IndexOf($options, '-db')
+$serviceIndex = [array]::IndexOf($options, '-S')
+if ($dbIndex -lt 0 -or [array]::LastIndexOf($options, '-db') -ne $dbIndex -or $options[$dbIndex + 1] -ne 'LunaNew' -or
+    $serviceIndex -lt 0 -or [array]::LastIndexOf($options, '-S') -ne $serviceIndex -or $options[$serviceIndex + 1] -ne '4500' -or
+    ($options -cmatch '^-S\d') -or $startup -match '\\\s*$') {
+    throw "Refusing to restart ${AblApp}: agentStartupParam must explicitly connect only to LunaNew on test port 4500."
+}
+
+$parameterFile = [array]::IndexOf($options, '-pf')
+if ($parameterFile -ge 0) {
+    $name = ([string]$options[$parameterFile + 1]).Replace('\', '/')
+    $localPath = Join-Path $InstancePath 'conf\openedge.pf'
+    if ([array]::LastIndexOf($options, '-pf') -ne $parameterFile -or
+        ($name -ne '${catalina.base}/conf/openedge.pf' -and
+         $name -ne '${CATALINA_BASE}/conf/openedge.pf' -and $name -ne $localPath.Replace('\', '/'))) {
+        throw 'Refusing to restart PASOE with an unverified ABL parameter file.'
+    }
+    $parameters = (Get-Content -LiteralPath $localPath | Where-Object { $_ -notmatch '^\s*#' }) -join ' '
+    if ($parameters -cmatch '(?:^|[\s"])(?:-S(?:[\s"]|\d|$)|-(?:db|pf)(?:[\s"]|$))') {
+        throw 'Refusing to restart PASOE with additional database or parameter-file options in openedge.pf.'
+    }
+}
+
+$tcman = Join-Path $InstancePath 'bin\tcman.bat'
+if (-not (Test-Path -LiteralPath $tcman -PathType Leaf)) {
+    throw "PASOE control script not found: $tcman"
+}
+
+$envFile = Join-Path $PSScriptRoot 'luna-env.local'
+if ($BuildPath) {
+    if (-not (Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\TestHandler.r') -PathType Leaf)) {
+        throw "Compiled backend not found at $BuildPath."
+    }
+    $agent = $sections["AppServer.Agent.$AblApp"]
+    $propath = if ($agent) { $agent['PROPATH'] }
+    # Select the documented backend build directory, with its sibling src entry.
+    $entries = @($propath -split ',' | ForEach-Object { $_.Trim().Trim('"').Replace('/', '\').TrimEnd('\') })
+    $normalizedEntries = @($entries | ForEach-Object { $_.ToLowerInvariant() })
+    $targets = @($entries | Where-Object {
+        $source = if ($_ -match '^[a-zA-Z]:\\.+\\build$') { $_ -replace 'build$', 'src' }
+        $_ -match '^[a-zA-Z]:\\.+\\build$' -and
+        [array]::IndexOf($normalizedEntries, $source.ToLowerInvariant()) -gt [array]::IndexOf($normalizedEntries, $_.ToLowerInvariant())
+    })
+    if ($targets.Count -ne 1) {
+        throw "Expected one absolute build directory with a sibling src entry on [$AblApp] PROPATH."
+    }
+    $target = $targets[0]
+    $backend = Split-Path -Parent $target
+    if ($env:GITHUB_WORKSPACE -and [IO.Path]::GetFullPath($target).StartsWith(
+            ([IO.Path]::GetFullPath($env:GITHUB_WORKSPACE).TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'The deployed build directory must be outside the runner checkout.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $backend 'src\Luna\Web\TestHandler.cls') -PathType Leaf)) {
+        throw "Configured PASOE build directory is not in a Luna backend checkout: $target"
+    }
+    $envFile = Join-Path $backend 'scripts\luna-env.local'
+    $staged = "$target-ci-$([guid]::NewGuid())"
+    $previous = "$staged-previous"
+}
+
+try {
+    if ($BuildPath) { Copy-Item -LiteralPath $BuildPath -Destination $staged -Recurse }
+    $env:DLC = 'C:\Progress\OpenEdge'
+    . "$PSScriptRoot\Load-LunaEnv.ps1" -EnvFile $envFile
+    if (Get-NetTCPConnection -LocalPort $HttpPort -State Listen -ErrorAction SilentlyContinue) {
+        & $tcman stop
+        if ($LASTEXITCODE -ne 0) { throw "tcman stop failed (exit $LASTEXITCODE)." }
+        $deadline = (Get-Date).AddSeconds(30)
+        while (Get-NetTCPConnection -LocalPort $HttpPort -State Listen -ErrorAction SilentlyContinue) {
+            if ((Get-Date) -ge $deadline) { throw "PASOE is still listening on port $HttpPort after stop." }
+            Start-Sleep -Seconds 1
+        }
+    }
+
+    if ($BuildPath) {
+        Write-Output "Deploying compiled backend to $target for $AblApp."
+        if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination $previous }
+        try {
+            Move-Item -LiteralPath $staged -Destination $target
+        } catch {
+            if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $target }
+            throw
+        }
+    }
+
+    # Leave the test instance running after the GitHub Actions job finishes.
+    $runnerTrackingId = $env:RUNNER_TRACKING_ID
+    try {
+        Remove-Item Env:RUNNER_TRACKING_ID -ErrorAction SilentlyContinue
+        & $tcman start
+        if ($LASTEXITCODE -ne 0) { throw "tcman start failed (exit $LASTEXITCODE)." }
+    } finally {
+        $env:RUNNER_TRACKING_ID = $runnerTrackingId
+    }
+    if ($BuildPath -and (Test-Path -LiteralPath $previous)) {
+        Remove-Item -LiteralPath $previous -Recurse -Force
+    }
+} finally {
+    if ($BuildPath -and (Test-Path -LiteralPath $staged)) {
+        Remove-Item -LiteralPath $staged -Recurse -Force
+    }
+}

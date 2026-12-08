@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Smoke-tests the MarcDev PASOE instance after a restart: polls GET /web/test
+    Smoke-tests the MarcTest PASOE app after a restart: polls GET /web/test
     until it responds, then fails if the ABL session isn't connected to LunaNew.
 .DESCRIPTION
     Meant to run right after RestartMarcDev.ps1 in CI, so a compile that
@@ -10,20 +10,24 @@
     incident in AGENTS.md is about, just automated.
 #>
 
+param(
+    [ValidateRange(1, 65535)][int]$HttpPort = 8080
+)
+
 $ErrorActionPreference = "Stop"
 
-$url            = "http://localhost:8081/web/test"
+$url            = "http://localhost:${HttpPort}/web/test"
 $maxWaitSeconds = 60
 $waited         = 0
 
-Write-Output "Waiting for MarcDev to answer $url ..."
+Write-Output "Waiting for MarcTest to answer $url ..."
 while ($true) {
     try {
-        $response = Invoke-RestMethod -Uri $url -Method Get -TimeoutSec 5
+        $response = Invoke-RestMethod -Uri $url -Method Get -TimeoutSec 5 -MaximumRedirection 0
         break
     } catch {
         if ($waited -ge $maxWaitSeconds) {
-            Write-Error "MarcDev did not respond on $url after $maxWaitSeconds seconds."
+            Write-Error "MarcTest did not respond on $url after $maxWaitSeconds seconds."
             exit 1
         }
         Start-Sleep -Seconds 2
@@ -33,9 +37,9 @@ while ($true) {
 
 Write-Output ($response | ConvertTo-Json -Compress)
 
-if (-not $response.databaseConnected) {
-    Write-Error "MarcDev is up but not connected to LunaNew (databaseConnected=false)."
+if ($response.database -ne 'LunaNew' -or $response.databaseConnected -isnot [bool] -or -not $response.databaseConnected) {
+    Write-Error "MarcTest is up but did not confirm a connection to LunaNew."
     exit 1
 }
 
-Write-Output "MarcDev smoke test passed (waited ${waited}s, databaseConnected=true)."
+Write-Output "MarcTest smoke test passed (waited ${waited}s, databaseConnected=true)."

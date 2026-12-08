@@ -5,7 +5,7 @@
 #     . "$PSScriptRoot\Load-LunaEnv.ps1"
 # File format: one NAME=VALUE per line, '#' starts a comment, no code is
 # executed. Only the names in $allowed are accepted; values are never printed.
-$envFile = Join-Path $PSScriptRoot "luna-env.local"
+param([string]$EnvFile = (Join-Path $PSScriptRoot "luna-env.local"))
 $allowed = @("AUTH_ENFORCE", "DEV_ENDPOINTS_ENABLED", "AUTH_EVERYONE_ADMIN", "GEMINI_API_KEY")
 
 if (Test-Path $envFile) {
