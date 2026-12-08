@@ -34,7 +34,10 @@ USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
+USING Luna.BusinessLogic.ArtikelVerzendingBE.
+USING Luna.BusinessLogic.BestelOntvangstBE.
 USING Luna.BusinessLogic.BestelorderBE.
+USING Luna.BusinessLogic.OntvangstPickBE.
 USING Luna.BusinessLogic.OrdlijnBE.
 USING Luna.BusinessLogic.AuthGuard.
 
@@ -213,6 +216,8 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
 
+        DEFINE VARIABLE oVerzending  AS ArtikelVerzendingBE NO-UNDO.
+        DEFINE VARIABLE oOntvangst   AS BestelOntvangstBE NO-UNDO.
         DEFINE VARIABLE oService     AS BestelorderBE NO-UNDO.
         DEFINE VARIABLE oOrdlijnBE   AS OrdlijnBE     NO-UNDO.
         DEFINE VARIABLE cRemainder   AS CHARACTER     NO-UNDO.
@@ -243,6 +248,30 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
             oBody = NEW JsonObject().
             oBody:Add("writesEnabled":u, BestelorderBE:IsWritesEnabled()).
             WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+            RETURN 0.
+        END.
+
+        IF cRemainder EQ "ontvangst-pick-config":u THEN
+        DO:
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), OntvangstPickBE:GetConfig()).
+            RETURN 0.
+        END.
+
+        IF cRemainder EQ "verzending":u THEN
+        DO:
+            iLevnr = INTEGER(poRequest:URI:GetQueryValue("levnr":u)) NO-ERROR.
+            IF ERROR-STATUS:NUM-MESSAGES GT 0 THEN iLevnr = ?.
+            oVerzending = NEW ArtikelVerzendingBE().
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oVerzending:GetVerzendingen(iLevnr)).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 4 AND IsLijnSegment(cRemainder) AND ENTRY(4, cRemainder, "/":u) EQ "ontvangst":u THEN
+        DO:
+            iOrdnr = ParseEntryInt(cRemainder, 1, "ordnr":u).
+            iLijnnr = ParseEntryInt(cRemainder, 3, "lijnnr":u).
+            oOntvangst = NEW BestelOntvangstBE().
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oOntvangst:GetOntvangst(iOrdnr, iLijnnr)).
             RETURN 0.
         END.
 
@@ -359,6 +388,10 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandlePost( INPUT poRequest AS IWebRequest ):
 
+        DEFINE VARIABLE oVerzending AS ArtikelVerzendingBE NO-UNDO.
+        DEFINE VARIABLE oOntvangst  AS BestelOntvangstBE NO-UNDO.
+        DEFINE VARIABLE iLijnnr     AS INTEGER NO-UNDO.
+        DEFINE VARIABLE cKode       AS CHARACTER NO-UNDO.
         DEFINE VARIABLE oService    AS BestelorderBE NO-UNDO.
         DEFINE VARIABLE oOrdlijnBE  AS OrdlijnBE     NO-UNDO.
         DEFINE VARIABLE cRemainder  AS CHARACTER     NO-UNDO.
@@ -373,11 +406,29 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
         DEFINE VARIABLE oItems      AS JsonArray     NO-UNDO.
         DEFINE VARIABLE oHeader     AS JsonObject    NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
-            RETURN 0.
-
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
+
+        IF cRemainder EQ "verzending":u THEN
+        DO:
+            IF NOT AuthGuard:Check(poRequest, OUTPUT cKode) THEN RETURN 0.
+            oVerzending = NEW ArtikelVerzendingBE().
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oVerzending:VerwerkVerzending(GetJsonBody(poRequest))).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 4 AND IsLijnSegment(cRemainder) AND ENTRY(4, cRemainder, "/":u) EQ "ontvangst":u THEN
+        DO:
+            IF NOT AuthGuard:Check(poRequest, OUTPUT cKode) THEN RETURN 0.
+            iOrdnr = ParseEntryInt(cRemainder, 1, "ordnr":u).
+            iLijnnr = ParseEntryInt(cRemainder, 3, "lijnnr":u).
+            oOntvangst = NEW BestelOntvangstBE().
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oOntvangst:Ontvang(iOrdnr, iLijnnr, GetJsonBody(poRequest), cKode)).
+            RETURN 0.
+        END.
+
+        IF NOT AuthGuard:Check(poRequest) THEN
+            RETURN 0.
 
         IF iSegCount EQ 0 THEN
         DO:

@@ -150,7 +150,8 @@ CLASS Luna.BusinessLogic.PakbonBE:
         IF poBody:Has("swProforma":u) THEN pbPakbon.swProforma = poBody:GetLogical("swProforma":u).
         IF poBody:Has("facnr":u)      THEN pbPakbon.facnr     = poBody:GetInteger("facnr":u).
         IF poBody:Has("batchnr":u)    THEN pbPakbon.batchnr   = poBody:GetInteger("batchnr":u).
-        IF poBody:Has("validatie":u)  THEN pbPakbon.validatie = poBody:GetLogical("validatie":u).
+        IF poBody:Has("validatie":u) AND pbPakbon.validatie NE poBody:GetLogical("validatie":u) THEN
+            UNDO, THROW NEW Progress.Lang.AppError("Validatie kan alleen via de pickactie worden ingesteld.":u, 409).
         IF poBody:Has("afgedrukt":u)  THEN pbPakbon.afgedrukt = poBody:GetLogical("afgedrukt":u).
         IF poBody:Has("compleet":u)   THEN pbPakbon.compleet  = poBody:GetLogical("compleet":u).
         IF poBody:Has("tracknr":u)    THEN pbPakbon.tracknr   = poBody:GetCharacter("tracknr":u).

@@ -1,0 +1,24 @@
+meta {
+  name: 2B Artikelverzending
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{baseUrl}}/web/bestelorder/verzending?levnr=272
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Lists pending article movements for supplier 272, e.g. {"items":[]}. Each row contains artnr, datum, lijnnr, aantal, ordnr, olijnnr, bonnr and blijnnr.
+}

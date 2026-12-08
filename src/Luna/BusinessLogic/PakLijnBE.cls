@@ -85,6 +85,19 @@ CLASS Luna.BusinessLogic.PakLijnBE:
 
     END METHOD.
 
+    METHOD PRIVATE VOID LockEditablePakbon(INPUT piPaknr AS INTEGER):
+        DEFINE BUFFER bPakbon FOR pakbon.
+
+        FIND FIRST bPakbon EXCLUSIVE-LOCK WHERE bPakbon.paknr EQ piPaknr NO-WAIT NO-ERROR.
+        IF LOCKED bPakbon THEN
+            UNDO, THROW NEW Progress.Lang.AppError("Pakbon is in gebruik. Probeer opnieuw.":u, 409).
+        IF NOT AVAILABLE bPakbon THEN
+            UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Pakbon &1 not found":u, piPaknr), 404).
+        IF bPakbon.validatie THEN
+            UNDO, THROW NEW Progress.Lang.AppError("Regels van een gevalideerde pakbon kunnen niet worden gewijzigd.":u, 409).
+        RELEASE bPakbon.
+    END METHOD.
+
     METHOD PRIVATE VOID CopyToTt( BUFFER pbPakLijn FOR paklijn, BUFFER pbTt FOR ttPakLijn ):
 
         ASSIGN
@@ -187,11 +200,10 @@ CLASS Luna.BusinessLogic.PakLijnBE:
 
         DEFINE VARIABLE iNewLijnnr AS INTEGER NO-UNDO.
 
-        EnsurePakbonExists( piPaknr ).
-
         EMPTY TEMP-TABLE ttPakLijn.
 
         DO TRANSACTION:
+            LockEditablePakbon(piPaknr).
             FIND LAST paklijn USE-INDEX paklijn-x1 EXCLUSIVE-LOCK
                 WHERE paklijn.paknr EQ piPaknr NO-WAIT NO-ERROR.
             IF LOCKED paklijn THEN
@@ -217,11 +229,10 @@ CLASS Luna.BusinessLogic.PakLijnBE:
 
     METHOD PUBLIC HANDLE UpdatePakLijn( INPUT piPaknr AS INTEGER, INPUT piLijnnr AS INTEGER, INPUT poBody AS JsonObject ):
 
-        EnsurePakbonExists( piPaknr ).
-
         EMPTY TEMP-TABLE ttPakLijn.
 
         DO TRANSACTION:
+            LockEditablePakbon(piPaknr).
             FIND FIRST paklijn EXCLUSIVE-LOCK
                 WHERE paklijn.paknr  EQ piPaknr
                   AND paklijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
@@ -243,9 +254,8 @@ CLASS Luna.BusinessLogic.PakLijnBE:
 
     METHOD PUBLIC VOID DeletePakLijn( INPUT piPaknr AS INTEGER, INPUT piLijnnr AS INTEGER ):
 
-        EnsurePakbonExists( piPaknr ).
-
         DO TRANSACTION:
+            LockEditablePakbon(piPaknr).
             FIND FIRST paklijn EXCLUSIVE-LOCK
                 WHERE paklijn.paknr  EQ piPaknr
                   AND paklijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
