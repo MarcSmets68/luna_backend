@@ -650,7 +650,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         DEFINE VARIABLE dRate AS DECIMAL NO-UNDO INITIAL 1.
 
         DO TRANSACTION:
-            FIND LAST bLastLog EXCLUSIVE-LOCK NO-WAIT WHERE bLastLog.artnr EQ bActionArticle.artnr NO-ERROR.
+            FIND LAST bLastLog WHERE bLastLog.artnr EQ bActionArticle.artnr
+                EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bLastLog THEN UNDO, THROW NEW AppError("Het voorraadlogboek is in gebruik.":u, 409).
             IF AVAILABLE bLastLog THEN iNext = bLastLog.lijnnr + 1.
 
@@ -706,7 +707,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         DO TRANSACTION:
             IF plConfirm THEN
             DO:
-                FIND bActionBon EXCLUSIVE-LOCK NO-WAIT WHERE bActionBon.bonnr EQ piBonnr NO-ERROR.
+                FIND bActionBon WHERE bActionBon.bonnr EQ piBonnr
+                    EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bActionBon THEN UNDO, THROW NEW AppError("De bon is in gebruik. Probeer opnieuw.":u, 409).
             END.
             ELSE FIND bActionBon NO-LOCK WHERE bActionBon.bonnr EQ piBonnr NO-ERROR.
@@ -715,8 +717,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                 UNDO, THROW NEW AppError("De bon is in gebruik of verwerkt.":u, 409).
             IF plConfirm THEN
             DO:
-                FIND bActionLine EXCLUSIVE-LOCK NO-WAIT
-                    WHERE bActionLine.bonnr EQ piBonnr AND bActionLine.lijnnr EQ piLijnnr NO-ERROR.
+                FIND bActionLine WHERE bActionLine.bonnr EQ piBonnr AND bActionLine.lijnnr EQ piLijnnr
+                    EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bActionLine THEN UNDO, THROW NEW AppError("De reservatielijn is in gebruik.":u, 409).
             END.
             ELSE FIND bActionLine NO-LOCK
@@ -743,7 +745,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                     UNDO, THROW NEW AppError("Bevestig alleen het volledige open saldo. Scan opnieuw.":u, 409).
                 IF dTarget LT 0 THEN
                 DO:
-                    FIND bActionArticle EXCLUSIVE-LOCK NO-WAIT WHERE bActionArticle.artnr EQ bActionLine.artnr NO-ERROR.
+                    FIND bActionArticle WHERE bActionArticle.artnr EQ bActionLine.artnr
+                        EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                     IF LOCKED bActionArticle THEN UNDO, THROW NEW AppError("Het artikel is in gebruik.":u, 409).
                     IF NOT AVAILABLE bActionArticle OR NOT bActionArticle.stock THEN
                         UNDO, THROW NEW AppError("Voorraadartikel niet beschikbaar voor retour.":u, 409).
