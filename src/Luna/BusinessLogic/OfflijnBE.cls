@@ -448,19 +448,23 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                     SUBSTITUTE("Offlijn &1 not found":u, piLijnnr), 404).
 
             IF pcDirection EQ "up":u THEN
+            DO:
                 FIND LAST bNeighbor EXCLUSIVE-LOCK
                     WHERE bNeighbor.offnr EQ piOffnr
                       AND bNeighbor.versie EQ piVersie
                       AND bNeighbor.lijnnr LT piLijnnr NO-WAIT NO-ERROR.
                 IF LOCKED bNeighbor THEN
                     UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
+            END.
             ELSE
+            DO:
                 FIND FIRST bNeighbor EXCLUSIVE-LOCK
                     WHERE bNeighbor.offnr EQ piOffnr
                       AND bNeighbor.versie EQ piVersie
                       AND bNeighbor.lijnnr GT piLijnnr NO-WAIT NO-ERROR.
                 IF LOCKED bNeighbor THEN
                     UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
+            END.
 
             IF NOT AVAILABLE bNeighbor THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
