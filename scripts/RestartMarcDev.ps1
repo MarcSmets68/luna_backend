@@ -7,9 +7,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+$propertiesPath = Join-Path $InstancePath 'conf\openedge.properties'
 $sections = @{}
 $section = $null
-foreach ($line in Get-Content -LiteralPath (Join-Path $InstancePath 'conf\openedge.properties')) {
+foreach ($line in Get-Content -LiteralPath $propertiesPath) {
     if ($line -match '^\s*\[([^\]]+)\]\s*$') {
         $section = $Matches[1]
         if (-not $sections.ContainsKey($section)) { $sections[$section] = @{} }
@@ -113,6 +114,12 @@ if ($BuildPath) {
     $envFile = Join-Path $backend 'scripts\luna-env.local'
     $staged = "$target-ci-$([guid]::NewGuid())"
     $previous = "$staged-previous"
+    $propertiesUpdate = $null
+    if ($AblApp -eq 'MarcTest') {
+        . "$PSScriptRoot\MarcTestUitvoeringMapping.ps1"
+        $hasUitvoeringHandler = Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\NPPUitvoeringHandler.r') -PathType Leaf
+        $propertiesUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $propertiesPath -HasHandler $hasUitvoeringHandler
+    }
 }
 
 try {
@@ -129,16 +136,30 @@ try {
     Write-Output "Deploying compiled backend to $target for $AblApp."
     $hadPrevious = Test-Path -LiteralPath $target
     $deployed = $false
+    $propertiesBackup = $null
+    $pendingProperties = $null
     try {
         if ($hadPrevious) { Move-Item -LiteralPath $target -Destination $previous }
         Move-Item -LiteralPath $staged -Destination $target
         $deployed = $true
+        if ($null -ne $propertiesUpdate) {
+            if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($propertiesPath)) -cne
+                    [Convert]::ToBase64String($propertiesUpdate.Original)) {
+                throw 'openedge.properties changed during deploy; refusing to overwrite it.'
+            }
+            $pendingProperties = "$propertiesPath-luna-$([guid]::NewGuid())"
+            [IO.File]::WriteAllBytes($pendingProperties, $propertiesUpdate.Updated)
+            [IO.File]::Replace($pendingProperties, $propertiesPath, "$pendingProperties.bak")
+            $propertiesBackup = "$pendingProperties.bak"
+            Write-Output "Updated MarcTest web-handler mappings; backup: $propertiesBackup."
+        }
         Start-Pasoe
         & "$PSScriptRoot\SmokeTestMarcDev.ps1" -HttpPort $HttpPort
     } catch {
         try {
             if ($deployed) {
                 Stop-Pasoe -AfterStartAttempt
+                if ($propertiesBackup) { [IO.File]::Copy($propertiesBackup, $propertiesPath, $true) }
                 Remove-Item -LiteralPath $target -Recurse -Force
             }
             if (Test-Path -LiteralPath $previous) {
@@ -152,6 +173,10 @@ try {
             Write-Warning "Could not roll back the PASOE deployment: $_. Backup (if present): $previous"
         }
         throw
+    } finally {
+        if ($pendingProperties -and (Test-Path -LiteralPath $pendingProperties)) {
+            Remove-Item -LiteralPath $pendingProperties -Force
+        }
     }
     if (Test-Path -LiteralPath $previous) {
         Remove-Item -LiteralPath $previous -Recurse -Force

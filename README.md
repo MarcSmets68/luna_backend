@@ -457,9 +457,13 @@ included. See [scope and parity checks](docs/modules/npp-reservaties.md).
 
 ## NPP uitvoering (`/web/npp/taken`)
 
-Register the prefix `Luna.Web.NPPUitvoeringHandler: /npp/taken` in MarcTest's
-existing WebHandler list. Keep `/web/npp/planning` and
-`/web/npp/productietijd` as GET-only endpoints.
+MarcTest's deploy registers `Luna.Web.NPPUitvoeringHandler: /npp/taken` in
+`[MarcTest.ROOT.WEB]` when the deployed build contains the handler. It backs up
+`openedge.properties` before changing it, and restores the backup if the
+deployment rolls back. Deploys of older builds remove only Luna's managed
+registration, not hand-maintained entries. This is active once the deploy
+script is on the workflow's default branch. `/web/npp/planning` and
+`/web/npp/productietijd` remain GET-only.
 
 | Method | Path below `/web/npp/taken` | Response |
 | --- | --- | --- |
