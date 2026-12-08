@@ -1,18 +1,16 @@
 /*------------------------------------------------------------------------
     File        : NPPReservatieBE.cls
-    Purpose     : Business Entity for the NPP "Reservaties" tile (read-only).
+    Purpose     : Business Entity for the NPP "Reservaties" tile.
                   GetQueue  - list of bons (direct mode) or bon/LVB groups
                               (productie mode) that need reservation
                               follow-up, plus deleted reservations.
                   GetDetail - bonlijn rows of one bon (optionally one
                               LVB group) with an effective-reservation status.
-                  Port of the read-side logic in
+                  ProcessScan - validates and explicitly confirms live picks.
+                  Read-side reference:
                   \LHDC01\TESTLUNA$\LunaV12\NPP\NPPReservatie.w
                   (vul-bon-direct / vul-bon-productie / vul-bon-reservatie).
-    Deviations  : see docs/backend (design doc) - the legacy "deleted
-                  reservations" block has no sw-delete filter and its
-                  bonlijn.aantal reference (no bonlijn in scope) is NOT
-                  ported; swNomaled stays FALSE for deleted rows.
+    Deviations  : see docs/modules/npp-reservaties.md.
     Errors      : AppError 404 "Bon &1 not found" from GetDetail.
     Author(s)   : Devin
     Created     : 2026-09-18
@@ -25,6 +23,11 @@ USING Progress.Json.ObjectModel.JsonArray.
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
 CLASS Luna.BusinessLogic.NPPReservatieBE:
+
+    DEFINE BUFFER bActionBon FOR bon.
+    DEFINE BUFFER bActionLine FOR bonlijn.
+    DEFINE BUFFER bActionArticle FOR artikel.
+    DEFINE BUFFER bActionLog FOR artlog.
 
     DEFINE TEMP-TABLE ttQueue NO-UNDO
         FIELD bonnr          AS INTEGER
@@ -57,6 +60,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         FIELD kolomtitel        AS LOGICAL
         FIELD infolijn          AS LOGICAL
         FIELD subtotaal         AS LOGICAL
+        FIELD variant           AS CHARACTER
         INDEX idxLijn IS PRIMARY lijnnr.
 
     /* syspara thresholds ("dringend" day counts) - 0 when syspara missing */
@@ -209,7 +213,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         END.
 
         /* --- Verwijderde reservaties (no bonlijn reference here) --- */
-        FOR EACH reservatie NO-LOCK WHERE reservatie.groepnr EQ 0 OR reservatie.swLed EQ FALSE:
+        FOR EACH reservatie NO-LOCK WHERE reservatie.sw-delete EQ TRUE
+            AND (reservatie.groepnr EQ 0 OR reservatie.swLed EQ FALSE):
             FIND FIRST ttQueue WHERE ttQueue.bonnr EQ reservatie.bonnr AND ttQueue.groepnr EQ 0 NO-ERROR.
             IF NOT AVAILABLE ttQueue THEN
             DO:
@@ -340,7 +345,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         END.
 
         /* --- Verwijderde reservaties (no bonlijn reference here) --- */
-        FOR EACH reservatie NO-LOCK WHERE reservatie.groepnr NE 0 AND reservatie.swLed EQ TRUE:
+        FOR EACH reservatie NO-LOCK WHERE reservatie.sw-delete EQ TRUE
+            AND reservatie.groepnr NE 0 AND reservatie.swLed EQ TRUE:
             FIND FIRST ttQueue WHERE ttQueue.bonnr EQ reservatie.bonnr AND ttQueue.groepnr EQ reservatie.groepnr NO-ERROR.
             IF NOT AVAILABLE ttQueue THEN
             DO:
@@ -373,17 +379,34 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Queue list for mode direct|productie. Errors: AppError 400.
-    ------------------------------------------------------------------------------*/
+    METHOD PRIVATE VOID VulSikta():
+        DEFINE VARIABLE cVariant AS CHARACTER NO-UNDO.
+
+        FOR EACH bonlijn NO-LOCK WHERE (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
+            AND (bonlijn.gereserv GT bonlijn.effectief-gereserv
+                OR (bonlijn.te-leveren LT 0 AND bonlijn.gereserv EQ 0 AND bonlijn.effectief-gereserv EQ 0))
+            AND NOT bonlijn.kolomtitel AND NOT bonlijn.infolijn AND NOT bonlijn.subtotaal,
+            FIRST bon OF bonlijn NO-LOCK WHERE bon.stempel NE "O":u AND bon.stempel NE "D":u,
+            FIRST artikel NO-LOCK WHERE artikel.artnr EQ bonlijn.artnr:
+
+            cVariant = Variant(bonlijn.bonnr, bonlijn.lijnnr, bonlijn.artnr, bonlijn.swSikta, BUFFER artikel:HANDLE).
+            IF cVariant NE "sikta_onderdeel":u AND cVariant NE "sikta_stock":u THEN NEXT.
+            IF NOT artikel.stock AND (cVariant EQ "sikta_stock":u OR bonlijn.te-leveren LT 0) THEN NEXT.
+            IF NOT CAN-FIND(FIRST ttQueue WHERE ttQueue.bonnr EQ bonlijn.bonnr AND ttQueue.groepnr EQ bonlijn.groepnr) THEN
+                CreateRow(bonlijn.bonnr, bonlijn.groepnr, bonlijn.lev-dat).
+        END.
+    END METHOD.
+
     METHOD PUBLIC JsonObject GetQueue( INPUT pcMode AS CHARACTER ):
 
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE oItems  AS JsonArray  NO-UNDO.
         DEFINE VARIABLE oItem   AS JsonObject NO-UNDO.
         DEFINE VARIABLE lProd   AS LOGICAL    NO-UNDO.
+        DEFINE VARIABLE lWrites AS LOGICAL    NO-UNDO.
 
-        IF pcMode NE "direct":u AND pcMode NE "productie":u THEN
+        lWrites = WritesEnabled() AND VALID-HANDLE(ConfirmationField(BUFFER bonlijn:HANDLE)).
+        IF pcMode NE "direct":u AND pcMode NE "productie":u AND NOT (pcMode EQ "sikta":u AND lWrites) THEN
             UNDO, THROW NEW Progress.Lang.AppError("Ongeldige parameter 'mode' (direct|productie)":u, 400).
 
         lProd = (pcMode EQ "productie":u).
@@ -391,7 +414,9 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         EMPTY TEMP-TABLE ttQueue.
         LoadSyspara().
 
-        IF lProd THEN
+        IF pcMode EQ "sikta":u THEN
+            VulSikta().
+        ELSE IF lProd THEN
             VulProductie().
         ELSE
             VulDirect().
@@ -425,27 +450,58 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         oResult:Add("mode":u, pcMode).
         oResult:Add("dringendDagen":u, IF lProd THEN iDringReservProd ELSE iDringReservDirect).
         oResult:Add("items":u, oItems).
+        oResult:Add("writesEnabled":u, lWrites).
 
         RETURN oResult.
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Detail lines of a bon (optionally one LVB group).
-        Errors : AppError 404 "Bon &1 not found".
-    ------------------------------------------------------------------------------*/
+    METHOD PUBLIC STATIC LOGICAL WritesEnabled():
+        DEFINE VARIABLE cFlag AS CHARACTER NO-UNDO.
+        cFlag = OS-GETENV("NPP_RESERVATIE_WRITES_ENABLED":u).
+        RETURN cFlag NE ? AND UPPER(TRIM(cFlag)) EQ "TRUE":u.
+    END METHOD.
+
+    METHOD PRIVATE HANDLE ConfirmationField( INPUT phLine AS HANDLE ):
+        DEFINE VARIABLE hField AS HANDLE NO-UNDO.
+        hField = phLine:BUFFER-FIELD("gereserv-bevestigd":u) NO-ERROR.
+        RETURN hField.
+    END METHOD.
+
+    METHOD PRIVATE CHARACTER Variant( INPUT piBonnr AS INTEGER, INPUT piLijnnr AS INTEGER,
+        INPUT pcArtnr AS CHARACTER, INPUT plSikta AS LOGICAL, INPUT phArticle AS HANDLE ):
+        IF NOT phArticle:AVAILABLE THEN RETURN "niet_beschikbaar":u.
+        IF CAN-FIND(FIRST bonlijn_productie WHERE bonlijn_productie.bonnr EQ piBonnr
+                AND bonlijn_productie.blijnnr EQ piLijnnr)
+            OR CAN-FIND(FIRST artlijn WHERE artlijn.artnr EQ pcArtnr) THEN
+            RETURN "samengesteld":u.
+        IF pcArtnr BEGINS "NOMALED.FUR":u OR CAN-FIND(FIRST siktaspot
+            WHERE siktaspot.categorie EQ "Type":u AND pcArtnr BEGINS siktaspot.waarde
+                AND siktaspot.waarde NE "":u) THEN
+            RETURN "sikta_stock":u.
+        IF (phArticle:BUFFER-FIELD("led-kenmerk":u):BUFFER-VALUE EQ "SIKTA":u
+                AND phArticle:BUFFER-FIELD("led-type":u):BUFFER-VALUE NE "SPOT":u)
+            OR (plSikta AND CAN-FIND(FIRST siktadrivers WHERE siktadrivers.artnr EQ pcArtnr))
+            OR (plSikta AND phArticle:BUFFER-FIELD("led-type":u):BUFFER-VALUE EQ "Drivers/controllers":u) THEN
+            RETURN "sikta_onderdeel":u.
+        IF plSikta THEN RETURN "niet_beschikbaar":u.
+        RETURN "gewoon":u.
+    END METHOD.
+
     METHOD PUBLIC JsonObject GetDetail( INPUT piBonnr AS INTEGER, INPUT piGroepnr AS INTEGER ):
 
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE oItems  AS JsonArray  NO-UNDO.
         DEFINE VARIABLE oItem   AS JsonObject NO-UNDO.
         DEFINE VARIABLE lItem   AS LOGICAL    NO-UNDO.
+        DEFINE VARIABLE lWrites AS LOGICAL    NO-UNDO.
 
         FIND FIRST bon NO-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
         IF NOT AVAILABLE bon THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
 
         EMPTY TEMP-TABLE ttDetail.
+        lWrites = WritesEnabled() AND VALID-HANDLE(ConfirmationField(BUFFER bonlijn:HANDLE)).
 
         FOR EACH bonlijn NO-LOCK
             WHERE bonlijn.bonnr EQ piBonnr
@@ -467,6 +523,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                 ttDetail.kolomtitel        = bonlijn.kolomtitel
                 ttDetail.infolijn          = bonlijn.infolijn
                 ttDetail.subtotaal         = bonlijn.subtotaal
+                ttDetail.variant           = (IF lWrites THEN Variant(bonlijn.bonnr, bonlijn.lijnnr,
+                    bonlijn.artnr, bonlijn.swSikta, BUFFER artikel:HANDLE) ELSE "":u)
                 .
 
             lItem = NOT (bonlijn.kolomtitel OR bonlijn.infolijn OR bonlijn.subtotaal).
@@ -502,6 +560,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
             oItem:Add("kolomtitel":u, ttDetail.kolomtitel).
             oItem:Add("infolijn":u, ttDetail.infolijn).
             oItem:Add("subtotaal":u, ttDetail.subtotaal).
+            IF ttDetail.variant NE "":u THEN oItem:Add("variant":u, ttDetail.variant).
             oItems:Add(oItem).
         END.
 
@@ -510,9 +569,205 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         oResult:Add("groepnr":u, MAXIMUM(piGroepnr, 0)).
         oResult:Add("nBedrag":u, bon.n-bedrag).
         oResult:Add("items":u, oItems).
+        oResult:Add("writesEnabled":u, lWrites).
 
         RETURN oResult.
 
+    END METHOD.
+
+    METHOD PRIVATE VOID CheckLine( INPUT piGroepnr AS INTEGER ):
+        IF NOT AVAILABLE bActionLine OR bActionLine.groepnr NE piGroepnr THEN
+            UNDO, THROW NEW AppError("Reservatielijn niet gevonden in deze bon/groep.":u, 404).
+        IF bActionLine.LockID NE "":u OR bActionLine.swLock EQ TRUE THEN
+            UNDO, THROW NEW AppError("De reservatielijn is in gebruik.":u, 409).
+        IF bActionLine.kolomtitel OR bActionLine.infolijn OR bActionLine.subtotaal
+            OR (bActionLine.stempel NE "":u AND LOOKUP(bActionLine.stempel, "O,B":u) EQ 0) THEN
+            UNDO, THROW NEW AppError("Deze reservatielijn kan niet worden bevestigd.":u, 409).
+    END METHOD.
+
+    METHOD PRIVATE CHARACTER CheckArticle():
+        DEFINE VARIABLE cVariant AS CHARACTER NO-UNDO.
+        cVariant = Variant(bActionLine.bonnr, bActionLine.lijnnr, bActionLine.artnr,
+            bActionLine.swSikta, BUFFER bActionArticle:HANDLE).
+        IF cVariant EQ "samengesteld":u THEN
+            UNDO, THROW NEW AppError("Samengestelde onderdelen blijven in LunaV12 (DB-04).":u, 409).
+        IF NOT AVAILABLE bActionArticle THEN UNDO, THROW NEW AppError("Artikel niet gevonden.":u, 404).
+        IF cVariant EQ "niet_beschikbaar":u THEN
+            UNDO, THROW NEW AppError("Deze Sikta-variant blijft in LunaV12.":u, 409).
+        IF NOT bActionArticle.stock AND (cVariant NE "sikta_onderdeel":u OR bActionLine.te-leveren LT 0) THEN
+            UNDO, THROW NEW AppError("Deze lijn is niet beschikbaar voor voorraadreservatie.":u, 409).
+        IF cVariant BEGINS "sikta":u AND bActionBon.stempel EQ "O":u THEN
+            UNDO, THROW NEW AppError("Deze Sikta-bon is nog open.":u, 409).
+        RETURN cVariant.
+    END METHOD.
+
+    METHOD PRIVATE VOID CheckBarcode( INPUT pcScan AS CHARACTER, INPUT pcArtnr AS CHARACTER ):
+        DEFINE BUFFER bScan FOR artikel.
+        DEFINE VARIABLE dNummer AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lMatch AS LOGICAL NO-UNDO.
+
+        FIND bScan NO-LOCK WHERE bScan.artnr EQ pcScan NO-ERROR.
+        IF AVAILABLE bScan THEN
+            lMatch = bScan.artnr EQ pcArtnr.
+        ELSE
+        DO:
+            dNummer = DECIMAL(pcScan) NO-ERROR.
+            IF NOT ERROR-STATUS:ERROR AND dNummer NE ? AND dNummer EQ TRUNCATE(dNummer, 0) THEN
+            DO:
+                iNummer = INTEGER(dNummer) NO-ERROR.
+                IF NOT ERROR-STATUS:ERROR AND iNummer GT 0 THEN
+                    lMatch = CAN-FIND(FIRST bScan WHERE bScan.nummer EQ iNummer AND bScan.artnr EQ pcArtnr).
+            END.
+            IF NOT lMatch THEN
+                lMatch = CAN-FIND(FIRST bScan WHERE bScan.barcode EQ pcScan AND bScan.artnr EQ pcArtnr)
+                    OR CAN-FIND(FIRST art-subcodes WHERE art-subcodes.barcode EQ pcScan
+                        AND art-subcodes.artnr EQ pcArtnr).
+        END.
+        IF NOT lMatch THEN UNDO, THROW NEW AppError("De barcode hoort niet bij deze reservatielijn.":u, 400).
+    END METHOD.
+
+    METHOD PRIVATE DECIMAL TargetAmount():
+        RETURN (IF bActionLine.te-leveren LT 0 THEN bActionLine.te-leveren ELSE bActionLine.gereserv).
+    END METHOD.
+
+    METHOD PRIVATE DECIMAL OpenAmount():
+        IF bActionLine.gereserv EQ ? OR bActionLine.effectief-gereserv EQ ? OR bActionLine.te-leveren EQ ? THEN
+            UNDO, THROW NEW AppError("Het reservatiesaldo is onbekend.":u, 409).
+        IF bActionLine.te-leveren LT 0 THEN
+        DO:
+            IF bActionLine.effectief-gereserv EQ bActionLine.te-leveren THEN RETURN 0.
+            IF bActionLine.gereserv NE 0 OR bActionLine.effectief-gereserv NE 0 THEN
+                UNDO, THROW NEW AppError("Deze retour is al gedeeltelijk verwerkt in LunaV12.":u, 409).
+            RETURN bActionLine.te-leveren.
+        END.
+        RETURN MAXIMUM(0, bActionLine.gereserv - bActionLine.effectief-gereserv).
+    END METHOD.
+
+    METHOD PRIVATE VOID BookReturn( INPUT pcActor AS CHARACTER ):
+        DEFINE BUFFER bLastLog FOR artlog.
+        DEFINE VARIABLE iNext AS INTEGER NO-UNDO INITIAL 1.
+        DEFINE VARIABLE dRate AS DECIMAL NO-UNDO INITIAL 1.
+
+        DO TRANSACTION:
+            FIND LAST bLastLog EXCLUSIVE-LOCK NO-WAIT WHERE bLastLog.artnr EQ bActionArticle.artnr NO-ERROR.
+            IF LOCKED bLastLog THEN UNDO, THROW NEW AppError("Het voorraadlogboek is in gebruik.":u, 409).
+            IF AVAILABLE bLastLog THEN iNext = bLastLog.lijnnr + 1.
+
+            FIND munt NO-LOCK WHERE munt.kode EQ bActionArticle.munt NO-ERROR.
+            IF AVAILABLE munt THEN dRate = munt.koers.
+
+            bActionArticle.aantal = bActionArticle.aantal - bActionLine.te-leveren.
+            CREATE bActionLog.
+            ASSIGN bActionLog.artnr    = bActionArticle.artnr
+                   bActionLog.lijnnr   = iNext
+                   bActionLog.datum    = TODAY
+                   bActionLog.uur      = STRING(TIME, "HH:MM:SS":u)
+                   bActionLog.docnr    = "BON":u + STRING(bActionLine.bonnr, "999,9999":u)
+                   bActionLog.omschr   = bActionLine.omschr
+                   bActionLog.kllev    = bActionBon.klnr
+                   bActionLog.naam     = bActionBon.naam
+                   bActionLog.beweging = "V":u
+                   bActionLog.aantal   = - bActionLine.te-leveren
+                   bActionLog.aprijs   = bActionArticle.aprijs
+                   bActionLog.munt     = bActionArticle.munt
+                   bActionLog.koers    = dRate
+                   bActionLog.opm      = "RETOUR":u
+                   bActionLog.id       = pcActor
+               bActionLog.stock    = bActionArticle.aantal + bActionArticle.gereserveerd + bActionArticle.winkel + bActionArticle.x-aantal.
+            RELEASE bActionLog.
+            RELEASE bLastLog.
+        END.
+    END METHOD.
+
+    METHOD PUBLIC JsonObject ProcessScan( INPUT piBonnr AS INTEGER, INPUT piLijnnr AS INTEGER,
+        INPUT piGroepnr AS INTEGER, INPUT pcScan AS CHARACTER, INPUT plConfirm AS LOGICAL,
+        INPUT pdAantal AS DECIMAL, INPUT pdTarget AS DECIMAL, INPUT pcActor AS CHARACTER ):
+
+        DEFINE VARIABLE hMarker AS HANDLE NO-UNDO.
+        DEFINE VARIABLE cScan AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cVariant AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cStatus AS CHARACTER NO-UNDO INITIAL "gescand":u.
+        DEFINE VARIABLE dOpen AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dTarget AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dMarker AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
+
+        IF NOT WritesEnabled() THEN
+            UNDO, THROW NEW AppError("Werkvloerreservaties wijzigen is uitgeschakeld.":u, 403).
+        hMarker = ConfirmationField(BUFFER bActionLine:HANDLE).
+        IF NOT VALID-HANDLE(hMarker) THEN
+            UNDO, THROW NEW AppError("Reservatiebevestiging is niet beschikbaar in deze database.":u, 409).
+        cScan = TRIM(pcScan).
+        IF piBonnr LE 0 OR piLijnnr LE 0 OR piGroepnr LT 0
+            OR cScan EQ ? OR LENGTH(cScan) LT 1 OR LENGTH(cScan) GT 128 THEN
+            UNDO, THROW NEW AppError("Ongeldige bon, lijn, groep of barcode.":u, 400).
+
+        DO TRANSACTION:
+            IF plConfirm THEN
+            DO:
+                FIND bActionBon EXCLUSIVE-LOCK NO-WAIT WHERE bActionBon.bonnr EQ piBonnr NO-ERROR.
+                IF LOCKED bActionBon THEN UNDO, THROW NEW AppError("De bon is in gebruik. Probeer opnieuw.":u, 409).
+            END.
+            ELSE FIND bActionBon NO-LOCK WHERE bActionBon.bonnr EQ piBonnr NO-ERROR.
+            IF NOT AVAILABLE bActionBon THEN UNDO, THROW NEW AppError("Bon niet gevonden.":u, 404).
+            IF bActionBon.LockID NE "":u OR bActionBon.stempel EQ "D":u THEN
+                UNDO, THROW NEW AppError("De bon is in gebruik of verwerkt.":u, 409).
+            IF plConfirm THEN
+            DO:
+                FIND bActionLine EXCLUSIVE-LOCK NO-WAIT
+                    WHERE bActionLine.bonnr EQ piBonnr AND bActionLine.lijnnr EQ piLijnnr NO-ERROR.
+                IF LOCKED bActionLine THEN UNDO, THROW NEW AppError("De reservatielijn is in gebruik.":u, 409).
+            END.
+            ELSE FIND bActionLine NO-LOCK
+                WHERE bActionLine.bonnr EQ piBonnr AND bActionLine.lijnnr EQ piLijnnr NO-ERROR.
+            CheckLine(piGroepnr).
+            CheckBarcode(cScan, bActionLine.artnr).
+            FIND bActionArticle NO-LOCK WHERE bActionArticle.artnr EQ bActionLine.artnr NO-ERROR.
+            cVariant = CheckArticle().
+            ASSIGN dOpen = OpenAmount() dTarget = TargetAmount() dMarker = hMarker:BUFFER-VALUE.
+
+            IF plConfirm AND (pdAantal EQ ? OR pdAantal EQ 0 OR pdTarget EQ ?) THEN
+                UNDO, THROW NEW AppError("Geef de gescande hoeveelheid en het doelsaldo op.":u, 400).
+            IF plConfirm AND pdTarget NE dTarget THEN
+                UNDO, THROW NEW AppError("Het reservatiesaldo is gewijzigd. Scan opnieuw.":u, 409).
+            IF dOpen EQ 0 AND dTarget NE 0 AND dMarker EQ dTarget THEN
+                cStatus = "al_bevestigd":u.
+            ELSE IF dTarget NE 0 AND dMarker EQ dTarget THEN
+                UNDO, THROW NEW AppError("Het effectieve saldo wijkt af van de eerdere bevestiging.":u, 409).
+            ELSE IF dOpen EQ 0 THEN
+                UNDO, THROW NEW AppError("Er staat geen saldo open voor deze reservatielijn.":u, 409).
+            ELSE IF plConfirm THEN
+            DO:
+                IF pdAantal NE dOpen THEN
+                    UNDO, THROW NEW AppError("Bevestig alleen het volledige open saldo. Scan opnieuw.":u, 409).
+                IF dTarget LT 0 THEN
+                DO:
+                    FIND bActionArticle EXCLUSIVE-LOCK NO-WAIT WHERE bActionArticle.artnr EQ bActionLine.artnr NO-ERROR.
+                    IF LOCKED bActionArticle THEN UNDO, THROW NEW AppError("Het artikel is in gebruik.":u, 409).
+                    IF NOT AVAILABLE bActionArticle OR NOT bActionArticle.stock THEN
+                        UNDO, THROW NEW AppError("Voorraadartikel niet beschikbaar voor retour.":u, 409).
+                    BookReturn(pcActor).
+                    IF cVariant EQ "sikta_stock":u THEN
+                        bActionLine.gereserv = bActionLine.gereserv + dOpen.
+                    ELSE bActionLine.gereserv = dTarget.
+                END.
+                ASSIGN bActionLine.effectief-gereserv = dTarget
+                       bActionLine.swEffectief = TRUE
+                       hMarker:BUFFER-VALUE = dTarget
+                       cStatus = "bevestigd":u.
+            END.
+            RELEASE bActionArticle.
+            RELEASE bActionLine.
+            RELEASE bActionBon.
+        END.
+
+        oResult = NEW JsonObject().
+        oResult:Add("status":u, cStatus).
+        oResult:Add("variant":u, cVariant).
+        oResult:Add("aantal":u, dOpen).
+        oResult:Add("doel":u, dTarget).
+        RETURN oResult.
     END METHOD.
 
 END CLASS.

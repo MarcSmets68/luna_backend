@@ -1,0 +1,35 @@
+meta {
+  name: PilotScan
+  type: http
+}
+
+post {
+  url: {{baseUrl}}/web/npp/reservaties/{{pilotBonnr}}/lijn/{{pilotLijnnr}}/scan
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+body:json {
+  {"scan":"{{pilotScan}}","groepnr":{{pilotGroepnr}}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq gescand
+}
+
+script:post-response {
+  if (res.status === 200 && res.body.status === "gescand") {
+    bru.setVar("pilotAantal", res.body.aantal);
+    bru.setVar("pilotDoel", res.body.doel);
+  }
+}
+
+docs {
+  Only with an approved isolated LunaNew 4500 test line. Read-only preview.
+  Example response: {"status":"gescand","variant":"sikta_stock","aantal":2,"doel":3}.
+}

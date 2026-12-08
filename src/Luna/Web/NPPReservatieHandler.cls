@@ -1,6 +1,6 @@
 /*------------------------------------------------------------------------
     File        : NPPReservatieHandler.cls
-    Purpose     : Thin WebHandler for the NPP "Reservaties" tile (read-only).
+    Purpose     : Thin WebHandler for the NPP "Reservaties" tile.
                   Syntax    : GET /npp/reservaties?mode=direct|productie
                               GET /npp/reservaties/{bonnr}?groepnr=<int>
                   Single handler mapped to the /npp/reservaties prefix,
@@ -13,7 +13,8 @@
                   sub-route, since PASOE's handler mapping is a single
                   prefix match per class, not a per-route registration.
                   All logic lives in Luna.BusinessLogic.NPPReservatieBE.
-                  Read-only, no auth (same as the other read-only NPP tiles).
+                              POST /npp/reservaties/{bonnr}/lijn/{lijnnr}/scan
+                              POST /npp/reservaties/{bonnr}/lijn/{lijnnr}/bevestig
     Author(s)   : Devin
     Created     : 2026-09-18
   ----------------------------------------------------------------------*/
@@ -24,9 +25,12 @@ USING OpenEdge.Net.HTTP.StatusCodeEnum.
 USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Progress.Json.ObjectModel.JsonDataType.
+USING OpenEdge.Net.HTTP.HttpHeader.
 USING Luna.BusinessLogic.NPPReservatieBE.
 USING Luna.Web.Util.QueryParamHelper.
 USING Luna.BusinessLogic.AuthGuard.
+USING Luna.BusinessLogic.AuthBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -85,8 +89,11 @@ CLASS Luna.Web.NPPReservatieHandler INHERITS WebHandler:
 
         iStatus = poError:GetMessageNum(1).
 
-        IF LOOKUP(STRING(iStatus), "400,404,409":u) EQ 0 THEN
-            iStatus = INTEGER(StatusCodeEnum:InternalServerError).
+        IF LOOKUP(STRING(iStatus), "400,401,403,404,409":u) EQ 0 THEN
+        DO:
+            WriteErrorResponse(500, "De reservatie kon niet worden verwerkt.":u).
+            RETURN.
+        END.
 
         WriteErrorResponse(iStatus, poError:GetMessage(1)).
 
@@ -170,6 +177,95 @@ CLASS Luna.Web.NPPReservatieHandler INHERITS WebHandler:
             RETURN 0.
         END CATCH.
 
+    END METHOD.
+
+    METHOD PRIVATE CHARACTER Authenticate( INPUT poRequest AS IWebRequest ):
+        DEFINE VARIABLE oHeader AS HttpHeader NO-UNDO.
+        DEFINE VARIABLE oAuth   AS AuthBE     NO-UNDO.
+        DEFINE VARIABLE cActor  AS CHARACTER  NO-UNDO.
+        DEFINE VARIABLE iNiveau AS INTEGER    NO-UNDO.
+
+        IF poRequest:HasHeader("X-Auth-Token":u) THEN
+        DO:
+            oHeader = CAST(poRequest:GetHeader("X-Auth-Token":u), HttpHeader).
+            oAuth = NEW AuthBE().
+            IF oAuth:ValidateToken(oHeader:Value, OUTPUT cActor, OUTPUT iNiveau) THEN
+                RETURN cActor.
+        END.
+        UNDO, THROW NEW AppError("Ongeldige of verlopen sessie.":u, 401).
+    END METHOD.
+
+    METHOD PRIVATE INTEGER ParseId( INPUT pcId AS CHARACTER ):
+        DEFINE VARIABLE iId AS INTEGER NO-UNDO.
+        DEFINE VARIABLE i AS INTEGER NO-UNDO.
+        DO i = 1 TO LENGTH(pcId):
+            IF INDEX("0123456789":u, SUBSTRING(pcId, i, 1)) EQ 0 THEN
+                UNDO, THROW NEW AppError("Ongeldig bon- of lijnnummer.":u, 400).
+        END.
+        iId = INTEGER(pcId) NO-ERROR.
+        IF ERROR-STATUS:ERROR OR iId EQ ? OR iId LE 0 THEN
+            UNDO, THROW NEW AppError("Ongeldig bon- of lijnnummer.":u, 400).
+        RETURN iId.
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandlePost( INPUT poRequest AS IWebRequest ):
+        DEFINE VARIABLE cRest    AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cAction  AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cActor   AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iBon     AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iLijn    AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iGroep   AS INTEGER NO-UNDO.
+        DEFINE VARIABLE dGroep   AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAmount  AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dTarget  AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE oEntity  AS Progress.Lang.Object NO-UNDO.
+        DEFINE VARIABLE oBody    AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oService AS NPPReservatieBE NO-UNDO.
+
+        cActor = Authenticate(poRequest).
+        cRest = GetPathRemainder(poRequest).
+        IF NUM-ENTRIES(cRest, "/":u) NE 4 THEN
+            UNDO, THROW NEW AppError("Onbekende reservatieactie.":u, 404).
+        IF ENTRY(2, cRest, "/":u) NE "lijn":u THEN
+            UNDO, THROW NEW AppError("Onbekende reservatieactie.":u, 404).
+        cAction = ENTRY(4, cRest, "/":u).
+        IF LOOKUP(cAction, "scan,bevestig":u) EQ 0 THEN
+            UNDO, THROW NEW AppError("Onbekende reservatieactie.":u, 404).
+        ASSIGN
+            iBon = ParseId(ENTRY(1, cRest, "/":u))
+            iLijn = ParseId(ENTRY(3, cRest, "/":u))
+            oEntity = poRequest:Entity.
+        IF NOT TYPE-OF(oEntity, JsonObject) THEN
+            UNDO, THROW NEW AppError("Geef een JSON-object op.":u, 400).
+        oBody = CAST(oEntity, JsonObject).
+        IF NOT oBody:Has("scan":u) OR NOT oBody:Has("groepnr":u) THEN
+            UNDO, THROW NEW AppError("Geef de barcode en groep op.":u, 400).
+        IF oBody:GetType("scan":u) NE JsonDataType:STRING
+           OR oBody:GetType("groepnr":u) NE JsonDataType:NUMBER THEN
+            UNDO, THROW NEW AppError("Ongeldige barcode of groep.":u, 400).
+        dGroep = oBody:GetDecimal("groepnr":u).
+        IF dGroep LT 0 OR dGroep GT 2147483647 OR dGroep NE TRUNCATE(dGroep, 0) THEN
+            UNDO, THROW NEW AppError("Ongeldig groepnummer.":u, 400).
+        iGroep = INTEGER(dGroep).
+        IF cAction EQ "bevestig":u THEN
+        DO:
+            IF NOT oBody:Has("aantal":u) OR NOT oBody:Has("doel":u) THEN
+                UNDO, THROW NEW AppError("Geef de gescande hoeveelheid en het doelsaldo op.":u, 400).
+            IF oBody:GetType("aantal":u) NE JsonDataType:NUMBER
+                OR oBody:GetType("doel":u) NE JsonDataType:NUMBER THEN
+                UNDO, THROW NEW AppError("Ongeldige hoeveelheid of doelsaldo.":u, 400).
+            ASSIGN dAmount = oBody:GetDecimal("aantal":u) dTarget = oBody:GetDecimal("doel":u).
+        END.
+
+        oService = NEW NPPReservatieBE().
+        WriteJsonResponse(200, oService:ProcessScan(iBon, iLijn, iGroep, oBody:GetCharacter("scan":u),
+            cAction EQ "bevestig":u, dAmount, dTarget, cActor)).
+        RETURN 0.
+
+        CATCH oAppError AS AppError:
+            HandleAppError(oAppError).
+            RETURN 0.
+        END CATCH.
     END METHOD.
 
     METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod( INPUT poRequest AS IWebRequest ):
