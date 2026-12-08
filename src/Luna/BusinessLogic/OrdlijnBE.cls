@@ -374,6 +374,7 @@ CLASS Luna.BusinessLogic.OrdlijnBE:
         DEFINE VARIABLE iVolgnr     AS INTEGER   NO-UNDO.
         DEFINE VARIABLE cOpm        AS CHARACTER NO-UNDO.
         DEFINE VARIABLE lHold       AS LOGICAL   NO-UNDO.
+        DEFINE VARIABLE iMaxLijnnr  AS INTEGER   NO-UNDO.
         DEFINE VARIABLE iNewLijnnr  AS INTEGER   NO-UNDO.
 
         BestelorderBE:RequireWritesEnabled().
@@ -432,7 +433,12 @@ CLASS Luna.BusinessLogic.OrdlijnBE:
             FIND LAST bLastLijn
                 WHERE bLastLijn.ordnr EQ piOrdnr
                 USE-INDEX ordlijn-x1 NO-LOCK NO-ERROR.
-            iNewLijnnr = (IF AVAILABLE bLastLijn THEN bLastLijn.lijnnr ELSE 0) + 1000.
+            iMaxLijnnr = (IF AVAILABLE bLastLijn THEN bLastLijn.lijnnr ELSE 0).
+            FOR EACH bAnnulijn NO-LOCK WHERE bAnnulijn.ordnr EQ piOrdnr:
+                IF bAnnulijn.lijnnr GT iMaxLijnnr THEN
+                    iMaxLijnnr = bAnnulijn.lijnnr.
+            END.
+            iNewLijnnr = iMaxLijnnr + 1000.
 
             IF NOT lHasLevDat THEN
                 dLevDatum = bBestelorder.lev-dat.
