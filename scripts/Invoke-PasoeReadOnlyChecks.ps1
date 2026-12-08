@@ -20,10 +20,12 @@ $checks = foreach ($request in ($Requests -split '[\r\n,]+')) {
         throw "Request must be a bodyless GET using {{baseUrl}}/web/: $request"
     }
     $status = [regex]::Match($source, '(?m)^[ \t]*res\.status:[ \t]*eq[ \t]*([1-5][0-9]{2})[ \t]*\r?$')
+    $requestHeaders = [regex]::Match($source, '(?ms)^headers[ \t]*\{\r?\n(.*?)^\}')
     [pscustomobject]@{
         name = $request
         url = $url.Groups[1].Value
         expectedStatus = if ($status.Success) { [int]$status.Groups[1].Value } else { 200 }
+        sendsAuthToken = $requestHeaders.Groups[1].Value -match '(?m)^[ \t]*X-Auth-Token[ \t]*:'
     }
 }
 
@@ -31,9 +33,9 @@ if (-not $checks) { throw 'Select at least one read-only Bruno request.' }
 if ($ValidateOnly) { return }
 if (-not $ReportPath) { throw 'Specify a path for the read-only check report.' }
 
-$headers = @{ Accept = 'application/json' }
-if ($env:LUNA_CI_AUTH_TOKEN) { $headers['X-Auth-Token'] = $env:LUNA_CI_AUTH_TOKEN }
 $results = foreach ($check in $checks) {
+    $headers = @{ Accept = 'application/json' }
+    if ($check.sendsAuthToken -and $env:LUNA_CI_AUTH_TOKEN) { $headers['X-Auth-Token'] = $env:LUNA_CI_AUTH_TOKEN }
     $statusCode = $null
     $arrayCounts = @{}
     try {
