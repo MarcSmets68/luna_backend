@@ -1,6 +1,7 @@
 USING Progress.Lang.*.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.BonBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -252,8 +253,9 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         END.
         IF pcMode EQ "sikta":u OR pcMode EQ "fur":u THEN
         DO:
-            IF CAN-FIND(FIRST bFixedBom WHERE bFixedBom.artnr EQ bLine.artnr AND bFixedBom.swVast EQ TRUE) THEN
-                UNDO, THROW NEW AppError("Productie met een vaste BOM-hoeveelheid kan hier niet veilig worden geboekt.":u, 409).
+            IF bLine.productie-datum NE ? AND CAN-FIND(FIRST bFixedBom
+                WHERE bFixedBom.artnr EQ bLine.artnr AND bFixedBom.swVast EQ TRUE) THEN
+                UNDO, THROW NEW AppError("Deze bonlijn is al geproduceerd. Controleer eerst de vaste BOM-afboeking.":u, 409).
             IF CAN-FIND(FIRST bPurchase WHERE bPurchase.bonnr EQ bLine.bonnr
                 AND bPurchase.blijnnr EQ bLine.lijnnr AND (bPurchase.volgnr EQ 0 OR bPurchase.volgnr EQ ?)
                 AND bPurchase.stempel NE "D":u AND bPurchase.te-leveren GT 0) THEN
@@ -437,6 +439,9 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE VARIABLE dProduction AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dUsed AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dFactor AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dOffAantal AS DECIMAL NO-UNDO INITIAL ?.
+        DEFINE VARIABLE cFixedUsed AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE oBonBE AS BonBE NO-UNDO.
 
         dProduction = bLine.besteld.
         IF dProduction EQ ? OR dProduction LE 0 OR dProduction NE bLine.te-leveren - bLine.gereserv THEN
@@ -471,7 +476,17 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
                     UNDO, THROW NEW AppError("Het productieonderdeel heeft geen eenduidige BOM-factor.":u, 409).
             END.
             dFactor = IF AVAILABLE bBom THEN bBom.aantal ELSE 1.
-            dUsed = dProduction * dFactor.
+            IF AVAILABLE bBom AND bBom.swVast THEN DO:
+                IF dOffAantal EQ ? THEN DO:
+                    oBonBE = NEW BonBE().
+                    dOffAantal = oBonBE:GetOffAantal(BUFFER bBon, BUFFER bLine).
+                END.
+                dUsed = dFactor * dOffAantal.
+                IF bPart.aantal NE dUsed OR LOOKUP(STRING(bBom.lijnnr), cFixedUsed) GT 0 THEN
+                    UNDO, THROW NEW AppError("De vaste BOM-hoeveelheid komt niet eenduidig overeen met de open productieregels.":u, 409).
+                cFixedUsed = cFixedUsed + STRING(bBom.lijnnr) + ",":u.
+            END.
+            ELSE dUsed = dProduction * dFactor.
             IF dUsed EQ ? OR dUsed LE 0 OR bPart.aantal EQ ? OR bPart.aantal LT dUsed THEN
                 UNDO, THROW NEW AppError("Onvoldoende open hoeveelheid van een productieonderdeel.":u, 409).
 

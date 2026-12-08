@@ -13,7 +13,12 @@
   and hands off to packaging. Packaging writes step 9 and `swEffectief`, not
   delivery documents, inventory or external lak status.
 - Sikta/FUR finishes the remaining production balance once, with component
-  reservation consumption and article logs in the same transaction. It refuses
+  reservation consumption and article logs in the same transaction. For fixed
+  BOM rows (`artlijn.swVast`), it consumes `artlijn.aantal × off_aantal` once,
+  using the same `BonBE:GetOffAantal` as automatic reservation. Other BOM rows
+  still use the produced quantity times the BOM factor. A prior production
+  date, a mismatched fixed open quantity or multiple product rows matched to
+  the same fixed BOM row requires review (409). It refuses
   to remove a depleted component linked by an active `ordlijn.volgnr` (DB-05).
   No changes to purchase orders, no assumption that `pbesteld-kl` represents
   confirmed component stock (DB-04). Partial quantity and label/print operations
@@ -36,3 +41,12 @@ checks. Do not turn it on or submit a live action without Marc's approval of
 the exact bon, group, line and action. Verify a lock conflict causes no partial
 status, location, stock or time writes; verify one QC handover and that an
 active linked BOM component is not deleted. No schema migration.
+
+Fixed BOM example, after explicit approval: take an unproduced Sikta/FUR line
+for 10 units with `off_aantal = 2`, a fixed BOM factor of 2 and 4 effectively
+reserved brackets. Start must not consume brackets. Finish must consume 4
+brackets (not 20), produce all 10 units and record both movements atomically.
+A non-fixed factor of 2 on the same BOM still consumes 20 of that component.
+Retry finish and verify no second movement. On a separate approved case,
+verify a previously produced line or an unmatched fixed balance gives 409 and
+does not change component stock or time on the rejected action.
