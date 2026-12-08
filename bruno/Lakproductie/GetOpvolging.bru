@@ -67,17 +67,23 @@ tests {
 
 docs {
   Read-only trial, independent of the cached GET /web/lakproduktie.
-  Demand candidates use the existing coating article eligibility with
-  positive source quantity, not the legacy status or inferred remainder.
+  Demand is limited to non-parked, unshipped sales orders (the dashboard's
+  orders-in-production criterion). Within those orders, candidates use
+  the existing coating eligibility with positive source quantity, not
+  the legacy line status or inferred remainder.
   Production lines retain separate keys and include the parent as context
   even when it is not independently eligible or has no article number.
   Article-free parents have an empty artnr and null coating/supplier;
   replace/supplement semantics are unknown. Linked purchases are grouped by
   neither bon line nor supplier: each (ordnr, ordlijnnr) remains separate.
 
-  A purchase requires a real bonlijn via (ordlijn.bonnr, ordlijn.blijnnr)
-  and an eligible coating article. Only an exact production key plus
-  matching article corroborates the existing writer's use of ordlijn.volgnr;
-  prod_volgnr and productie-volgnr are not aliases. Purchase rows are not
-  asserted to still be open. order.datum is only the order date.
+  A purchase requires a real bonlijn via (ordlijn.bonnr, ordlijn.blijnnr),
+  an eligible coating article, and a known nonzero ordlijn.te-leveren
+  (the legacy lak stock reader's incoming-purchase criterion). It does
+  not require that the linked sales order is still open. Only an exact
+  production key plus matching article corroborates the existing writer's
+  use of ordlijn.volgnr; prod_volgnr and productie-volgnr are not aliases.
+  Purchase rows are not
+  asserted to have a confirmed balance or receipt status. order.datum
+  is only the order date.
 }

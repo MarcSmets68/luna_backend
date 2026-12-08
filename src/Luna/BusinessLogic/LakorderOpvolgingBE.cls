@@ -70,56 +70,55 @@ CLASS Luna.BusinessLogic.LakorderOpvolgingBE:
     METHOD PRIVATE JsonArray ReadDemand():
         DEFINE BUFFER bLine FOR bonlijn.
         DEFINE BUFFER bBon FOR bon.
-        DEFINE BUFFER bProduct FOR artikel.
         DEFINE BUFFER bParentProduct FOR artikel.
+        DEFINE BUFFER bProduct FOR artikel.
         DEFINE BUFFER bProduction FOR bonlijn_productie.
         DEFINE VARIABLE oDemand AS JsonArray NO-UNDO.
-        DEFINE VARIABLE oParents AS JsonObject NO-UNDO.
-        DEFINE VARIABLE cParentKey AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lParentAdded AS LOGICAL NO-UNDO.
         DEFINE VARIABLE cParentCoating AS CHARACTER NO-UNDO.
 
         oDemand = NEW JsonArray().
-        oParents = NEW JsonObject().
 
-        FOR EACH bLine NO-LOCK
-            WHERE bLine.te-leveren GT 0 AND bLine.te-leveren NE ?
-              AND bLine.kolomtitel EQ FALSE AND bLine.infolijn EQ FALSE AND bLine.subtotaal EQ FALSE,
-            FIRST bBon NO-LOCK WHERE bBon.bonnr EQ bLine.bonnr,
-            FIRST bProduct NO-LOCK WHERE bProduct.artnr EQ bLine.artnr
-              AND ((bProduct.led-alu NE "":u AND bProduct.led-alu NE ?)
-                   OR bProduct.artnr EQ cSpecialProduction):
+        FOR EACH bBon NO-LOCK USE-INDEX bon-x5
+            WHERE bBon.geparkeerd EQ FALSE AND bBon.verzonden EQ FALSE,
+            EACH bLine NO-LOCK USE-INDEX bonlijn-x1
+            WHERE bLine.bonnr EQ bBon.bonnr
+              AND bLine.kolomtitel EQ FALSE AND bLine.infolijn EQ FALSE AND bLine.subtotaal EQ FALSE:
 
-            AddDemand(oDemand, NewSourceRow(bLine.bonnr, bLine.lijnnr, ?,
-                bProduct.artnr, bLine.omschr, bProduct.led-coating,
-                CoatingSupplier(bProduct.led-coating))).
-            oParents:Add(STRING(bLine.bonnr) + "/":u + STRING(bLine.lijnnr), TRUE).
-        END.
-
-        FOR EACH bProduction NO-LOCK
-            WHERE bProduction.aantal GT 0 AND bProduction.aantal NE ?,
-            FIRST bLine NO-LOCK WHERE bLine.bonnr EQ bProduction.bonnr
-              AND bLine.lijnnr EQ bProduction.blijnnr
-              AND bLine.kolomtitel EQ FALSE AND bLine.infolijn EQ FALSE AND bLine.subtotaal EQ FALSE,
-            FIRST bBon NO-LOCK WHERE bBon.bonnr EQ bLine.bonnr,
-            FIRST bProduct NO-LOCK WHERE bProduct.artnr EQ bProduction.artnr
-              AND bProduct.led-alu NE "":u AND bProduct.led-alu NE ?:
-
-            cParentKey = STRING(bLine.bonnr) + "/":u + STRING(bLine.lijnnr).
-            IF NOT oParents:Has(cParentKey) THEN DO:
-                cParentCoating = ?.
-                IF bLine.artnr NE "":u AND bLine.artnr NE ? THEN DO:
-                    FIND bParentProduct NO-LOCK WHERE bParentProduct.artnr EQ bLine.artnr NO-ERROR.
-                    IF AVAILABLE bParentProduct THEN cParentCoating = bParentProduct.led-coating.
+            lParentAdded = FALSE.
+            cParentCoating = ?.
+            IF bLine.artnr NE "":u AND bLine.artnr NE ? THEN DO:
+                FIND bParentProduct NO-LOCK WHERE bParentProduct.artnr EQ bLine.artnr NO-ERROR.
+                IF AVAILABLE bParentProduct THEN DO:
+                    cParentCoating = bParentProduct.led-coating.
+                    IF bLine.te-leveren GT 0 AND bLine.te-leveren NE ?
+                        AND ((bParentProduct.led-alu NE "":u AND bParentProduct.led-alu NE ?)
+                             OR bParentProduct.artnr EQ cSpecialProduction) THEN DO:
+                        AddDemand(oDemand, NewSourceRow(bLine.bonnr, bLine.lijnnr, ?,
+                            bParentProduct.artnr, bLine.omschr, cParentCoating,
+                            CoatingSupplier(cParentCoating))).
+                        lParentAdded = TRUE.
+                    END.
                 END.
-                AddDemand(oDemand, NewSourceRow(bLine.bonnr, bLine.lijnnr, ?,
-                    (IF bLine.artnr EQ ? THEN "":u ELSE bLine.artnr),
-                    bLine.omschr, cParentCoating, CoatingSupplier(cParentCoating))).
-                oParents:Add(cParentKey, TRUE).
             END.
 
-            AddDemand(oDemand, NewSourceRow(bLine.bonnr, bLine.lijnnr, bProduction.lijnnr,
-                bProduct.artnr, bProduct.omschr-n, bProduct.led-coating,
-                CoatingSupplier(bProduct.led-coating))).
+            FOR EACH bProduction NO-LOCK USE-INDEX bonlijn_productie-x1
+                WHERE bProduction.bonnr EQ bLine.bonnr AND bProduction.blijnnr EQ bLine.lijnnr
+                  AND bProduction.aantal GT 0 AND bProduction.aantal NE ?,
+                FIRST bProduct NO-LOCK WHERE bProduct.artnr EQ bProduction.artnr
+                  AND bProduct.led-alu NE "":u AND bProduct.led-alu NE ?:
+
+                IF NOT lParentAdded THEN DO:
+                    AddDemand(oDemand, NewSourceRow(bLine.bonnr, bLine.lijnnr, ?,
+                        (IF bLine.artnr EQ ? THEN "":u ELSE bLine.artnr),
+                        bLine.omschr, cParentCoating, CoatingSupplier(cParentCoating))).
+                    lParentAdded = TRUE.
+                END.
+
+                AddDemand(oDemand, NewSourceRow(bLine.bonnr, bLine.lijnnr, bProduction.lijnnr,
+                    bProduct.artnr, bProduct.omschr-n, bProduct.led-coating,
+                    CoatingSupplier(bProduct.led-coating))).
+            END.
         END.
 
         RETURN oDemand.
@@ -137,9 +136,10 @@ CLASS Luna.BusinessLogic.LakorderOpvolgingBE:
 
         oPurchases = NEW JsonArray().
 
-        FOR EACH bPurchase NO-LOCK
+        FOR EACH bPurchase NO-LOCK USE-INDEX ordlijn-x4
             WHERE bPurchase.bonnr GT 0 AND bPurchase.bonnr NE ?
-              AND bPurchase.blijnnr GT 0 AND bPurchase.blijnnr NE ?,
+              AND bPurchase.blijnnr GT 0 AND bPurchase.blijnnr NE ?
+              AND bPurchase.te-leveren NE 0 AND bPurchase.te-leveren NE ?,
             FIRST bLine NO-LOCK WHERE bLine.bonnr EQ bPurchase.bonnr
               AND bLine.lijnnr EQ bPurchase.blijnnr
               AND bLine.kolomtitel EQ FALSE AND bLine.infolijn EQ FALSE AND bLine.subtotaal EQ FALSE,
