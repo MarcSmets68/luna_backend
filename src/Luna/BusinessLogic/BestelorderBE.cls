@@ -741,6 +741,7 @@ CLASS Luna.BusinessLogic.BestelorderBE:
         DEFINE VARIABLE dOldLevDatum       AS DATE    NO-UNDO.
         DEFINE VARIABLE dNewLevDatum       AS DATE    NO-UNDO.
         DEFINE VARIABLE lLevDatumChanged   AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lPropagate         AS LOGICAL NO-UNDO.
         DEFINE VARIABLE dKorting           AS DECIMAL NO-UNDO.
 
         RequireWritesEnabled().
@@ -760,6 +761,10 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                           OR poBody:Has("levDatum":u)
                           OR poBody:Has("geparkeerd":u)
                           OR poBody:Has("korting":u).
+
+        lPropagate = poBody:Has("propagateLevDatum":u)
+                 AND NOT poBody:IsNull("propagateLevDatum":u)
+                 AND poBody:GetLogical("propagateLevDatum":u).
 
         EMPTY TEMP-TABLE ttBestelorder.
         EMPTY TEMP-TABLE ttLijnKey.
@@ -805,12 +810,12 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                     lLevDatumChanged = (dOldLevDatum NE dNewLevDatum).
                     bBestelorder.lev-dat = dNewLevDatum.
 
-                    IF lLevDatumChanged THEN
+                    IF lLevDatumChanged AND lPropagate THEN
                     DO:
                         FOR EACH ordlijn NO-LOCK
                             WHERE ordlijn.ordnr   EQ piOrdnr
                               AND ordlijn.stempel NE "D":u
-                              AND (ordlijn.lev-dat EQ ? OR ordlijn.lev-dat EQ dOldLevDatum):
+                              AND ordlijn.lev-dat EQ dOldLevDatum:
                             CREATE ttLijnKey.
                             ttLijnKey.lijnnr = ordlijn.lijnnr.
                         END.
