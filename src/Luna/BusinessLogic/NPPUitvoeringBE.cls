@@ -65,6 +65,12 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         RETURN "gestopt":u.
     END METHOD.
 
+    METHOD PRIVATE LOGICAL CanStopZagen(INPUT pcMode AS CHARACTER, INPUT pcState AS CHARACTER, INPUT pcOwner AS CHARACTER):
+        RETURN pcMode EQ "zagen":u AND bLine.montage-datum NE ?
+            AND LOOKUP(pcState, "actief,gepauzeerd":u) GT 0
+            AND pcOwner NE ? AND pcOwner NE "":u AND pcOwner NE "LUNA":u AND bLine.LockID EQ pcOwner.
+    END METHOD.
+
     METHOD PRIVATE JsonObject TaskRow(INPUT pcMode AS CHARACTER):
         DEFINE VARIABLE oRow AS JsonObject NO-UNDO.
         oRow = NEW JsonObject().
@@ -89,6 +95,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE VARIABLE oRows AS JsonArray NO-UNDO.
         DEFINE VARIABLE cProgramme AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cOwner AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cState AS CHARACTER NO-UNDO.
 
         cProgramme = Programme(pcMode).
         oRows = NEW JsonArray().
@@ -97,8 +104,12 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
             FIRST bBon NO-LOCK WHERE bBon.bonnr EQ bLine.bonnr
                 AND bBon.stempel NE "O":u AND bBon.stempel NE "D":u
             BY (bBon.lev-dat EQ ?) BY bBon.lev-dat BY bLine.bonnr BY bLine.groepnr BY bLine.lijnnr:
-            IF NOT Eligible(BUFFER bLine, pcMode) THEN NEXT.
-            IF pcMode EQ "zagen":u AND WorkState(cProgramme, OUTPUT cOwner) EQ "afgewerkt":u THEN NEXT.
+            IF pcMode EQ "zagen":u THEN DO:
+                cState = WorkState(cProgramme, OUTPUT cOwner).
+                IF cState EQ "afgewerkt":u OR (NOT Eligible(BUFFER bLine, pcMode)
+                    AND NOT CanStopZagen(pcMode, cState, cOwner)) THEN NEXT.
+            END.
+            ELSE IF NOT Eligible(BUFFER bLine, pcMode) THEN NEXT.
             oRows:Add(TaskRow(pcMode)).
         END.
         oResult = NEW JsonObject().
@@ -125,6 +136,8 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         oResult:Add("writesEnabled":u, WritesEnabled()).
         oResult:Add("beschikbaar":u, Eligible(BUFFER bLine, pcMode)
             AND bBon.stempel NE "O":u AND bBon.stempel NE "D":u).
+        oResult:Add("alleenStoppen":u, CanStopZagen(pcMode, cState, cOwner)
+            AND NOT Eligible(BUFFER bLine, pcMode) AND bBon.stempel NE "O":u AND bBon.stempel NE "D":u).
         oParts = NEW JsonArray().
         IF pcMode EQ "sikta":u OR pcMode EQ "fur":u THEN
             FOR EACH bComponent NO-LOCK WHERE bComponent.bonnr EQ bLine.bonnr
@@ -160,12 +173,16 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         INPUT piGroep AS INTEGER, INPUT piLijn AS INTEGER):
         DEFINE VARIABLE cProgramme AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cOwner AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cState AS CHARACTER NO-UNDO.
         cProgramme = Programme(pcMode).
         FIND bBon NO-LOCK WHERE bBon.bonnr EQ piBon NO-ERROR.
         FIND bLine NO-LOCK WHERE bLine.bonnr EQ piBon AND bLine.lijnnr EQ piLijn NO-ERROR.
         RequireSelection(piGroep).
-        IF NOT Eligible(BUFFER bLine, pcMode) AND WorkState(cProgramme, OUTPUT cOwner) NE "afgewerkt":u THEN
-            UNDO, THROW NEW AppError("Deze regel staat niet op de gekozen werklijst.":u, 404).
+        IF NOT Eligible(BUFFER bLine, pcMode) THEN DO:
+            cState = WorkState(cProgramme, OUTPUT cOwner).
+            IF cState NE "afgewerkt":u AND NOT CanStopZagen(pcMode, cState, cOwner) THEN
+                UNDO, THROW NEW AppError("Deze regel staat niet op de gekozen werklijst.":u, 404).
+        END.
         RETURN Detail(pcMode).
     END METHOD.
 
@@ -255,6 +272,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE VARIABLE cState AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cEvent AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cLocation AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lStopZagen AS LOGICAL NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
 
@@ -275,7 +293,12 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
             FIND bLine WHERE bLine.bonnr EQ piBon AND bLine.lijnnr EQ piLijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bLine THEN UNDO, THROW NEW AppError("De bonlijn is in gebruik.":u, 409).
             RequireSelection(piGroep).
-            IF bBon.stempel EQ "O":u OR bBon.stempel EQ "D":u OR NOT Eligible(BUFFER bLine, pcMode)
+            IF pcAction EQ "stop":u THEN DO:
+                cState = WorkState(cProgramme, OUTPUT cOwner).
+                lStopZagen = CanStopZagen(pcMode, cState, cOwner).
+            END.
+            IF bBon.stempel EQ "O":u OR bBon.stempel EQ "D":u
+                OR (NOT Eligible(BUFFER bLine, pcMode) AND NOT lStopZagen)
                 OR NOT (bBon.LockID EQ "LUNA":u OR bBon.LockID EQ "" OR bBon.LockID EQ pcActor)
                 OR NOT (bLine.LockID EQ "LUNA":u OR bLine.LockID EQ "" OR bLine.LockID EQ pcActor) THEN
                 UNDO, THROW NEW AppError("Deze regel is niet meer beschikbaar voor deze taak.":u, 409).
