@@ -1,0 +1,25 @@
+meta {
+  name: FurWerkLijst
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/fur
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.writesEnabled: eq false
+}
+
+docs {
+  MarcTest (LunaNew test 4500) worklist for fur; execution writes disabled.
+}

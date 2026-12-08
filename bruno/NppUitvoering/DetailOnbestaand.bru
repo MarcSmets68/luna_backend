@@ -1,0 +1,26 @@
+meta {
+  name: DetailOnbestaand
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/zagen/2147483647/0/2147483647
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 404
+  res.body.error.message: eq Deze bon/groep/regel bestaat niet.
+}
+
+docs {
+  Missing selection probe with literal IDs accepted by the read-only CI harness.
+  CI checks only HTTP status; it cannot distinguish an unmapped 404 or use
+  parameterized IDs. TaakDetail.bru is the separate real-data detail request.
+}
