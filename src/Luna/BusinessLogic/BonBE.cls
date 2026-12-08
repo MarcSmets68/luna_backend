@@ -330,10 +330,12 @@ CLASS Luna.BusinessLogic.BonBE:
                  are changed (partial update); `bonnr`/`bedrag`/`btw` are never
                  written here - see ApplyFields.
         Errors : AppError code 404 - bonnr not found.
+                 AppError code 409 - customer changed on a non-open bon.
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateBon( INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject ):
 
         DEFINE VARIABLE cOldStempel AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iOldKlnr    AS INTEGER   NO-UNDO.
 
         EMPTY TEMP-TABLE ttBon.
 
@@ -342,8 +344,14 @@ CLASS Luna.BusinessLogic.BonBE:
             IF NOT AVAILABLE bon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
 
-            cOldStempel = bon.stempel.
+            ASSIGN
+                cOldStempel = bon.stempel
+                iOldKlnr    = bon.klnr.
             ApplyFields( INPUT poBody, BUFFER bon ).
+
+            IF cOldStempel NE "O":u AND bon.klnr NE iOldKlnr THEN
+                UNDO, THROW NEW Progress.Lang.AppError(
+                    SUBSTITUTE("Customer cannot be changed on bon &1 unless its status is 'O'":u, piBonnr), 409).
 
             IF cOldStempel EQ "O":u AND LOOKUP(bon.stempel, "V,B,D":u) GT 0 THEN
                 AdjustKlantBesteld( BUFFER bon, INPUT SumNettoBonlijnen(piBonnr), INPUT 1 ).

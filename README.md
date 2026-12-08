@@ -752,7 +752,7 @@ JSON-key-to-column field map.
 | GET    | `/web/bon`          | List, paged. Query params: `klnr` (exact, 0/absent = no filter), `type` (exact, 0/absent = no filter), `page` (default 1), `pageSize` (default 25, max 200). Newest `bonnr` first. |
 | GET    | `/web/bon/{bonnr}`  | Get one. 400 if `bonnr` is non-numeric. 404 if not found. |
 | POST   | `/web/bon`          | Create. `bonnr` is server-generated (last `bonnr` + 1, computed under the same lock/transaction as the insert - no race between the two). `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. |
-| PUT    | `/web/bon/{bonnr}`  | Update. Partial - only fields present in the body are changed. `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. 400 if `bonnr` is non-numeric, 404 if not found. |
+| PUT    | `/web/bon/{bonnr}`  | Update. Partial - only fields present in the body are changed. `bonnr`, `bedrag` and `btw` in the body (if sent) are silently ignored. 400 if `bonnr` is non-numeric, 404 if not found, 409 if changing `klnr` on a bon that was not already in status `O`. |
 | DELETE | `/web/bon/{bonnr}`  | Delete. 400 if `bonnr` is non-numeric. 404 if not found. 409 if the order still has related rows in `bonlijn`, `bonlijn_productie`, `bonlijn_variabel`, `bon_herstel`, `bon_led` or `bon_led_qc`. |
 
 `bonnr`, `bedrag` (`b-bedrag`) and `btw` (`tot-btw`) are **not writable**

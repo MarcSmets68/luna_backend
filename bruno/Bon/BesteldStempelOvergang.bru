@@ -72,6 +72,18 @@ script:post-response {
     await api.put(bon, { stempel: "B" });
     await assertBesteld(40, "repeat/update processed status");
 
+    await api.put(bon, { klnr: res.body.klnr });
+    const blocked = await api.put(bon, {
+      klnr: res.body.klnr + 1, stempel: "O"
+    }, { validateStatus: () => true });
+    if (blocked.status !== 409) {
+      throw new Error("Changing the customer on a processed bon must return 409");
+    }
+    const { data: unchanged } = await api.get(bon);
+    if (unchanged.klnr !== res.body.klnr || unchanged.stempel !== "B") {
+      throw new Error("The rejected update must leave the customer and status unchanged");
+    }
+
     await api.post(bon + "/annuleer");
     await assertBesteld(22, "cancel subtracts 2 * (2 * 5 * 0.9)");
   } finally {
@@ -85,6 +97,7 @@ docs {
   Test database only. Creates and removes its own customer, bon and lines.
   Assumes the standard EUR rate of 1. Books the stored line amounts once
   on processing, not the submitted header amount or the delivery quantity.
+  Rejects changing a processed bon's customer, even if the update sets it to O.
   Cancellation subtracts the legacy value of the undelivered quantity,
   including the line discount, rather than the saved line amounts.
 }
