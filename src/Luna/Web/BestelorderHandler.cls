@@ -1,30 +1,29 @@
 /*------------------------------------------------------------------------
     File        : BestelorderHandler.cls
-    Purpose     : WebHandler exposing read-only access to the "order"
-                  table (purchase orders to suppliers/leveranciers) -
-                  core field subset, see Luna.BusinessLogic.BestelorderBE
-                  for the field map - plus its nested read-only `ordlijn`
-                  (purchase order line) rows, see
-                  Luna.BusinessLogic.OrdlijnBE for that field map. Named
-                  "Bestelorder" rather than "Order" to avoid the ABL/SQL-
-                  reserved word ORDER and to avoid confusion with the
-                  existing `bon`-based "Orders & Productie" feature
-                  (customer sales orders, a different table).
-    Syntax      : GET /web/bestelorder                 - list (paged/filtered)
-                  GET /web/bestelorder/{ordnr}          - get one
-                  GET /web/bestelorder/{ordnr}/lijn     - list ordlijn for this order
+    Purpose     : Thin WebHandler exposing read + 2A inkoopbeheer write
+                  routes for `order` (purchase orders to suppliers) and its
+                  nested `ordlijn` rows.
+                  All business logic, DB access, locking and write-flag
+                  checks live in Luna.BusinessLogic.BestelorderBE and
+                  Luna.BusinessLogic.OrdlijnBE.
+    Syntax      : GET    /web/bestelorder/config                    - capability flag (writesEnabled)
+                  GET    /web/bestelorder                           - list (paged/filtered/sorted)
+                  GET    /web/bestelorder/{ordnr}                   - get one
+                  GET    /web/bestelorder/{ordnr}/lijn              - list ordlijn
+                  GET    /web/bestelorder/{ordnr}/lijn/{lijnnr}     - get one ordlijn
+                  POST   /web/bestelorder                           - create bestelorder (+ optional lines)
+                  POST   /web/bestelorder/{ordnr}/annuleer          - cancel bestelorder (O or V/B BO)
+                  POST   /web/bestelorder/{ordnr}/lijn              - create ordlijn
+                  PUT    /web/bestelorder/{ordnr}                   - update bestelorder header
+                  PUT    /web/bestelorder/{ordnr}/lijn/{lijnnr}     - update ordlijn in place
+                  PUT    /web/bestelorder/{ordnr}/lijn/{lijnnr}/leverdatum - WijzOrd delivery date update
+                  DELETE /web/bestelorder/{ordnr}/lijn/{lijnnr}     - delete ordlijn
     Description : Thin WebHandler only - routing, request parsing, response
-                  formatting and HTTP status/error mapping. No business logic
-                  and no direct DB access - all of that lives in
-                  Luna.BusinessLogic.BestelorderBE / Luna.BusinessLogic.OrdlijnBE.
-                  Read-only: no POST/PUT/DELETE routes on this handler.
+                  formatting and HTTP status/error mapping.
     Author(s)   : Devin
     Created     : 2026-08-12
-    Updated     : 2026-08-18 - added nested read-only ordlijn listing
-                  (.../{ordnr}/lijn) for the "Detail bestelling" feature.
-    Updated     : 2026-08-18 - added ordnr/naam filtering and sortField/
-                  sortDir sorting query params to GET /bestelorder, for
-                  the "filters en sortering voor bestellingen" feature.
+    Updated     : 2026-12-08 - added 2A inkoopbeheer write routes
+                  (POST/PUT/DELETE) delegating to BestelorderBE/OrdlijnBE.
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
@@ -43,19 +42,8 @@ BLOCK-LEVEL ON ERROR UNDO, THROW.
 
 CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
-    /* URI mapping in openedge.properties is "/bestelorder" with the
-       implicit trailing wildcard, so this also matches
-       "/bestelorder/{ordnr}" and "/bestelorder/{ordnr}/lijn". This
-       constant is the mount point we strip off PathInfo to find the
-       remaining path segments. */
     DEFINE PRIVATE VARIABLE cMountPoint AS CHARACTER NO-UNDO INITIAL "/bestelorder":u.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Extracts the path segments (if any) after the mount
-                 point, e.g. "/bestelorder/123" -> "123",
-                 "/bestelorder/123/lijn" -> "123/lijn",
-                 "/bestelorder" or "/bestelorder/" -> "".
-    ------------------------------------------------------------------------------*/
     METHOD PRIVATE CHARACTER GetPathRemainder( INPUT poRequest AS IWebRequest ):
 
         DEFINE VARIABLE cPathInfo AS CHARACTER NO-UNDO.
@@ -74,9 +62,6 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Number of "/"-separated segments in the path remainder ("" -> 0).
-    ------------------------------------------------------------------------------*/
     METHOD PRIVATE INTEGER SegmentCount( INPUT pcRemainder AS CHARACTER ):
 
         IF pcRemainder EQ "":u THEN
@@ -86,25 +71,27 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Validates that the 2nd path segment (if present) is the
-                 literal "lijn" - the only nested resource under
-                 bestelorder.
-    ------------------------------------------------------------------------------*/
+    METHOD PRIVATE INTEGER ParseEntryInt( INPUT pcRemainder AS CHARACTER, INPUT piEntryNum AS INTEGER, INPUT pcLabel AS CHARACTER ):
+
+        DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iValue AS INTEGER   NO-UNDO.
+
+        cValue = ENTRY(piEntryNum, pcRemainder, "/":u).
+
+        iValue = INTEGER(cValue) NO-ERROR.
+        IF ERROR-STATUS:ERROR OR iValue EQ ? OR iValue LE 0 THEN
+            UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid &1 &2":u, pcLabel, cValue), 400).
+
+        RETURN iValue.
+
+    END METHOD.
+
     METHOD PRIVATE LOGICAL IsLijnSegment( INPUT pcRemainder AS CHARACTER ):
 
         RETURN ENTRY(2, pcRemainder, "/":u) EQ "lijn":u.
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Normalizes the "sortField" query param to one of
-                 "ordnr"/"datum"/"naam"/"stempel" - any absent/unknown
-                 value falls back to "ordnr" (same as BestelorderBE's own
-                 fallback, kept here too so the {"sortField": ...} the
-                 caller gets back in a future echo always reflects what
-                 was actually applied).
-    ------------------------------------------------------------------------------*/
     METHOD PRIVATE CHARACTER NormalizeSortField( INPUT pcSortField AS CHARACTER ):
 
         IF LOOKUP(pcSortField, "ordnr,datum,naam,stempel":u) EQ 0 THEN
@@ -114,10 +101,6 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Normalizes the "sortDir" query param to "asc" or "desc" -
-                 any absent/unknown value falls back to "desc".
-    ------------------------------------------------------------------------------*/
     METHOD PRIVATE CHARACTER NormalizeSortDir( INPUT pcSortDir AS CHARACTER ):
 
         IF pcSortDir EQ "asc":u THEN
@@ -127,14 +110,43 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Serializes a ttBestelorder/ttOrdlijn result handle (from
-                 BestelorderBE/OrdlijnBE) to a JsonObject shaped as
-                 {"items": [...]}.
-    ------------------------------------------------------------------------------*/
+    METHOD PRIVATE JsonObject GetJsonBody( INPUT poRequest AS IWebRequest ):
+
+        DEFINE VARIABLE oEntity AS Progress.Lang.Object NO-UNDO.
+
+        oEntity = poRequest:Entity.
+
+        IF NOT VALID-OBJECT(oEntity) OR NOT TYPE-OF(oEntity, JsonObject) THEN
+            UNDO, THROW NEW Progress.Lang.AppError("Request body must be a JSON object":u, 400).
+
+        RETURN CAST(oEntity, JsonObject).
+
+        CATCH oError AS Progress.Lang.Error:
+            UNDO, THROW NEW Progress.Lang.AppError("Invalid JSON request body":u, 400).
+        END CATCH.
+
+    END METHOD.
+
+    METHOD PRIVATE JsonObject GetOptionalJsonBody( INPUT poRequest AS IWebRequest ):
+
+        DEFINE VARIABLE oEntity AS Progress.Lang.Object NO-UNDO.
+
+        oEntity = poRequest:Entity.
+
+        IF VALID-OBJECT(oEntity) AND TYPE-OF(oEntity, JsonObject) THEN
+            RETURN CAST(oEntity, JsonObject).
+
+        RETURN NEW JsonObject().
+
+        CATCH oError AS Progress.Lang.Error:
+            RETURN NEW JsonObject().
+        END CATCH.
+
+    END METHOD.
+
     METHOD PRIVATE JsonObject ResultHandleToJson( INPUT phResult AS HANDLE ):
 
-        DEFINE VARIABLE lcJson  AS LONGCHAR         NO-UNDO.
+        DEFINE VARIABLE lcJson  AS LONGCHAR          NO-UNDO.
         DEFINE VARIABLE oParser AS ObjectModelParser NO-UNDO.
 
         phResult:WRITE-JSON("LONGCHAR":u, lcJson, TRUE).
@@ -145,9 +157,6 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Writes a JSON response with the given status code.
-    ------------------------------------------------------------------------------*/
     METHOD PRIVATE VOID WriteJsonResponse( INPUT piStatusCode AS INTEGER, INPUT poBody AS JsonObject ):
 
         DEFINE VARIABLE oResponse AS OpenEdge.Net.HTTP.IHttpResponse NO-UNDO.
@@ -166,9 +175,6 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Writes a JSON error response: {"error": {"message": "...", "code": n}}.
-    ------------------------------------------------------------------------------*/
     METHOD PRIVATE VOID WriteErrorResponse( INPUT piStatusCode AS INTEGER, INPUT pcMessage AS CHARACTER ):
 
         DEFINE VARIABLE oError AS JsonObject NO-UNDO.
@@ -185,46 +191,67 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
     END METHOD.
 
+    METHOD PRIVATE VOID HandleAppError( INPUT poError AS Progress.Lang.AppError ):
+
+        DEFINE VARIABLE iStatus AS INTEGER NO-UNDO.
+
+        iStatus = poError:GetMessageNum(1).
+
+        IF LOOKUP(STRING(iStatus), "400,403,404,409":u) EQ 0 THEN
+            iStatus = INTEGER(StatusCodeEnum:InternalServerError).
+
+        WriteErrorResponse(iStatus, poError:GetMessage(1)).
+
+    END METHOD.
+
     /*------------------------------------------------------------------------------
-        Purpose: GET /bestelorder (list, paged/filtered),
-                 GET /bestelorder/{ordnr} (single record) and
-                 GET /bestelorder/{ordnr}/lijn (list ordlijn for that
-                 order). Non-numeric {ordnr} returns 400. Invalid/non-numeric
+        Purpose: GET /bestelorder/config, GET /bestelorder,
+                 GET /bestelorder/{ordnr}, GET /bestelorder/{ordnr}/lijn,
+                 GET /bestelorder/{ordnr}/lijn/{lijnnr}.
+                 Non-numeric {ordnr} returns 400. Invalid/non-numeric
                  levnr, page and pageSize fall back to list defaults.
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
 
-        DEFINE VARIABLE oService   AS BestelorderBE NO-UNDO.
-        DEFINE VARIABLE oOrdlijnBE AS OrdlijnBE      NO-UNDO.
-        DEFINE VARIABLE cRemainder AS CHARACTER      NO-UNDO.
-        DEFINE VARIABLE iSegCount  AS INTEGER        NO-UNDO.
-        DEFINE VARIABLE cOrdnr     AS CHARACTER      NO-UNDO.
-        DEFINE VARIABLE iOrdnr     AS INTEGER        NO-UNDO.
-        DEFINE VARIABLE hResult    AS HANDLE         NO-UNDO.
-        DEFINE VARIABLE oBody      AS JsonObject     NO-UNDO.
-        DEFINE VARIABLE oItems     AS JsonArray      NO-UNDO.
-        DEFINE VARIABLE iLevnr     AS INTEGER        NO-UNDO.
-        DEFINE VARIABLE cOrdnrFilter AS CHARACTER    NO-UNDO.
-        DEFINE VARIABLE cNaam      AS CHARACTER      NO-UNDO.
-        DEFINE VARIABLE cSortField AS CHARACTER      NO-UNDO.
-        DEFINE VARIABLE cSortDir   AS CHARACTER      NO-UNDO.
-        DEFINE VARIABLE iPage      AS INTEGER        NO-UNDO.
-        DEFINE VARIABLE iPageSize  AS INTEGER        NO-UNDO.
-        DEFINE VARIABLE lHasMore   AS LOGICAL        NO-UNDO.
+        DEFINE VARIABLE oService     AS BestelorderBE NO-UNDO.
+        DEFINE VARIABLE oOrdlijnBE   AS OrdlijnBE     NO-UNDO.
+        DEFINE VARIABLE cRemainder   AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE iSegCount    AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE cOrdnr       AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE iOrdnr       AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE iLijnnr      AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE hResult      AS HANDLE        NO-UNDO.
+        DEFINE VARIABLE oBody        AS JsonObject    NO-UNDO.
+        DEFINE VARIABLE oItems       AS JsonArray     NO-UNDO.
+        DEFINE VARIABLE iLevnr       AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE cOrdnrFilter AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE cNaam        AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE cSortField   AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE cSortDir     AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE iPage        AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE iPageSize    AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE lHasMore     AS LOGICAL       NO-UNDO.
 
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
 
-        oService   = NEW BestelorderBE().
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
 
+        IF iSegCount EQ 1 AND cRemainder EQ "config":u THEN
+        DO:
+            oBody = NEW JsonObject().
+            oBody:Add("writesEnabled":u, BestelorderBE:IsWritesEnabled()).
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+            RETURN 0.
+        END.
+
         IF iSegCount GE 2 THEN
         DO:
-            IF iSegCount NE 2 OR NOT IsLijnSegment(cRemainder) THEN
+            IF NOT IsLijnSegment(cRemainder) OR (iSegCount NE 2 AND iSegCount NE 3) THEN
             DO:
                 WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                    SUBSTITUTE("Expected /bestelorder/[ordnr]/lijn, got &1":u, cRemainder)).
+                    SUBSTITUTE("Expected /bestelorder/[ordnr]/lijn[/[lijnnr]], got &1":u, cRemainder)).
                 RETURN 0.
             END.
         END.
@@ -241,17 +268,35 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
             END.
         END.
 
-        IF iSegCount EQ 2 THEN
+        IF iSegCount GE 2 THEN
         DO:
-            /* GET /bestelorder/{ordnr}/lijn */
             oOrdlijnBE = NEW OrdlijnBE().
-            hResult    = oOrdlijnBE:GetOrdlijnen(iOrdnr).
-            oBody      = ResultHandleToJson(hResult).
+
+            IF iSegCount EQ 3 THEN
+            DO:
+                iLijnnr = ParseEntryInt(cRemainder, 3, "lijnnr":u).
+                hResult = oOrdlijnBE:GetOrdlijn(iOrdnr, iLijnnr).
+                oBody   = ResultHandleToJson(hResult).
+                oItems  = oBody:GetJsonArray("items":u).
+
+                IF oItems:Length EQ 0 THEN
+                    WriteErrorResponse(INTEGER(StatusCodeEnum:NotFound),
+                        SUBSTITUTE("Orderlijn &1/&2 niet gevonden":u, iOrdnr, iLijnnr)).
+                ELSE
+                    WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oItems:GetJsonObject(1)).
+
+                RETURN 0.
+            END.
+
+            hResult = oOrdlijnBE:GetOrdlijnen(iOrdnr).
+            oBody   = ResultHandleToJson(hResult).
 
             WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
 
             RETURN 0.
         END.
+
+        oService = NEW BestelorderBE().
 
         IF iSegCount EQ 1 THEN
         DO:
@@ -268,9 +313,6 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
             RETURN 0.
         END.
 
-        /* GET /bestelorder (list). GetQueryValue returns the unknown
-           value (?) when a query param is absent - normalize/clamp so
-           BestelorderBE always gets valid inputs. */
         iLevnr = INTEGER(poRequest:URI:GetQueryValue("levnr":u)) NO-ERROR.
         IF iLevnr EQ ? THEN iLevnr = 0.
 
@@ -303,19 +345,226 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
 
         RETURN 0.
 
+        CATCH oAppError AS Progress.Lang.AppError:
+            HandleAppError(oAppError).
+            RETURN 0.
+        END CATCH.
+
     END METHOD.
 
     /*------------------------------------------------------------------------------
-        Purpose: Handler for unsupported HTTP methods on this endpoint.
+        Purpose: POST /bestelorder (create),
+                 POST /bestelorder/{ordnr}/annuleer (cancel O or V/B BO),
+                 POST /bestelorder/{ordnr}/lijn (create line).
     ------------------------------------------------------------------------------*/
+    METHOD OVERRIDE PROTECTED INTEGER HandlePost( INPUT poRequest AS IWebRequest ):
+
+        DEFINE VARIABLE oService    AS BestelorderBE NO-UNDO.
+        DEFINE VARIABLE oOrdlijnBE  AS OrdlijnBE     NO-UNDO.
+        DEFINE VARIABLE cRemainder  AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE iSegCount   AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE iOrdnr      AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE cEntry2     AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE oReqBody    AS JsonObject    NO-UNDO.
+        DEFINE VARIABLE hResult     AS HANDLE        NO-UNDO.
+        DEFINE VARIABLE hLines      AS HANDLE        NO-UNDO.
+        DEFINE VARIABLE oBody       AS JsonObject    NO-UNDO.
+        DEFINE VARIABLE oLinesBody  AS JsonObject    NO-UNDO.
+        DEFINE VARIABLE oItems      AS JsonArray     NO-UNDO.
+        DEFINE VARIABLE oHeader     AS JsonObject    NO-UNDO.
+
+        IF NOT AuthGuard:Check(poRequest) THEN
+            RETURN 0.
+
+        cRemainder = GetPathRemainder(poRequest).
+        iSegCount  = SegmentCount(cRemainder).
+
+        IF iSegCount EQ 0 THEN
+        DO:
+            oReqBody   = GetJsonBody(poRequest).
+            oService   = NEW BestelorderBE().
+            hResult    = oService:CreateBestelorder(oReqBody, OUTPUT hLines).
+            oBody      = ResultHandleToJson(hResult).
+            oItems     = oBody:GetJsonArray("items":u).
+            oHeader    = oItems:GetJsonObject(1).
+            oLinesBody = ResultHandleToJson(hLines).
+            oHeader:Add("lines":u, oLinesBody:GetJsonArray("lines":u)).
+
+            WriteJsonResponse(INTEGER(StatusCodeEnum:Created), oHeader).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 2 THEN
+        DO:
+            iOrdnr  = ParseEntryInt(cRemainder, 1, "ordnr":u).
+            cEntry2 = ENTRY(2, cRemainder, "/":u).
+
+            IF cEntry2 EQ "annuleer":u THEN
+            DO:
+                oReqBody = GetOptionalJsonBody(poRequest).
+                oService = NEW BestelorderBE().
+                hResult  = oService:AnnuleerBestelorder(iOrdnr, oReqBody).
+                oBody    = ResultHandleToJson(hResult).
+                oItems   = oBody:GetJsonArray("items":u).
+
+                WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oItems:GetJsonObject(1)).
+                RETURN 0.
+            END.
+
+            IF cEntry2 EQ "lijn":u THEN
+            DO:
+                oReqBody   = GetJsonBody(poRequest).
+                oOrdlijnBE = NEW OrdlijnBE().
+                hResult    = oOrdlijnBE:CreateOrdlijn(iOrdnr, oReqBody).
+                oBody      = ResultHandleToJson(hResult).
+                oItems     = oBody:GetJsonArray("items":u).
+
+                WriteJsonResponse(INTEGER(StatusCodeEnum:Created), oItems:GetJsonObject(1)).
+                RETURN 0.
+            END.
+        END.
+
+        WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
+            SUBSTITUTE("Expected /bestelorder, /bestelorder/[ordnr]/annuleer or /bestelorder/[ordnr]/lijn, got &1":u, cRemainder)).
+        RETURN 0.
+
+        CATCH oAppError AS Progress.Lang.AppError:
+            HandleAppError(oAppError).
+            RETURN 0.
+        END CATCH.
+
+    END METHOD.
+
+    /*------------------------------------------------------------------------------
+        Purpose: PUT /bestelorder/{ordnr} (update header),
+                 PUT /bestelorder/{ordnr}/lijn/{lijnnr} (update line in place),
+                 PUT /bestelorder/{ordnr}/lijn/{lijnnr}/leverdatum (WijzOrd).
+    ------------------------------------------------------------------------------*/
+    METHOD OVERRIDE PROTECTED INTEGER HandlePut( INPUT poRequest AS IWebRequest ):
+
+        DEFINE VARIABLE oService     AS BestelorderBE NO-UNDO.
+        DEFINE VARIABLE oOrdlijnBE   AS OrdlijnBE     NO-UNDO.
+        DEFINE VARIABLE cRemainder   AS CHARACTER     NO-UNDO.
+        DEFINE VARIABLE iSegCount    AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE iOrdnr       AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE iLijnnr      AS INTEGER       NO-UNDO.
+        DEFINE VARIABLE oReqBody     AS JsonObject    NO-UNDO.
+        DEFINE VARIABLE hResult      AS HANDLE        NO-UNDO.
+        DEFINE VARIABLE oBody        AS JsonObject    NO-UNDO.
+        DEFINE VARIABLE oItems       AS JsonArray     NO-UNDO.
+        DEFINE VARIABLE oLineObj     AS JsonObject    NO-UNDO.
+        DEFINE VARIABLE lLateForCust AS LOGICAL       NO-UNDO.
+
+        IF NOT AuthGuard:Check(poRequest) THEN
+            RETURN 0.
+
+        cRemainder = GetPathRemainder(poRequest).
+        iSegCount  = SegmentCount(cRemainder).
+
+        IF iSegCount EQ 1 THEN
+        DO:
+            iOrdnr   = ParseEntryInt(cRemainder, 1, "ordnr":u).
+            oReqBody = GetJsonBody(poRequest).
+            oService = NEW BestelorderBE().
+            hResult  = oService:UpdateBestelorder(iOrdnr, oReqBody).
+            oBody    = ResultHandleToJson(hResult).
+            oItems   = oBody:GetJsonArray("items":u).
+
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oItems:GetJsonObject(1)).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 3 AND IsLijnSegment(cRemainder) THEN
+        DO:
+            iOrdnr     = ParseEntryInt(cRemainder, 1, "ordnr":u).
+            iLijnnr    = ParseEntryInt(cRemainder, 3, "lijnnr":u).
+            oReqBody   = GetJsonBody(poRequest).
+            oOrdlijnBE = NEW OrdlijnBE().
+            hResult    = oOrdlijnBE:UpdateOrdlijn(iOrdnr, iLijnnr, oReqBody).
+            oBody      = ResultHandleToJson(hResult).
+            oItems     = oBody:GetJsonArray("items":u).
+
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oItems:GetJsonObject(1)).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 4 AND IsLijnSegment(cRemainder) AND ENTRY(4, cRemainder, "/":u) EQ "leverdatum":u THEN
+        DO:
+            iOrdnr     = ParseEntryInt(cRemainder, 1, "ordnr":u).
+            iLijnnr    = ParseEntryInt(cRemainder, 3, "lijnnr":u).
+            oReqBody   = GetJsonBody(poRequest).
+            oOrdlijnBE = NEW OrdlijnBE().
+            hResult    = oOrdlijnBE:UpdateLeverdatum(iOrdnr, iLijnnr, oReqBody, OUTPUT lLateForCust).
+            oBody      = ResultHandleToJson(hResult).
+            oItems     = oBody:GetJsonArray("items":u).
+            oLineObj   = oItems:GetJsonObject(1).
+            oLineObj:Add("lateForCustomerOrder":u, lLateForCust).
+
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oLineObj).
+            RETURN 0.
+        END.
+
+        WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
+            SUBSTITUTE("Expected /bestelorder/[ordnr] or /bestelorder/[ordnr]/lijn/[lijnnr][/leverdatum], got &1":u, cRemainder)).
+        RETURN 0.
+
+        CATCH oAppError AS Progress.Lang.AppError:
+            HandleAppError(oAppError).
+            RETURN 0.
+        END CATCH.
+
+    END METHOD.
+
+    /*------------------------------------------------------------------------------
+        Purpose: DELETE /bestelorder/{ordnr}/lijn/{lijnnr} (delete line).
+    ------------------------------------------------------------------------------*/
+    METHOD OVERRIDE PROTECTED INTEGER HandleDelete( INPUT poRequest AS IWebRequest ):
+
+        DEFINE VARIABLE oOrdlijnBE AS OrdlijnBE  NO-UNDO.
+        DEFINE VARIABLE cRemainder AS CHARACTER  NO-UNDO.
+        DEFINE VARIABLE iSegCount  AS INTEGER    NO-UNDO.
+        DEFINE VARIABLE iOrdnr     AS INTEGER    NO-UNDO.
+        DEFINE VARIABLE iLijnnr    AS INTEGER    NO-UNDO.
+        DEFINE VARIABLE oBody      AS JsonObject NO-UNDO.
+
+        IF NOT AuthGuard:Check(poRequest) THEN
+            RETURN 0.
+
+        cRemainder = GetPathRemainder(poRequest).
+        iSegCount  = SegmentCount(cRemainder).
+
+        IF iSegCount EQ 3 AND IsLijnSegment(cRemainder) THEN
+        DO:
+            iOrdnr     = ParseEntryInt(cRemainder, 1, "ordnr":u).
+            iLijnnr    = ParseEntryInt(cRemainder, 3, "lijnnr":u).
+            oOrdlijnBE = NEW OrdlijnBE().
+            oOrdlijnBE:DeleteOrdlijn(iOrdnr, iLijnnr).
+
+            oBody = NEW JsonObject().
+            oBody:Add("deleted":u, TRUE).
+            oBody:Add("ordnr":u, iOrdnr).
+            oBody:Add("lijnnr":u, iLijnnr).
+
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+            RETURN 0.
+        END.
+
+        WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
+            SUBSTITUTE("Expected /bestelorder/[ordnr]/lijn/[lijnnr], got &1":u, cRemainder)).
+        RETURN 0.
+
+        CATCH oAppError AS Progress.Lang.AppError:
+            HandleAppError(oAppError).
+            RETURN 0.
+        END CATCH.
+
+    END METHOD.
+
     METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod( INPUT poRequest AS IWebRequest ):
         WriteErrorResponse(INTEGER(StatusCodeEnum:MethodNotAllowed), "Method not allowed on /bestelorder":u).
         RETURN 0.
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Handler for unimplemented HTTP methods on this endpoint.
-    ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleNotImplemented( INPUT poRequest AS IWebRequest ):
         WriteErrorResponse(INTEGER(StatusCodeEnum:NotImplemented), "Method not implemented on /bestelorder":u).
         RETURN 0.

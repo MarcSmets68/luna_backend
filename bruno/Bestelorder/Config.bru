@@ -1,0 +1,32 @@
+meta {
+  name: Config
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/web/bestelorder/config
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Returns whether 2A inkoopbeheer writes are enabled on this PASOE instance
+  (env var BESTELORDER_WRITES_ENABLED, default OFF -> false).
+
+  Representative response:
+  ```json
+  {
+    "writesEnabled": false
+  }
+  ```
+}

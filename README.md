@@ -14,7 +14,7 @@ Backend/
 │       │   ├── BonHandler.cls         CRUD for `bon` (GET/POST/PUT/DELETE /web/bon[/{bonnr}]), plus nested CRUD for `bonlijn` (.../lijn[/{lijnnr}])
 │       │   ├── FactuurHandler.cls     CRUD for `factuur` (GET/POST/PUT/DELETE /web/factuur[/{facnr}]), plus nested CRUD for `faclijn` (.../lijn[/{lijnnr}]) and `fac_led` (.../lijn/{lijnnr}/led[/{groepnr}/{ledLijn}])
 │       │   ├── DashboardHandler.cls   Read-only dashboard summary (GET /web/dashboard)
-│       │   ├── BestelorderHandler.cls Read-only for `order` (GET /web/bestelorder[/{ordnr}]), plus nested read-only `ordlijn` (.../{ordnr}/lijn)
+│       │   ├── BestelorderHandler.cls Read + 2A inkoopbeheer writes for `order` (`/web/bestelorder[/{ordnr}]`) and nested `ordlijn` (`.../{ordnr}/lijn[/{lijnnr}[/leverdatum]]`), writes gated behind `BESTELORDER_WRITES_ENABLED` (default OFF)
 │       │   ├── DevUsersHandler.cls    DEV/DEBUG ONLY - read-only flat list of `gebruiker` (GET /web/dev-users), Password never returned - do not extend/wire into auth
 │       │   ├── LeverancierHandler.cls CRUD for `lever` (GET/POST/PUT/DELETE /web/leverancier[/{levnr}])
 │       │   ├── PlaatsingHandler.cls   Read-only for `plaatsing` (GET /web/plaatsing[/{planr}]) - see Luna.BusinessLogic.PlaatsingBE
@@ -44,8 +44,8 @@ Backend/
 │           ├── FacLijnBE.cls          DB access + validation for faclijn (invoice line) CRUD (cascades delete to fac_led)
 │           ├── FacLedBE.cls           DB access + validation for fac_led (LED-configuration detail) CRUD
 │           ├── DashboardBE.cls        DB access for the dashboard summary (read-only)
-│           ├── BestelorderBE.cls      DB access for `order` (purchase orders to suppliers, read-only)
-│           ├── OrdlijnBE.cls          DB access for `ordlijn` (purchase order lines, read-only, child of BestelorderBE)
+│           ├── BestelorderBE.cls      DB access + 2A inkoopbeheer writes for `order` (purchase orders to suppliers; writes gated behind `BESTELORDER_WRITES_ENABLED`, default OFF)
+│           ├── OrdlijnBE.cls          DB access + 2A inkoopbeheer line writes & WijzOrd leverdatum for `ordlijn` (child of BestelorderBE)
 │           ├── DevUsersBE.cls         DEV/DEBUG ONLY - DB access for `gebruiker` (read-only, Password never referenced)
 │           ├── LeverancierBE.cls      DB access + validation for lever (supplier) CRUD
 │           ├── AuthBE.cls             Auth-MVP login/logout/session validation - see "Auth-MVP (login/logout)" section below
@@ -952,11 +952,14 @@ derived from existing offerte/bon/factuur data instead.
 |--------|-----------------|-----------------------------|
 | GET    | `/web/dashboard` | Returns `statCards` (object), `recentActivity` (array, newest first) and `productionThisWeek` (array). No query params. |
 
-## Bestelorder (read-only) (`/web/bestelorder`)
-Read-only access to a curated core subset of the `order` (purchase order to
-supplier/leverancier) table (~35 fields in total; only identification,
-supplier, amount, delivery and status fields are exposed). See
-`Luna.BusinessLogic.BestelorderBE` for the JSON-key-to-column field map.
+## Bestelorder (`/web/bestelorder`)
+Read access plus 2A inkoopbeheer write operations for the `order` (purchase
+order to supplier/leverancier) and `ordlijn` tables. All write operations are
+gated behind environment variable `BESTELORDER_WRITES_ENABLED` (default OFF;
+returns HTTP `403` when disabled). Real order confirmation (`O -> V`) is
+deliberately NOT implemented until duplicate-order protection is approved. See
+`Luna.BusinessLogic.BestelorderBE` and `Luna.BusinessLogic.OrdlijnBE` for the
+full field map and coexistence rules.
 
 Named "Bestelorder" rather than "Order" throughout this feature (class
 names, buffer alias, endpoint path) for two reasons: `ORDER` is an
@@ -967,15 +970,24 @@ Productie" feature (customer sales orders, `Luna.BusinessLogic.BonBE`) -
 `order` (purchase orders to suppliers) and `bon` (customer orders) are
 different tables.
 
-| Method | Path                       | Purpose                              |
-|--------|----------------------------|---------------------------------------|
-| GET    | `/web/bestelorder`         | List, paged. Query params: `levnr` (exact, 0/absent = no filter), `ordnr` (prefix match on the string form, absent = no filter), `naam` (substring match on the leverancier name, case-insensitive, absent = no filter), `sortField` (`ordnr`/`datum`/`naam`/`stempel`, absent/unrecognized falls back to `ordnr`), `sortDir` (`asc`/`desc`, absent/unrecognized falls back to `desc`), `page` (default 1), `pageSize` (default 25, max 200). Response echoes the effective `sortField`/`sortDir`. Defaults to newest `ordnr` first. |
-| GET    | `/web/bestelorder/{ordnr}` | Get one. 404 if not found. |
-| GET    | `/web/bestelorder/{ordnr}/lijn` | List the `ordlijn` (purchase order line) rows for this order, ordered by `lijnnr`. Curated core subset - see `Luna.BusinessLogic.OrdlijnBE` for the field map. Returns `{"items": []}` if a numeric `{ordnr}` doesn't exist; callers that need a 404 for a missing order should call `GET /web/bestelorder/{ordnr}` first. |
+| Method | Path                                              | Purpose |
+|--------|---------------------------------------------------|---------|
+| GET    | `/web/bestelorder/config`                         | Returns `{"writesEnabled": boolean}` reflecting `BESTELORDER_WRITES_ENABLED`. |
+| GET    | `/web/bestelorder`                                | List, paged. Query params: `levnr` (exact, 0/absent = no filter), `ordnr` (prefix match on the string form, absent = no filter), `naam` (substring match on the leverancier name, case-insensitive, absent = no filter), `sortField` (`ordnr`/`datum`/`naam`/`stempel`, absent/unrecognized falls back to `ordnr`), `sortDir` (`asc`/`desc`, absent/unrecognized falls back to `desc`), `page` (default 1), `pageSize` (default 25, max 200). Response echoes the effective `sortField`/`sortDir`. Defaults to newest `ordnr` first. |
+| GET    | `/web/bestelorder/{ordnr}`                        | Get one. 404 if not found, 400 if non-numeric `{ordnr}`. |
+| GET    | `/web/bestelorder/{ordnr}/lijn`                   | List the `ordlijn` (purchase order line) rows for this order, ordered by `lijnnr`. Returns `{"items": []}` if a numeric `{ordnr}` doesn't exist; 400 if non-numeric. |
+| GET    | `/web/bestelorder/{ordnr}/lijn/{lijnnr}`          | Get one `ordlijn`. 404 if not found, 400 if non-numeric. |
+| POST   | `/web/bestelorder`                                | Create a new open (`stempel = "O"`) supplier purchase order + optional `lines`. Allocates `ordnr` as `last ordnr + 1` inside a short transaction with `EXCLUSIVE-LOCK NO-WAIT`. Validates open balance on linked `bonlijn`/`bonlijn_productie`; no automatic rounding. Gated (`403` when off). |
+| PUT    | `/web/bestelorder/{ordnr}`                        | Update header fields on an open (`stempel = "O"`) purchase order. Optional `propagateLevDatum: true` updates non-`D` lines matching the previous header `levDatum`. Returns `409` if `stempel != "O"` or locked. Gated (`403` when off). |
+| POST   | `/web/bestelorder/{ordnr}/annuleer`               | Cancel a purchase order (`O`, `V`, or `B`): sets header + open lines to `stempel = "D"`, zeroes `te-leveren`, decrements linked `besteld`, adjusts `lever.besteld` & `artikel.besteld-lv` for `V`/`B` backorders, and writes `order-annulatie` + `order-annulijn`. Refuses orders with active `ex_productie`/transit lines. Gated (`403` when off). |
+| POST   | `/web/bestelorder/{ordnr}/lijn`                   | Add a line to an open (`stempel = "O"`) purchase order (`lijnnr = last + 1000`, no renumbering). Validates open balance; no automatic rounding. Gated (`403` when off). |
+| PUT    | `/web/bestelorder/{ordnr}/lijn/{lijnnr}`          | Update an `ordlijn` IN PLACE on an open (`stempel = "O"`) purchase order (preserves `lijnnr` and `prod_volgnr`). Gated (`403` when off). |
+| PUT    | `/web/bestelorder/{ordnr}/lijn/{lijnnr}/leverdatum` | WijzOrd delivery-date update on any non-`D` line (`O`, `V`, `B`): updates `ordlijn.lev-dat` and sets `ordlijn.gewijzigd = true` when changed; leaves `order.lev-dat`, `bonlijn.lev-dat`, stock and `stempel` untouched. Returns `lateForCustomerOrder: true` when a linked open `bonlijn.project-dat < levDatum`. Gated (`403` when off). |
+| DELETE | `/web/bestelorder/{ordnr}/lijn/{lijnnr}`          | Delete a non-`D` line from an open (`stempel = "O"`) purchase order, decrementing linked `besteld` and recording `order-annulatie`/`order-annulijn` when `order.volgnr > 0`. Gated (`403` when off). |
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 
-Non-numeric `{ordnr}` path segments return `400` on both routes. Unlike
+Non-numeric `{ordnr}` path segments return `400` on all routes. Unlike
 `/web/bon`, invalid list query parameters `levnr`, `page` and `pageSize`
 still fall back to no filter or the pagination defaults.
 
@@ -989,9 +1001,6 @@ that early-stop scan directly - `BestelorderBE` stages every matching row
 first, then sorts/pages that staged set. Every sort branch is still a
 plain static `FOR EACH ... BY ...` (no dynamic queries) - see the class
 header and `EmitRow()` in `Luna.BusinessLogic.BestelorderBE` for details.
-
-Read-only in this iteration: no POST/PUT/DELETE. `BestelorderBE` has no
-write methods at all.
 
 Notable business rules (see `DashboardBE` class header for the full
 reasoning):

@@ -1,0 +1,36 @@
+meta {
+  name: Annuleer
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/web/bestelorder/1/annuleer
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "reden": "Niet meer nodig"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Cancels a bestelorder (stempel O, V or B): sets header + open lines to
+  stempel = "D", zeroes te-leveren, decrements linked bonlijn/bonlijn_productie
+  besteld, adjusts lever.besteld & artikel.besteld-lv for V/B backorder
+  cancellations, and writes order-annulatie + order-annulijn.
+  Refuses orders with active ex_productie/transit lines (open contract decision).
+  Gated behind BESTELORDER_WRITES_ENABLED (default OFF -> HTTP 403).
+}

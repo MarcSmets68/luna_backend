@@ -1,0 +1,65 @@
+meta {
+  name: UpdateLeverdatum
+  type: http
+  seq: 11
+}
+
+put {
+  url: {{baseUrl}}/web/bestelorder/1/lijn/1000/leverdatum
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "levDatum": "2027-01-10",
+    "opm": "Leverancier bevestigde nieuwe datum"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  WijzOrd delivery-date update on any non-D ordlijn (works on O, V and B orders).
+  Updates ordlijn.lev-dat and sets ordlijn.gewijzigd = true when changed.
+  Leaves order.lev-dat, bonlijn.lev-dat, stock and stempel untouched.
+  Returns `lateForCustomerOrder: true` when linked open bonlijn.project-dat < levDatum
+  (without invoking broken legacy 4-arg StuurMail.p).
+  Gated behind BESTELORDER_WRITES_ENABLED (default OFF -> HTTP 403).
+
+  Representative response (200):
+  ```json
+  {
+    "ordnr": 1,
+    "lijnnr": 1000,
+    "artnr": "ART001",
+    "omschrijving": "Artikel omschrijving",
+    "aantal": 4.0,
+    "teLeveren": 4.0,
+    "vprijs": 14.5,
+    "korting": 0.0,
+    "btwKode": "",
+    "bedrag": 58.0,
+    "stempel": "O",
+    "levnr": 100,
+    "levDatum": "2027-01-10",
+    "gewijzigd": true,
+    "speciaal": false,
+    "hold": false,
+    "bonnr": 0,
+    "blijnnr": 0,
+    "volgnr": 0,
+    "prodVolgnr": 0,
+    "opm": "Leverancier bevestigde nieuwe datum",
+    "lateForCustomerOrder": false
+  }
+  ```
+}
