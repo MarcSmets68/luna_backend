@@ -213,6 +213,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
     END METHOD.
 
     METHOD PRIVATE VOID RequireReservations(INPUT pcMode AS CHARACTER):
+        DEFINE BUFFER bPurchase FOR ordlijn.
         DEFINE BUFFER bPart FOR bonlijn_productie.
         DEFINE BUFFER bDrawing FOR bon_led.
         DEFINE BUFFER bComponent FOR artikel.
@@ -232,11 +233,17 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
             END.
         END.
         IF pcMode EQ "sikta":u OR pcMode EQ "fur":u THEN
+        DO:
+            IF CAN-FIND(FIRST bPurchase WHERE bPurchase.bonnr EQ bLine.bonnr
+                AND bPurchase.blijnnr EQ bLine.lijnnr AND (bPurchase.volgnr EQ 0 OR bPurchase.volgnr EQ ?)
+                AND bPurchase.stempel NE "D":u AND bPurchase.te-leveren GT 0) THEN
+                UNDO, THROW NEW AppError("Er staat nog een inkoopbestelling open voor deze bonlijn.":u, 409).
             FOR EACH bPart NO-LOCK WHERE bPart.bonnr EQ bLine.bonnr AND bPart.blijnnr EQ bLine.lijnnr:
                 FIND bComponent NO-LOCK WHERE bComponent.artnr EQ bPart.artnr NO-ERROR.
                 IF NOT AVAILABLE bComponent OR (bComponent.type NE "led_montage":u AND bPart.swEffectief NE TRUE) THEN
                     UNDO, THROW NEW AppError("Bevestig eerst de reservering van de productieonderdelen.":u, 409).
             END.
+        END.
     END METHOD.
 
     METHOD PUBLIC JsonObject ApplyAction(INPUT pcMode AS CHARACTER, INPUT piBon AS INTEGER,
