@@ -1,0 +1,37 @@
+meta {
+  name: UpdateLijn
+  type: http
+  seq: 10
+}
+
+put {
+  url: {{baseUrl}}/web/bestelorder/1/lijn/1000
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "aantal": 4,
+    "vprijs": 14.5,
+    "korting": 0,
+    "opm": "Hoeveelheid aangepast"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Updates an ordlijn IN PLACE on an open (stempel = "O") bestelorder.
+  Never deletes+recreates or renumbers lines (preserves prod_volgnr).
+  Validates positive quantity delta against open balance.
+  Gated behind BESTELORDER_WRITES_ENABLED (default OFF -> HTTP 403).
+}

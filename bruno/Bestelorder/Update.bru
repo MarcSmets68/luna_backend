@@ -1,0 +1,38 @@
+meta {
+  name: Update
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{baseUrl}}/web/bestelorder/1
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "uRef": "REF-UPDATED",
+    "levDatum": "2026-12-29",
+    "propagateLevDatum": true,
+    "opm": "Bijgewerkte opmerking"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Updates header fields on an open (stempel = "O") bestelorder.
+  Gated behind BESTELORDER_WRITES_ENABLED (default OFF -> HTTP 403).
+  When propagateLevDatum is true, non-D lines matching the previous header
+  levDatum are updated to the new levDatum (mirroring Order.w).
+  Returns 409 when stempel != "O" or when the order is locked.
+}

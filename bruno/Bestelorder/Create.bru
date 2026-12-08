@@ -1,0 +1,89 @@
+meta {
+  name: Create
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/web/bestelorder
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "levnr": 100,
+    "datum": "2026-12-08",
+    "levDatum": "2026-12-22",
+    "uRef": "TEST-2A",
+    "opm": "Test bestelorder 2A",
+    "geparkeerd": false,
+    "lines": [
+      {
+        "artnr": "ART001",
+        "aantal": 2,
+        "vprijs": 12.5,
+        "korting": 0
+      }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+docs {
+  Creates a new open supplier purchase order (stempel = "O") with optional lines.
+  Gated behind BESTELORDER_WRITES_ENABLED (default OFF -> HTTP 403).
+  Never performs real order confirmation (O -> V stays disabled).
+  Validates open balance on linked bonlijn / bonlijn_productie; no automatic rounding.
+
+  Representative response (201):
+  ```json
+  {
+    "ordnr": 99001,
+    "datum": "2026-12-08",
+    "levnr": 100,
+    "naam": "Leverancier NV",
+    "stempel": "O",
+    "bBedrag": 25.0,
+    "munt": "EUR",
+    "levDatum": "2026-12-22",
+    "uRef": "TEST-2A",
+    "geparkeerd": false,
+    "opm": "Test bestelorder 2A",
+    "lines": [
+      {
+        "ordnr": 99001,
+        "lijnnr": 1000,
+        "artnr": "ART001",
+        "omschrijving": "Artikel omschrijving",
+        "aantal": 2.0,
+        "teLeveren": 2.0,
+        "vprijs": 12.5,
+        "korting": 0.0,
+        "btwKode": "",
+        "bedrag": 25.0,
+        "stempel": "O",
+        "levnr": 100,
+        "levDatum": "2026-12-22",
+        "gewijzigd": false,
+        "speciaal": false,
+        "hold": false,
+        "bonnr": 0,
+        "blijnnr": 0,
+        "volgnr": 0,
+        "prodVolgnr": 0,
+        "opm": ""
+      }
+    ]
+  }
+  ```
+}
