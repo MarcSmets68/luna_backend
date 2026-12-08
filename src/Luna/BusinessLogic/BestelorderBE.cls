@@ -711,7 +711,10 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                         .
                 END.
 
-                bBestelorder.b-bedrag = dBrutoTotal.
+                ASSIGN
+                    bBestelorder.b-bedrag = dBrutoTotal
+                    bBestelorder.n-bedrag = dBrutoTotal * (1 - (bBestelorder.korting / 100))
+                    .
             END.
 
             CREATE ttBestelorder.
@@ -801,7 +804,10 @@ CLASS Luna.BusinessLogic.BestelorderBE:
                 IF poBody:Has("geparkeerd":u) AND NOT poBody:IsNull("geparkeerd":u) THEN
                     bBestelorder.geparkeerd = poBody:GetLogical("geparkeerd":u).
                 IF poBody:Has("korting":u) AND NOT poBody:IsNull("korting":u) THEN
-                    bBestelorder.korting = dKorting.
+                    ASSIGN
+                        bBestelorder.korting  = dKorting
+                        bBestelorder.n-bedrag = bBestelorder.b-bedrag * (1 - (dKorting / 100))
+                        .
 
                 IF poBody:Has("levDatum":u) THEN
                 DO:

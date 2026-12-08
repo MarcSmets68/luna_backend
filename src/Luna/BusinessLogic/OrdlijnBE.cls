@@ -300,7 +300,10 @@ CLASS Luna.BusinessLogic.OrdlijnBE:
             dTotal = dTotal + bSumLijn.bedrag.
         END.
 
-        pbBestelorder.b-bedrag = dTotal.
+        ASSIGN
+            pbBestelorder.b-bedrag = dTotal
+            pbBestelorder.n-bedrag = dTotal * (1 - (pbBestelorder.korting / 100))
+            .
 
     END METHOD.
 
