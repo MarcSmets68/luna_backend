@@ -298,40 +298,45 @@ $env:DLC = "C:\Progress\OpenEdge"
 **Currently running (checked 2026-10-15):** `MarcTest` runs on the developer
 machine itself, as a `java.exe` process (JDK 17, OpenEdge 12.8.0,
 `-Dpsc.as.alias=MarcTest`) listening on 8080/8443; `GET /web/test` answers
-`databaseConnected: true`. `MarcDev` was not running at that time (8081/8444
-not listening). Which backend revision a running instance serves is not
-recorded here - check `Backend/build` / restart after a merge.
+`databaseConnected: true`.
 
-## MarcDev instance (CI/CD target)
-A second PASOE instance, `MarcDev` (`C:\OpenEdge\WRK\MarcDev`, Tomcat ports
-8081/8444, same machine as `MarcTest`; not always running), exists so CI can
-compile/restart/smoke-test without touching `MarcTest` while someone is
-manually testing against it. Its `openedge.properties` (outside this
-workspace) mirrors `MarcTest`'s: same `Backend/build`/`Backend/src` PROPATH
-entries, the same `agentStartupParam` pointing at the shared `LunaNew`
-database (connection values: see "Database" below; `-cpinternal`/`-cpstream UTF-8`), and
-the same `handler1..handler25` mappings under `[MarcDev.ROOT.WEB]`.
+## PASOE CI on LH-BART
+The `pasoe-windows` runner on LH-BART compiles every PR and push to `main`
+or `development`. On pushes to those branches, CI also deploys the compiled
+backend to the `build` directory on the MarcTest PROPATH, restarts
+`C:\OpenEdge\MarcOepas`, and checks that `http://localhost:8080/web/test`
+reports `databaseConnected: true`. The old MarcDev instance is not used.
 
-**MarcDev intentionally shares the same database as `MarcTest`** —
-this was a deliberate choice over an isolated local copy, so CI exercises
-the real shared test data. This means a CI run and a manual `MarcTest`
-session can in principle race on the same rows (e.g. `bonnr` allocation);
-no isolation has been added for that. Whenever `MarcTest`'s
-`openedge.properties` handler list changes, mirror the same change into
-`MarcDev`'s.
+The runner service account needs access to the instance and write access to
+the Luna backend's generated `build` directory. MarcTest's local
+`openedge.properties` must have an absolute `build` entry before its
+sibling `src` on PROPATH, and its `agentStartupParam` must explicitly select
+`-db LunaNew -S 4500` (among the other connection options). CI refuses
+unverified database settings and never starts or changes the database broker.
 
-CI (`Backend/.github/workflows/ci.yml`) requires a **self-hosted GitHub
-Actions runner** registered with the label `pasoe-windows` on a machine with
-OpenEdge installed (currently the same machine both
-instances run on) — GitHub-hosted runners can't compile/run ABL. On every
-PR/push it runs `scripts/compile.ps1`; on push to `main`/`development` it
-also restarts `MarcDev` (`scripts/RestartMarcDev.ps1`) and smoke-tests it
-(`scripts/SmokeTestMarcDev.ps1`, polls `GET /web/test` until
-`databaseConnected: true`). A `concurrency` group serializes runs so two
-pushes never restart `MarcDev` at the same time. This automates the
-"compile clean + PASOE restarted + smoke-tested" part of `AGENTS.md`'s
-Definition of Done — it does not replace backend-tester's contract-level
-verification.
+### Serve a PR branch on demand
+
+Once the dispatch is on `main`, use **Actions → CI → Run workflow**, leaving
+the workflow branch on `main` and setting the `branch` input to the repository
+branch to test. Select comma-separated paths relative to that branch's `bruno/`.
+For PRs #43 and #44 respectively:
+
+```sh
+gh workflow run ci.yml -R MarcSmets68/luna_backend --ref main \
+  -f branch=devin/1796048360-lakorder-opvolging-backend \
+  -f requests=Lakproductie/GetOpvolging.bru
+gh workflow run ci.yml -R MarcSmets68/luna_backend --ref main \
+  -f branch=devin/1796048370-voorraad-aanvulling-live \
+  -f requests=Artikel/AanvullingSnapshot.bru,Artikel/AanvullingScopeVerplicht.bru
+```
+
+CI runs the selected bodyless GETs on localhost, without executing the
+collection's scripts or write requests. It checks the declared status
+assertion (200 by default); the `pasoe-get-results` artifact contains statuses
+and top-level array counts, not response data. If auth is enforced, set the
+`LUNA_CI_AUTH_TOKEN` Actions secret to a valid test token. Run the full Bruno
+contract separately for its JavaScript assertions. The selected branch stays
+deployed until another deployment; MarcTest is shared with manual testers.
 
 ## Database
 PASOE agents connect to the shared `LunaNew` test database (client/server,
