@@ -1,0 +1,26 @@
+meta {
+  name: GetPercentArtnrDetailNotFound
+  type: http
+  seq: 34
+}
+
+get {
+  url: {{baseUrl}}/web/artikel?mode=detail&artnr=ZTEST-CRUD%2500
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 404
+  res.body.error.code: eq 404
+}
+
+docs {
+  The prefix of the article created by CreatePercentArtnr.bru does not
+  match in detail mode: {"error":{"message":"Artikel ZTEST-CRUD%00 not found","code":404}}.
+}

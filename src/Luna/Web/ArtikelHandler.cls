@@ -16,6 +16,8 @@
                          query-param fallback as PUT)
                   GET    /web/artikel/{artnr}/beschikbaarheid  - composiet-beschikbaarheid (FR-4)
                   GET    /web/artikel/{artnr}/artlog           - bewegingshistoriek, gepagineerd (FR-5)
+                  GET    /web/artikel?mode=detail|beschikbaarheid|artlog&artnr={artnr}
+                                                             - query forms of the three GETs
 
                   GET /web/artikel supports optional
                   ?onderMinimum=intern|extern|beide,
@@ -85,44 +87,15 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
     DEFINE PRIVATE VARIABLE cMountPoint AS CHARACTER NO-UNDO INITIAL "/artikel":u.
 
     /*------------------------------------------------------------------------------
-        Purpose: Extracts the artnr path segment (if any) from the request, e.g.
-                 "/artikel/AB123" -> "AB123", "/artikel" or "/artikel/" -> "".
-        Notes  : Used by Put/Delete (single-segment paths only). GET uses
-                 GetPathRemainder/SegmentCount below to also support the
-                 nested sub-resources.
-    ------------------------------------------------------------------------------*/
-    METHOD PRIVATE CHARACTER GetArtnrFromPath( INPUT poRequest AS IWebRequest ):
-
-        DEFINE VARIABLE cPathInfo AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE cRest     AS CHARACTER NO-UNDO.
-
-        cPathInfo = poRequest:PathInfo.
-
-        IF cPathInfo BEGINS cMountPoint THEN
-            cRest = SUBSTRING(cPathInfo, LENGTH(cMountPoint) + 1).
-        ELSE
-            cRest = cPathInfo.
-
-        cRest = TRIM(cRest, "/":u).
-
-        RETURN cRest.
-
-    END METHOD.
-
-    /*------------------------------------------------------------------------------
         Purpose: Extracts the artnr for PUT/DELETE, preferring the URL path
-                 segment (as GetArtnrFromPath does) but falling back to the
-                 "artnr" query param when the path segment is absent - same
-                 fallback GET already relies on (via
-                 QueryParamHelper:GetQueryValue("artnr")) for artnr values
-                 that don't survive PASOE/Tomcat's path routing/encoding,
-                 e.g. artnr containing "%".
+                 segment but falling back to the "artnr" query param
+                 when the path segment is absent.
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE CHARACTER GetArtnrFromPathOrQuery( INPUT poRequest AS IWebRequest ):
 
         DEFINE VARIABLE cArtnr AS CHARACTER NO-UNDO.
 
-        cArtnr = GetArtnrFromPath(poRequest).
+        cArtnr = GetPathRemainder(poRequest).
 
         IF cArtnr EQ "":u THEN
             cArtnr = QueryParamHelper:GetQueryValue(poRequest, "artnr":u).
@@ -305,6 +278,7 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
         DEFINE VARIABLE oService      AS ArtikelBE   NO-UNDO.
         DEFINE VARIABLE cArtnr        AS CHARACTER   NO-UNDO.
         DEFINE VARIABLE cRemainder    AS CHARACTER   NO-UNDO.
+        DEFINE VARIABLE cMode         AS CHARACTER   NO-UNDO.
         DEFINE VARIABLE iSegCount     AS INTEGER     NO-UNDO.
         DEFINE VARIABLE hResult       AS HANDLE      NO-UNDO.
         DEFINE VARIABLE oBody         AS JsonObject  NO-UNDO.
@@ -338,22 +312,44 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
                 RETURN 0.
             END.
 
-            cArtnr = ENTRY(1, cRemainder, "/":u).
-
-            IF ENTRY(2, cRemainder, "/":u) EQ "beschikbaarheid":u THEN
+            ASSIGN
+                cArtnr = ENTRY(1, cRemainder, "/":u)
+                cMode  = ENTRY(2, cRemainder, "/":u).
+        END.
+        ELSE IF iSegCount EQ 1 THEN
+            ASSIGN cArtnr = cRemainder
+                   cMode  = "detail":u.
+        ELSE
+        DO:
+            cMode = QueryParamHelper:GetQueryValue(poRequest, "mode":u).
+            IF cMode NE "":u THEN
             DO:
-                RETURN HandleGetBeschikbaarheid(cArtnr).
-            END.
+                IF NUM-ENTRIES(cMode) NE 1 OR LOOKUP(cMode, "detail,beschikbaarheid,artlog":u) EQ 0 THEN
+                DO:
+                    WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), SUBSTITUTE("Invalid mode &1":u, cMode)).
+                    RETURN 0.
+                END.
 
-            RETURN HandleGetArtlog(poRequest, cArtnr).
+                cArtnr = QueryParamHelper:GetQueryValue(poRequest, "artnr":u).
+                IF cArtnr EQ "":u THEN
+                DO:
+                    WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "artnr is required when mode is supplied":u).
+                    RETURN 0.
+                END.
+            END.
         END.
 
-        oService = NEW ArtikelBE().
-        cArtnr   = GetArtnrFromPath(poRequest).
+        CASE cMode:
+            WHEN "beschikbaarheid":u THEN
+                RETURN HandleGetBeschikbaarheid(cArtnr).
+            WHEN "artlog":u THEN
+                RETURN HandleGetArtlog(poRequest, cArtnr).
+        END CASE.
 
-        IF cArtnr NE "":u THEN
+        oService = NEW ArtikelBE().
+
+        IF cMode EQ "detail":u THEN
         DO:
-            /* GET /artikel/{artnr} */
             hResult = oService:GetArtikel(cArtnr).
             oBody   = ResultHandleToJson(hResult).
             oItems  = oBody:GetJsonArray("items":u).

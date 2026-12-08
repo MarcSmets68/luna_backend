@@ -561,11 +561,23 @@ it has gathered one page + 1 row. `artnr`/`groep` filters use existing
 indexes and narrow the scan quickly; an `omschrijving`-only filter still
 scans every candidate row, so combine it with `groep`/`artnr` where possible.
 
-Note: `artnr` values containing characters like `%` don't round-trip cleanly
-through the PASOE path (Tomcat rejects some percent-encoded path segments as
-malformed) - this is a transport-level limitation, not specific to this
-handler. Prefer the `artnr` query filter on the list endpoint to look up
-such records if this becomes an issue.
+PASOE can reject article numbers containing `%` in the URL path before
+the request reaches the handler. To access these articles, put the article
+number in the query string, encoding it once (for example,
+`ZTEST-CRUD%002` becomes `ZTEST-CRUD%25002`):
+
+| Method | Query form | Equivalent path operation |
+|--------|------------|---------------------------|
+| GET | `/web/artikel?mode=detail&artnr=ZTEST-CRUD%25002` | Exact article lookup |
+| GET | `/web/artikel?mode=beschikbaarheid&artnr=ZTEST-CRUD%25002` | Composite availability |
+| GET | `/web/artikel?mode=artlog&artnr=ZTEST-CRUD%25002` | Movement history (same pagination and filters) |
+| PUT | `/web/artikel?artnr=ZTEST-CRUD%25002` | Update |
+| DELETE | `/web/artikel?artnr=ZTEST-CRUD%25002` | Delete |
+
+GET without `mode` remains a paged list; `artnr` is a prefix filter in
+that form. A nonempty `mode` requires `artnr` and must be one of the three
+values above; otherwise the endpoint returns 400. Existing path forms
+remain unchanged.
 
 ## Klant CRUD (`/web/klant`)
 Full CRUD over a curated core subset of the `klant` (customer) table (~50
