@@ -15,7 +15,7 @@ $checks = foreach ($request in ($Requests -split '[\r\n,]+')) {
     }
     $source = Get-Content -LiteralPath (Join-Path $CollectionPath $request) -Raw
     $get = [regex]::Match($source, '(?ms)^get[ \t]*\{\r?\n(.*?)^\}')
-    $url = [regex]::Match($get.Groups[1].Value, '(?m)^[ \t]*url:[ \t]*\{\{baseUrl\}\}(/web/[a-zA-Z0-9/_%?=&+.:~-]+)[ \t]*\r?$')
+    $url = [regex]::Match($get.Groups[1].Value, '(?m)^[ \t]*url:[ \t]*\{\{baseUrl\}\}(/web/[a-zA-Z0-9/_%=&+.:~-]+(?:\?[a-zA-Z0-9/_%?=&+.:~*-]*)?)[ \t]*\r?$')
     if (-not $url.Success -or $get.Groups[1].Value -notmatch '(?m)^[ \t]*body:[ \t]*none\s*$') {
         throw "Request must be a bodyless GET using {{baseUrl}}/web/: $request"
     }
