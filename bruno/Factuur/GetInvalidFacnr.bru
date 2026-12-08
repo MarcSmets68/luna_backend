@@ -1,0 +1,26 @@
+meta {
+  name: GetInvalidFacnr
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/abc
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.message: eq Invalid facnr abc
+  res.body.error.code: eq 400
+}
+
+docs {
+  A non-numeric facnr path segment returns 400 before any record lookup.
+}
