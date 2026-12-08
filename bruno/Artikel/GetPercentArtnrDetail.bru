@@ -1,0 +1,26 @@
+meta {
+  name: GetPercentArtnrDetail
+  type: http
+  seq: 33
+}
+
+get {
+  url: {{baseUrl}}/web/artikel?mode=detail&artnr=ZTEST-CRUD%25002
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.artnr: eq ZTEST-CRUD%002
+}
+
+docs {
+  Returns the detail object for the article from CreatePercentArtnr.bru,
+  e.g. {"artnr":"ZTEST-CRUD%002","omschrijvingNl":"Test artikel met % in artnr"}.
+}
