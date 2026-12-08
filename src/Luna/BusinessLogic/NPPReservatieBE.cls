@@ -127,14 +127,18 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
     END METHOD.
 
     /* Direct mode: one row per bon */
-    METHOD PRIVATE VOID VulDirect():
+    METHOD PRIVATE VOID VulDirect( INPUT piFromBon AS INTEGER, INPUT piToBon AS INTEGER,
+        INPUT piActionLine AS INTEGER, OUTPUT plEligible AS LOGICAL ):
 
         DEFINE VARIABLE dProd    AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dAantal  AS DECIMAL NO-UNDO.
 
+        plEligible = FALSE.
+
         /* --- Reservaties --- */
         FOR EACH bonlijn NO-LOCK
-            WHERE (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
+            WHERE bonlijn.bonnr GE piFromBon AND bonlijn.bonnr LE piToBon
+              AND (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
               AND ((bonlijn.gereserv NE 0 AND bonlijn.gereserv NE bonlijn.effectief-gereserv)
                 OR (bonlijn.te-leveren LT 0 AND bonlijn.gereserv EQ 0))
               AND bonlijn.swSikta EQ FALSE,
@@ -142,10 +146,11 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
             FIRST artikel NO-LOCK WHERE artikel.artnr EQ bonlijn.artnr AND artikel.stock EQ TRUE
             BREAK BY bonlijn.bonnr BY bonlijn.swLed BY bonlijn.swProductie:
 
-            IF FIRST-OF(bonlijn.bonnr) THEN
+            IF (bonlijn.swProductie EQ FALSE AND bonlijn.swLed EQ FALSE)
+                OR (bonlijn.swProductie AND bonlijn.gereserv GT 0) THEN
             DO:
-                IF (bonlijn.swProductie EQ FALSE AND bonlijn.swLed EQ FALSE)
-                   OR (bonlijn.swProductie AND bonlijn.gereserv GT 0) THEN
+                IF bonlijn.lijnnr EQ piActionLine THEN plEligible = TRUE.
+                IF FIRST-OF(bonlijn.bonnr) THEN
                 DO:
                     CreateRow(bonlijn.bonnr, 0, bon.lev-dat).
                     FIND FIRST ttQueue WHERE ttQueue.bonnr EQ bonlijn.bonnr AND ttQueue.groepnr EQ 0 NO-ERROR.
@@ -163,7 +168,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
 
         /* --- Productie samengesteld --- */
         FOR EACH bonlijn NO-LOCK
-            WHERE (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
+            WHERE bonlijn.bonnr GE piFromBon AND bonlijn.bonnr LE piToBon
+              AND (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
               AND ((bonlijn.gereserv EQ 0 AND (bonlijn.gereserv NE bonlijn.effectief-gereserv OR bonlijn.effectief-gereserv EQ 0))
                 OR (bonlijn.te-leveren GT bonlijn.gereserv))
               AND bonlijn.swLed EQ FALSE
@@ -172,9 +178,10 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
             FIRST artikel NO-LOCK WHERE artikel.artnr EQ bonlijn.artnr AND artikel.stock EQ TRUE
             BREAK BY bonlijn.bonnr BY bonlijn.swLed BY bonlijn.swProductie DESCENDING:
 
-            IF FIRST-OF(bonlijn.bonnr) THEN
+            IF bonlijn.swProductie AND bonlijn.swLed EQ FALSE THEN
             DO:
-                IF bonlijn.swProductie AND bonlijn.swLed EQ FALSE THEN
+                IF bonlijn.lijnnr EQ piActionLine THEN plEligible = TRUE.
+                IF FIRST-OF(bonlijn.bonnr) THEN
                 DO:
                     FIND FIRST ttQueue WHERE ttQueue.bonnr EQ bonlijn.bonnr AND ttQueue.groepnr EQ 0 NO-ERROR.
                     IF NOT AVAILABLE ttQueue THEN
@@ -212,6 +219,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
             END.
         END.
 
+        IF piActionLine GT 0 THEN RETURN.
+
         /* --- Verwijderde reservaties (no bonlijn reference here) --- */
         FOR EACH reservatie NO-LOCK WHERE reservatie.sw-delete EQ TRUE
             AND (reservatie.groepnr EQ 0 OR reservatie.swLed EQ FALSE):
@@ -235,17 +244,26 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
 
     END METHOD.
 
+    METHOD PRIVATE LOGICAL MaatBevestigd( INPUT piBonnr AS INTEGER, INPUT piGroepnr AS INTEGER ):
+        RETURN CAN-FIND(FIRST bon_led WHERE bon_led.bonnr EQ piBonnr AND bon_led.groepnr EQ piGroepnr
+            AND bon_led.led_lijn EQ 0 AND bon_led.lijnnr EQ 31 AND bon_led.switch1 EQ TRUE).
+    END METHOD.
+
     /* Productie mode: one row per (bon, LVB groepnr) */
-    METHOD PRIVATE VOID VulProductie():
+    METHOD PRIVATE VOID VulProductie( INPUT piFromBon AS INTEGER, INPUT piToBon AS INTEGER,
+        INPUT piActionLine AS INTEGER, OUTPUT plEligible AS LOGICAL ):
 
         DEFINE VARIABLE dProd          AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dAantal        AS DECIMAL NO-UNDO.
         DEFINE VARIABLE lMaatBevestigd AS LOGICAL NO-UNDO.
         DEFINE VARIABLE daDeadline     AS DATE    NO-UNDO.
 
+        plEligible = FALSE.
+
         /* --- Reservaties --- */
         FOR EACH bonlijn NO-LOCK
-            WHERE (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
+            WHERE bonlijn.bonnr GE piFromBon AND bonlijn.bonnr LE piToBon
+              AND (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
               AND ((bonlijn.gereserv NE 0 AND bonlijn.gereserv NE bonlijn.effectief-gereserv)
                 OR (bonlijn.te-leveren LT 0 AND bonlijn.gereserv EQ 0))
               AND bonlijn.swSikta EQ FALSE,
@@ -253,35 +271,31 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
             FIRST artikel NO-LOCK WHERE artikel.artnr EQ bonlijn.artnr AND artikel.stock EQ TRUE
             BREAK BY bonlijn.bonnr BY bonlijn.groepnr BY bonlijn.swLed DESCENDING BY bonlijn.swProductie:
 
-            IF FIRST-OF(bonlijn.groepnr) THEN
+            IF (FIRST-OF(bonlijn.groepnr) OR bonlijn.lijnnr EQ piActionLine)
+                AND bonlijn.swLed AND bonlijn.swProductie EQ FALSE
+                AND MaatBevestigd(bonlijn.bonnr, bonlijn.groepnr) THEN
             DO:
-                IF bonlijn.swLed AND bonlijn.swProductie EQ FALSE THEN
+                IF bonlijn.lijnnr EQ piActionLine THEN plEligible = TRUE.
+                IF FIRST-OF(bonlijn.groepnr) THEN
                 DO:
                     FIND FIRST bon_led NO-LOCK
                         WHERE bon_led.bonnr EQ bonlijn.bonnr AND bon_led.groepnr EQ bonlijn.groepnr
-                          AND bon_led.led_lijn EQ 0 AND bon_led.lijnnr EQ 31 AND bon_led.switch1 EQ TRUE NO-ERROR.
-                    lMaatBevestigd = AVAILABLE bon_led.
+                          AND bon_led.led_lijn EQ 0 AND bon_led.lijnnr EQ 30 NO-ERROR.
+                    daDeadline = IF AVAILABLE bon_led THEN bon_led.datum ELSE bonlijn.bon-datum.
+                    daDeadline = ProdDatum(daDeadline).
 
-                    IF lMaatBevestigd THEN
-                    DO:
-                        FIND FIRST bon_led NO-LOCK
-                            WHERE bon_led.bonnr EQ bonlijn.bonnr AND bon_led.groepnr EQ bonlijn.groepnr
-                              AND bon_led.led_lijn EQ 0 AND bon_led.lijnnr EQ 30 NO-ERROR.
-                        daDeadline = IF AVAILABLE bon_led THEN bon_led.datum ELSE bonlijn.bon-datum.
-                        daDeadline = ProdDatum(daDeadline).
-
-                        CreateRow(bonlijn.bonnr, bonlijn.groepnr, daDeadline).
-                        FIND FIRST ttQueue WHERE ttQueue.bonnr EQ bonlijn.bonnr AND ttQueue.groepnr EQ bonlijn.groepnr NO-ERROR.
-                        IF AVAILABLE ttQueue AND daDeadline NE ? AND (daDeadline + iDringReservProd) LT TODAY THEN
-                            ttQueue.dringend = TRUE.
-                    END.
+                    CreateRow(bonlijn.bonnr, bonlijn.groepnr, daDeadline).
+                    FIND FIRST ttQueue WHERE ttQueue.bonnr EQ bonlijn.bonnr AND ttQueue.groepnr EQ bonlijn.groepnr NO-ERROR.
+                    IF AVAILABLE ttQueue AND daDeadline NE ? AND (daDeadline + iDringReservProd) LT TODAY THEN
+                        ttQueue.dringend = TRUE.
                 END.
             END.
         END.
 
         /* --- Productie samengesteld --- */
         FOR EACH bonlijn NO-LOCK
-            WHERE (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
+            WHERE bonlijn.bonnr GE piFromBon AND bonlijn.bonnr LE piToBon
+              AND (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
               AND ((bonlijn.gereserv EQ 0 AND (bonlijn.gereserv NE bonlijn.effectief-gereserv OR bonlijn.effectief-gereserv EQ 0))
                 OR (bonlijn.te-leveren GT bonlijn.gereserv))
               AND bonlijn.swSikta EQ FALSE,
@@ -294,10 +308,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                 lMaatBevestigd = FALSE.
                 IF bonlijn.swLed AND bonlijn.swProductie THEN
                 DO:
-                    FIND FIRST bon_led NO-LOCK
-                        WHERE bon_led.bonnr EQ bonlijn.bonnr AND bon_led.groepnr EQ bonlijn.groepnr
-                          AND bon_led.led_lijn EQ 0 AND bon_led.lijnnr EQ 31 AND bon_led.switch1 EQ TRUE NO-ERROR.
-                    lMaatBevestigd = AVAILABLE bon_led.
+                    lMaatBevestigd = MaatBevestigd(bonlijn.bonnr, bonlijn.groepnr).
 
                     IF lMaatBevestigd THEN
                     DO:
@@ -322,6 +333,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
             /* Enough stock for production? */
             IF lMaatBevestigd AND bonlijn.swLed AND bonlijn.swProductie THEN
             DO:
+                IF bonlijn.lijnnr EQ piActionLine THEN plEligible = TRUE.
                 FIND FIRST ttQueue WHERE ttQueue.bonnr EQ bonlijn.bonnr AND ttQueue.groepnr EQ bonlijn.groepnr NO-ERROR.
                 IF AVAILABLE ttQueue THEN
                 DO:
@@ -343,6 +355,8 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                 END.
             END.
         END.
+
+        IF piActionLine GT 0 THEN RETURN.
 
         /* --- Verwijderde reservaties (no bonlijn reference here) --- */
         FOR EACH reservatie NO-LOCK WHERE reservatie.sw-delete EQ TRUE
@@ -379,10 +393,14 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
 
     END METHOD.
 
-    METHOD PRIVATE VOID VulSikta():
+    METHOD PRIVATE VOID VulSikta( INPUT piFromBon AS INTEGER, INPUT piToBon AS INTEGER,
+        INPUT piActionLine AS INTEGER, OUTPUT plEligible AS LOGICAL ):
         DEFINE VARIABLE cVariant AS CHARACTER NO-UNDO.
 
-        FOR EACH bonlijn NO-LOCK WHERE (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
+        plEligible = FALSE.
+
+        FOR EACH bonlijn NO-LOCK WHERE bonlijn.bonnr GE piFromBon AND bonlijn.bonnr LE piToBon
+            AND (bonlijn.stempel EQ "":u OR bonlijn.stempel EQ "O":u OR bonlijn.stempel EQ "B":u)
             AND (bonlijn.gereserv GT bonlijn.effectief-gereserv
                 OR (bonlijn.te-leveren LT 0 AND bonlijn.gereserv EQ 0 AND bonlijn.effectief-gereserv EQ 0))
             AND NOT bonlijn.kolomtitel AND NOT bonlijn.infolijn AND NOT bonlijn.subtotaal,
@@ -392,6 +410,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
             cVariant = Variant(bonlijn.bonnr, bonlijn.lijnnr, bonlijn.artnr, bonlijn.swSikta, BUFFER artikel:HANDLE).
             IF cVariant NE "sikta_onderdeel":u AND cVariant NE "sikta_stock":u THEN NEXT.
             IF NOT artikel.stock AND (cVariant EQ "sikta_stock":u OR bonlijn.te-leveren LT 0) THEN NEXT.
+            IF bonlijn.lijnnr EQ piActionLine THEN plEligible = TRUE.
             IF NOT CAN-FIND(FIRST ttQueue WHERE ttQueue.bonnr EQ bonlijn.bonnr AND ttQueue.groepnr EQ bonlijn.groepnr) THEN
                 CreateRow(bonlijn.bonnr, bonlijn.groepnr, bonlijn.lev-dat).
         END.
@@ -404,6 +423,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         DEFINE VARIABLE oItem   AS JsonObject NO-UNDO.
         DEFINE VARIABLE lProd   AS LOGICAL    NO-UNDO.
         DEFINE VARIABLE lWrites AS LOGICAL    NO-UNDO.
+        DEFINE VARIABLE lEligible AS LOGICAL  NO-UNDO.
 
         lWrites = WritesEnabled() AND VALID-HANDLE(ConfirmationField(BUFFER bonlijn:HANDLE)).
         IF pcMode NE "direct":u AND pcMode NE "productie":u AND NOT (pcMode EQ "sikta":u AND lWrites) THEN
@@ -415,11 +435,11 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         LoadSyspara().
 
         IF pcMode EQ "sikta":u THEN
-            VulSikta().
+            VulSikta(-2147483648, 2147483647, 0, OUTPUT lEligible).
         ELSE IF lProd THEN
-            VulProductie().
+            VulProductie(-2147483648, 2147483647, 0, OUTPUT lEligible).
         ELSE
-            VulDirect().
+            VulDirect(-2147483648, 2147483647, 0, OUTPUT lEligible).
 
         oItems = NEW JsonArray().
 
@@ -601,6 +621,28 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
         RETURN cVariant.
     END METHOD.
 
+    METHOD PRIVATE VOID CheckWorklistAdmission( INPUT pcVariant AS CHARACTER ):
+        DEFINE VARIABLE iBonnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iLijnnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iGroepnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lEligible AS LOGICAL NO-UNDO.
+
+        ASSIGN iBonnr = bActionLine.bonnr iLijnnr = bActionLine.lijnnr iGroepnr = bActionLine.groepnr.
+        EMPTY TEMP-TABLE ttQueue.
+        IF pcVariant EQ "gewoon":u THEN
+        DO:
+            VulDirect(iBonnr, iBonnr, iLijnnr, OUTPUT lEligible).
+            IF lEligible AND CAN-FIND(FIRST ttQueue WHERE ttQueue.bonnr EQ iBonnr AND ttQueue.groepnr EQ 0) THEN
+                RETURN.
+            EMPTY TEMP-TABLE ttQueue.
+            VulProductie(iBonnr, iBonnr, iLijnnr, OUTPUT lEligible).
+        END.
+        ELSE VulSikta(iBonnr, iBonnr, iLijnnr, OUTPUT lEligible).
+
+        IF NOT lEligible OR NOT CAN-FIND(FIRST ttQueue WHERE ttQueue.bonnr EQ iBonnr AND ttQueue.groepnr EQ iGroepnr) THEN
+            UNDO, THROW NEW AppError("Deze reservatielijn staat niet op de werklijst.":u, 409).
+    END METHOD.
+
     METHOD PRIVATE VOID CheckBarcode( INPUT pcScan AS CHARACTER, INPUT pcArtnr AS CHARACTER ):
         DEFINE BUFFER bScan FOR artikel.
         DEFINE VARIABLE dNummer AS DECIMAL NO-UNDO.
@@ -757,7 +799,9 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                 UNDO, THROW NEW AppError("Het effectieve saldo wijkt af van de eerdere bevestiging.":u, 409).
             ELSE IF dOpen EQ 0 THEN
                 UNDO, THROW NEW AppError("Er staat geen saldo open voor deze reservatielijn.":u, 409).
-            ELSE IF plConfirm THEN
+            ELSE CheckWorklistAdmission(cVariant).
+
+            IF plConfirm AND dOpen NE 0 THEN
             DO:
                 IF pdAantal NE dOpen THEN
                     UNDO, THROW NEW AppError("Bevestig alleen het volledige open saldo. Scan opnieuw.":u, 409).

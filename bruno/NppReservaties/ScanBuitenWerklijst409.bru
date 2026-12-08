@@ -1,0 +1,31 @@
+meta {
+  name: ScanBuitenWerklijst409
+  type: http
+}
+
+post {
+  url: {{baseUrl}}/web/npp/reservaties/2177756/lijn/210000/scan
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+body:json {
+  {"scan":"SNP.SL150-24VF-1","groepnr":6}
+}
+
+assert {
+  res.status: eq 409
+  res.body.error.code: eq 409
+  res.body.error.message: eq Deze reservatielijn staat niet op de werklijst.
+}
+
+docs {
+  Read-only scan regression for an isolated LunaNew 4500 fixture with writes enabled.
+  Fixture: ordinary stock line with an open unit, swLed=true, swProductie=false,
+  and no confirmed group measurement (bon_led led_lijn=0, lijnnr=31, switch1=true).
+  Verify the fixture before running. Do not send a confirmation request for this line.
+}

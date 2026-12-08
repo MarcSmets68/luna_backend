@@ -443,6 +443,11 @@ on MarcTest for both reads and actions. The queue GET accepts
 | `/scan` | `{scan, groepnr}` | read-only preview with signed `aantal` and `doel` |
 | `/bevestig` | `{scan, groepnr, aantal, doel}` | `bevestigd` or retry result `al_bevestigd` |
 
+The detail GET can include lines outside the worklists. Both actions return
+`409` if an open line is not eligible for a live direct, productie or Sikta
+worklist entry. An already completed, matching retry remains idempotent even
+after confirmation removes the line from the worklist.
+
 Both actions are disabled by default. Enable `NPP_RESERVATIE_WRITES_ENABLED=true`
 only for an approved pilot. An installation missing the existing
 `bonlijn.gereserv-bevestigd` field cannot enable writes; no schema changes are
