@@ -88,15 +88,11 @@ jobs:
             ./scripts/compile.ps1
           }
 
-      - name: Deploy and restart MarcTest PASOE
+      - name: Deploy, restart and smoke-test MarcTest PASOE
         shell: powershell
         run: |
           $build = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { './candidate/build' } else { './build' }
           ./scripts/RestartMarcDev.ps1 -BuildPath $build
-
-      - name: Smoke test MarcTest
-        shell: powershell
-        run: ./scripts/SmokeTestMarcDev.ps1
 
       - name: Run selected read-only requests
         if: github.event_name == 'workflow_dispatch'

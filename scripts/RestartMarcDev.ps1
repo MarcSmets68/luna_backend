@@ -53,6 +53,36 @@ if (-not (Test-Path -LiteralPath $tcman -PathType Leaf)) {
     throw "PASOE control script not found: $tcman"
 }
 
+function Stop-Pasoe {
+    param([switch]$AfterStartAttempt)
+
+    $wasListening = Get-NetTCPConnection -LocalPort $HttpPort -State Listen -ErrorAction SilentlyContinue
+    if (-not $wasListening -and -not $AfterStartAttempt) { return }
+
+    & $tcman stop
+    if ($LASTEXITCODE -ne 0 -and ($wasListening -or
+            (Get-NetTCPConnection -LocalPort $HttpPort -State Listen -ErrorAction SilentlyContinue))) {
+        throw "tcman stop failed (exit $LASTEXITCODE)."
+    }
+    $deadline = (Get-Date).AddSeconds(30)
+    while (Get-NetTCPConnection -LocalPort $HttpPort -State Listen -ErrorAction SilentlyContinue) {
+        if ((Get-Date) -ge $deadline) { throw "PASOE is still listening on port $HttpPort after stop." }
+        Start-Sleep -Seconds 1
+    }
+}
+
+function Start-Pasoe {
+    # Leave the test instance running after the GitHub Actions job finishes.
+    $runnerTrackingId = $env:RUNNER_TRACKING_ID
+    try {
+        Remove-Item Env:RUNNER_TRACKING_ID -ErrorAction SilentlyContinue
+        & $tcman start
+        if ($LASTEXITCODE -ne 0) { throw "tcman start failed (exit $LASTEXITCODE)." }
+    } finally {
+        $env:RUNNER_TRACKING_ID = $runnerTrackingId
+    }
+}
+
 $envFile = Join-Path $PSScriptRoot 'luna-env.local'
 if ($BuildPath) {
     if (-not (Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\TestHandler.r') -PathType Leaf)) {
@@ -89,37 +119,41 @@ try {
     if ($BuildPath) { Copy-Item -LiteralPath $BuildPath -Destination $staged -Recurse }
     $env:DLC = 'C:\Progress\OpenEdge'
     . "$PSScriptRoot\Load-LunaEnv.ps1" -EnvFile $envFile
-    if (Get-NetTCPConnection -LocalPort $HttpPort -State Listen -ErrorAction SilentlyContinue) {
-        & $tcman stop
-        if ($LASTEXITCODE -ne 0) { throw "tcman stop failed (exit $LASTEXITCODE)." }
-        $deadline = (Get-Date).AddSeconds(30)
-        while (Get-NetTCPConnection -LocalPort $HttpPort -State Listen -ErrorAction SilentlyContinue) {
-            if ((Get-Date) -ge $deadline) { throw "PASOE is still listening on port $HttpPort after stop." }
-            Start-Sleep -Seconds 1
-        }
+    Stop-Pasoe
+
+    if (-not $BuildPath) {
+        Start-Pasoe
+        return
     }
 
-    if ($BuildPath) {
-        Write-Output "Deploying compiled backend to $target for $AblApp."
-        if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination $previous }
-        try {
-            Move-Item -LiteralPath $staged -Destination $target
-        } catch {
-            if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $target }
-            throw
-        }
-    }
-
-    # Leave the test instance running after the GitHub Actions job finishes.
-    $runnerTrackingId = $env:RUNNER_TRACKING_ID
+    Write-Output "Deploying compiled backend to $target for $AblApp."
+    $hadPrevious = Test-Path -LiteralPath $target
+    $deployed = $false
     try {
-        Remove-Item Env:RUNNER_TRACKING_ID -ErrorAction SilentlyContinue
-        & $tcman start
-        if ($LASTEXITCODE -ne 0) { throw "tcman start failed (exit $LASTEXITCODE)." }
-    } finally {
-        $env:RUNNER_TRACKING_ID = $runnerTrackingId
+        if ($hadPrevious) { Move-Item -LiteralPath $target -Destination $previous }
+        Move-Item -LiteralPath $staged -Destination $target
+        $deployed = $true
+        Start-Pasoe
+        & "$PSScriptRoot\SmokeTestMarcDev.ps1" -HttpPort $HttpPort
+    } catch {
+        try {
+            if ($deployed) {
+                Stop-Pasoe -AfterStartAttempt
+                Remove-Item -LiteralPath $target -Recurse -Force
+            }
+            if (Test-Path -LiteralPath $previous) {
+                Move-Item -LiteralPath $previous -Destination $target
+            }
+            if ($hadPrevious) {
+                Start-Pasoe
+                Write-Output "Restarted $AblApp with the previous build."
+            }
+        } catch {
+            Write-Warning "Could not roll back the PASOE deployment: $_. Backup (if present): $previous"
+        }
+        throw
     }
-    if ($BuildPath -and (Test-Path -LiteralPath $previous)) {
+    if (Test-Path -LiteralPath $previous) {
         Remove-Item -LiteralPath $previous -Recurse -Force
     }
 } finally {
