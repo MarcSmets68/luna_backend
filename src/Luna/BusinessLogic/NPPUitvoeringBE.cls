@@ -406,6 +406,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE BUFFER bComponent FOR artikel.
         DEFINE BUFFER bBom FOR artlijn.
         DEFINE BUFFER bDuplicate FOR artlijn.
+        DEFINE BUFFER bRequired FOR artlijn.
         DEFINE BUFFER bOrderLine FOR ordlijn.
         DEFINE VARIABLE dProduction AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dUsed AS DECIMAL NO-UNDO.
@@ -414,6 +415,17 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         dProduction = bLine.besteld.
         IF dProduction EQ ? OR dProduction LE 0 OR dProduction NE bLine.te-leveren - bLine.gereserv THEN
             UNDO, THROW NEW AppError("Het te produceren saldo is gewijzigd. Stop en start de taak opnieuw.":u, 409).
+
+        FOR EACH bRequired NO-LOCK WHERE bRequired.artnr EQ bArticle.artnr:
+            IF NOT CAN-FIND(FIRST bPart WHERE bPart.bonnr EQ bLine.bonnr
+                AND bPart.blijnnr EQ bLine.lijnnr AND bPart.artnr EQ bRequired.l-artnr
+                AND bPart.lijnnr EQ bRequired.lijnnr)
+                AND (CAN-FIND(FIRST bDuplicate WHERE bDuplicate.artnr EQ bRequired.artnr
+                         AND bDuplicate.l-artnr EQ bRequired.l-artnr AND bDuplicate.lijnnr NE bRequired.lijnnr)
+                     OR NOT CAN-FIND(FIRST bPart WHERE bPart.bonnr EQ bLine.bonnr
+                         AND bPart.blijnnr EQ bLine.lijnnr AND bPart.artnr EQ bRequired.l-artnr)) THEN
+                UNDO, THROW NEW AppError("Een BOM-onderdeel ontbreekt op de productiebonlijn.":u, 409).
+        END.
 
         FOR EACH bPick NO-LOCK WHERE bPick.bonnr EQ bLine.bonnr AND bPick.blijnnr EQ bLine.lijnnr
             BY bPick.artnr BY bPick.lijnnr:
