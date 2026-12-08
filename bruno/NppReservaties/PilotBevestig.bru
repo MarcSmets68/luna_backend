@@ -1,0 +1,31 @@
+meta {
+  name: PilotBevestig
+  type: http
+}
+
+post {
+  url: {{baseUrl}}/web/npp/reservaties/{{pilotBonnr}}/lijn/{{pilotLijnnr}}/bevestig
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+body:json {
+  {"scan":"{{pilotScan}}","groepnr":{{pilotGroepnr}},"aantal":{{pilotAantal}},"doel":{{pilotDoel}}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq {{pilotExpectedStatus}}
+}
+
+docs {
+  Writes only against approved isolated LunaNew 4500 test data. Run PilotScan
+  first. Set pilotExpectedStatus to bevestigd for the first submission and
+  al_bevestigd before repeating the exact same request. For a return, verify
+  the article stock and RETOUR log changed once only.
+  Repeat example: {"status":"al_bevestigd","variant":"sikta_stock","aantal":0,"doel":3}.
+}

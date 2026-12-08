@@ -18,8 +18,9 @@
                   The standard Authorization header is intercepted by
                   PASOE/Tomcat, hence the custom X-Auth-Token header (see
                   Luna.Web.LogoutHandler).
-                  The guard deliberately exposes neither kode nor niveau:
-                  authorization per niveau is NOT part of this guard.
+                  The strict Check overload also returns the session's
+                  kode for auditing. Authorization per niveau is not
+                  part of this guard.
                   CORS preflight (OPTIONS) requests carry no token and are
                   always let through.
     Author(s)   : Devin
@@ -109,15 +110,23 @@ CLASS Luna.BusinessLogic.AuthGuard:
                        must stop and RETURN 0.
        Never logs the token value itself. */
     METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest ):
+        DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
+        RETURN CheckToken(poRequest, FALSE, OUTPUT cKode).
+    END METHOD.
 
+    METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest, OUTPUT pcKode AS CHARACTER ):
+        RETURN CheckToken(poRequest, TRUE, OUTPUT pcKode).
+    END METHOD.
+
+    METHOD PRIVATE STATIC LOGICAL CheckToken( INPUT poRequest AS IWebRequest,
+        INPUT plRequireToken AS LOGICAL, OUTPUT pcKode AS CHARACTER ):
         DEFINE VARIABLE cToken  AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE cKode   AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER   NO-UNDO.
         DEFINE VARIABLE lValid  AS LOGICAL   NO-UNDO INITIAL FALSE.
         DEFINE VARIABLE cReason AS CHARACTER NO-UNDO.
         DEFINE VARIABLE oAuthBE AS AuthBE    NO-UNDO.
 
-        IF poRequest:Method EQ "OPTIONS":u THEN
+        IF NOT plRequireToken AND poRequest:Method EQ "OPTIONS":u THEN
             RETURN TRUE.
 
         cToken = GetAuthToken(poRequest).
@@ -127,7 +136,7 @@ CLASS Luna.BusinessLogic.AuthGuard:
         ELSE
         DO ON ERROR UNDO, LEAVE:
             oAuthBE = NEW AuthBE().
-            lValid  = oAuthBE:ValidateToken(cToken, OUTPUT cKode, OUTPUT iNiveau).
+            lValid  = oAuthBE:ValidateToken(cToken, OUTPUT pcKode, OUTPUT iNiveau).
             CATCH oError AS Progress.Lang.Error:
                 lValid = FALSE.
             END CATCH.
@@ -139,7 +148,7 @@ CLASS Luna.BusinessLogic.AuthGuard:
         IF cReason EQ "":u THEN
             cReason = "ongeldige of verlopen token":u.
 
-        IF IsEnforced() THEN
+        IF plRequireToken OR IsEnforced() THEN
         DO:
             LOG-MANAGER:WRITE-MESSAGE(
                 SUBSTITUTE("AuthGuard: &1 &2 geweigerd (&3)":u,

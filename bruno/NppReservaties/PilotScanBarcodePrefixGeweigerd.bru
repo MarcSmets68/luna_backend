@@ -1,0 +1,30 @@
+meta {
+  name: PilotScanBarcodePrefixGeweigerd
+  type: http
+}
+
+post {
+  url: {{baseUrl}}/web/npp/reservaties/{{pilotBonnr}}/lijn/{{pilotLijnnr}}/scan
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+body:json {
+  {"scan":"{{pilotBarcodePrefix}}-1000","groepnr":{{pilotGroepnr}}}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.message: eq De barcode hoort niet bij deze reservatielijn.
+}
+
+docs {
+  Approved LunaNew 4500 pilot line only. Use a numeric pilotBarcodePrefix
+  recorded as a barcode or subcode for the article, but not as any
+  article's nummer. The complete label must not be stored as an article
+  code, barcode, or subcode.
+}

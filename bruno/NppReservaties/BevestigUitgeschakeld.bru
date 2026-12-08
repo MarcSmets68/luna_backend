@@ -1,0 +1,29 @@
+meta {
+  name: BevestigUitgeschakeld
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/web/npp/reservaties/1/lijn/1/bevestig
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+body:json {
+  {"scan":"PILOT","groepnr":0,"aantal":1,"doel":1}
+}
+
+assert {
+  res.status: eq 403
+}
+
+docs {
+  Default setting, authenticated request. The ids need not exist: the
+  Business Entity rejects the action before consulting business records.
+  Expected: {"error":{"message":"Werkvloerreservaties wijzigen is uitgeschakeld.","code":403}}
+}

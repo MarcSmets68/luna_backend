@@ -1,0 +1,31 @@
+meta {
+  name: PilotScanAantalLabel
+  type: http
+}
+
+post {
+  url: {{baseUrl}}/web/npp/reservaties/{{pilotBonnr}}/lijn/{{pilotLijnnr}}/scan
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+body:json {
+  {"scan":"{{pilotAantalLabel}}","groepnr":{{pilotGroepnr}}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq gescand
+  res.body.aantal: eq {{pilotOpenAantal}}
+}
+
+docs {
+  Approved LunaNew 4500 pilot line only. Use the selected article's
+  nummer-aantal label (e.g. 12345-1000) with a package quantity different
+  from the open reservation. The label identifies the article, and the
+  preview still returns the open balance.
+}

@@ -431,6 +431,23 @@ Expected response:
 connected to LunaNew — a `false` here usually means the DB broker isn't
 running or the agent needs a restart to pick up `agentStartupParam`.
 
+## NPP werkvloerreservaties (`/web/npp/reservaties`)
+
+Use the existing prefix mapping `Luna.Web.NPPReservatieHandler: /npp/reservaties`
+on MarcTest for both reads and actions. The queue GET accepts
+`mode=direct|productie` (and `sikta` while enabled); the detail GET accepts optional `groepnr` and reports
+`writesEnabled`. Actions require a valid session even when `AUTH_ENFORCE=false`.
+
+| POST suffix after `/{bonnr}/lijn/{lijnnr}` | JSON body | Result |
+| --- | --- | --- |
+| `/scan` | `{scan, groepnr}` | read-only preview with signed `aantal` and `doel` |
+| `/bevestig` | `{scan, groepnr, aantal, doel}` | `bevestigd` or retry result `al_bevestigd` |
+
+Both actions are disabled by default. Enable `NPP_RESERVATIE_WRITES_ENABLED=true`
+only for an approved pilot. An installation missing the existing
+`bonlijn.gereserv-bevestigd` field cannot enable writes; no schema changes are
+included. See [scope and parity checks](docs/modules/npp-reservaties.md).
+
 ## Lakproduktie-cache
 `GET /web/lakproduktie` (`Luna.Web.LakproductieHandler`) used to recompute
 the full overview live on every request via
