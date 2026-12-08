@@ -155,6 +155,11 @@ CLASS Luna.BusinessLogic.OrdlijnBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Productielijn &1/&2/&3 niet gevonden":u, piBonnr, piBlijnnr, piVolgnr), 404).
 
+            IF bonlijn_productie.artnr NE pcArtnr THEN
+                UNDO, THROW NEW Progress.Lang.AppError(
+                    SUBSTITUTE("Artikel &1 komt niet overeen met productielijn &2/&3/&4 (&5)":u,
+                        pcArtnr, piBonnr, piBlijnnr, piVolgnr, bonlijn_productie.artnr), 400).
+
             dOpen = bonlijn_productie.aantal - bonlijn_productie.gereserv - bonlijn_productie.besteld.
             IF pdDelta GT dOpen THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
@@ -208,7 +213,7 @@ CLASS Luna.BusinessLogic.OrdlijnBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Productielijn &1/&2/&3 is in gebruik door een andere gebruiker":u,
                         piBonnr, piBlijnnr, piVolgnr), 409).
-            IF AVAILABLE bonlijn_productie THEN
+            IF AVAILABLE bonlijn_productie AND bonlijn_productie.artnr EQ pcArtnr THEN
                 bonlijn_productie.besteld = MAXIMUM(0, bonlijn_productie.besteld + pdDelta).
             RETURN.
         END.
