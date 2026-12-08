@@ -324,7 +324,7 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
             cMode = QueryParamHelper:GetQueryValue(poRequest, "mode":u).
             IF cMode NE "":u THEN
             DO:
-                IF LOOKUP(cMode, "detail,beschikbaarheid,artlog":u) EQ 0 THEN
+                IF NUM-ENTRIES(cMode) NE 1 OR LOOKUP(cMode, "detail,beschikbaarheid,artlog":u) EQ 0 THEN
                 DO:
                     WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), SUBSTITUTE("Invalid mode &1":u, cMode)).
                     RETURN 0.
