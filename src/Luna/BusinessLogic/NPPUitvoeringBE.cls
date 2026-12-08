@@ -234,6 +234,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         DEFINE BUFFER bPart FOR bonlijn_productie.
         DEFINE BUFFER bDrawing FOR bon_led.
         DEFINE BUFFER bComponent FOR artikel.
+        DEFINE BUFFER bFixedBom FOR artlijn.
 
         IF pcMode EQ "assemblage":u THEN
         DO:
@@ -251,6 +252,8 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         END.
         IF pcMode EQ "sikta":u OR pcMode EQ "fur":u THEN
         DO:
+            IF CAN-FIND(FIRST bFixedBom WHERE bFixedBom.artnr EQ bLine.artnr AND bFixedBom.swVast EQ TRUE) THEN
+                UNDO, THROW NEW AppError("Productie met een vaste BOM-hoeveelheid kan hier niet veilig worden geboekt.":u, 409).
             IF CAN-FIND(FIRST bPurchase WHERE bPurchase.bonnr EQ bLine.bonnr
                 AND bPurchase.blijnnr EQ bLine.lijnnr AND (bPurchase.volgnr EQ 0 OR bPurchase.volgnr EQ ?)
                 AND bPurchase.stempel NE "D":u AND bPurchase.te-leveren GT 0) THEN
@@ -467,8 +470,6 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
                     AND bDuplicate.l-artnr EQ bPart.artnr AND bDuplicate.lijnnr NE bBom.lijnnr) THEN
                     UNDO, THROW NEW AppError("Het productieonderdeel heeft geen eenduidige BOM-factor.":u, 409).
             END.
-            IF AVAILABLE bBom AND bBom.swVast THEN
-                UNDO, THROW NEW AppError("Productie met een vaste BOM-hoeveelheid kan hier niet veilig worden afgewerkt.":u, 409).
             dFactor = IF AVAILABLE bBom THEN bBom.aantal ELSE 1.
             dUsed = dProduction * dFactor.
             IF dUsed EQ ? OR dUsed LE 0 OR bPart.aantal EQ ? OR bPart.aantal LT dUsed THEN
