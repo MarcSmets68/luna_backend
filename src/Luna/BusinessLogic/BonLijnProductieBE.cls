@@ -142,7 +142,9 @@ CLASS Luna.BusinessLogic.BonLijnProductieBE:
         DO TRANSACTION:
             FIND LAST bonlijn_productie USE-INDEX bonlijn_productie-x1 EXCLUSIVE-LOCK
                 WHERE bonlijn_productie.bonnr   EQ piBonnr
-                  AND bonlijn_productie.blijnnr EQ piBlijnnr NO-ERROR.
+                  AND bonlijn_productie.blijnnr EQ piBlijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn_productie THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn_productie is in gebruik. Probeer opnieuw.":u, 409).
 
             iNewLijnnr = (IF AVAILABLE bonlijn_productie THEN bonlijn_productie.lijnnr ELSE 0) + 1.
 
@@ -177,7 +179,9 @@ CLASS Luna.BusinessLogic.BonLijnProductieBE:
             FIND FIRST bonlijn_productie EXCLUSIVE-LOCK
                 WHERE bonlijn_productie.bonnr   EQ piBonnr
                   AND bonlijn_productie.blijnnr EQ piBlijnnr
-                  AND bonlijn_productie.lijnnr  EQ piLijnnr NO-ERROR.
+                  AND bonlijn_productie.lijnnr  EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn_productie THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn_productie is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bonlijn_productie THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Productie sublijn &1/&2/&3 not found":u, piBonnr, piBlijnnr, piLijnnr), 404).
@@ -200,7 +204,9 @@ CLASS Luna.BusinessLogic.BonLijnProductieBE:
             FIND FIRST bonlijn_productie EXCLUSIVE-LOCK
                 WHERE bonlijn_productie.bonnr   EQ piBonnr
                   AND bonlijn_productie.blijnnr EQ piBlijnnr
-                  AND bonlijn_productie.lijnnr  EQ piLijnnr NO-ERROR.
+                  AND bonlijn_productie.lijnnr  EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn_productie THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn_productie is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bonlijn_productie THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Productie sublijn &1/&2/&3 not found":u, piBonnr, piBlijnnr, piLijnnr), 404).
@@ -211,4 +217,3 @@ CLASS Luna.BusinessLogic.BonLijnProductieBE:
     END METHOD.
 
 END CLASS.
-

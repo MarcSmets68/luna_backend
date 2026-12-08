@@ -127,10 +127,14 @@ CLASS Luna.BusinessLogic.KlantAdresBE:
 
         IF lStandaard THEN
         DO:
-            FOR EACH bOther EXCLUSIVE-LOCK
+            FOR EACH bOther NO-LOCK
                 WHERE bOther.klnr EQ pbKlantAdr.klnr
                   AND bOther.lijnnr NE pbKlantAdr.lijnnr
                   AND bOther.standaard EQ TRUE:
+                FIND CURRENT bOther EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bOther THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("klant-adr is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE bOther THEN NEXT.
                 bOther.standaard = FALSE.
             END.
         END.
@@ -224,7 +228,9 @@ CLASS Luna.BusinessLogic.KlantAdresBE:
             DO:
                 FIND FIRST klant-adr EXCLUSIVE-LOCK
                     WHERE klant-adr.klnr EQ piKlnr
-                      AND klant-adr.lijnnr EQ iLijnnr NO-ERROR.
+                      AND klant-adr.lijnnr EQ iLijnnr NO-WAIT NO-ERROR.
+                IF LOCKED klant-adr THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("klant-adr is in gebruik. Probeer opnieuw.":u, 409).
                 IF AVAILABLE klant-adr THEN
                     UNDO, THROW NEW Progress.Lang.AppError(
                         SUBSTITUTE('Adres &1/&2 already exists':u, piKlnr, iLijnnr), 409).
@@ -232,7 +238,9 @@ CLASS Luna.BusinessLogic.KlantAdresBE:
             ELSE
             DO:
                 FIND LAST klant-adr EXCLUSIVE-LOCK
-                    WHERE klant-adr.klnr EQ piKlnr NO-ERROR.
+                    WHERE klant-adr.klnr EQ piKlnr NO-WAIT NO-ERROR.
+                IF LOCKED klant-adr THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("klant-adr is in gebruik. Probeer opnieuw.":u, 409).
 
                 iLijnnr = (IF AVAILABLE klant-adr THEN klant-adr.lijnnr ELSE 0) + 10.
             END.
@@ -273,7 +281,9 @@ CLASS Luna.BusinessLogic.KlantAdresBE:
         DO TRANSACTION:
             FIND FIRST klant-adr EXCLUSIVE-LOCK
                 WHERE klant-adr.klnr EQ piKlnr
-                  AND klant-adr.lijnnr EQ piLijnnr NO-ERROR.
+                  AND klant-adr.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED klant-adr THEN
+                UNDO, THROW NEW Progress.Lang.AppError("klant-adr is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE klant-adr THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE('Adres &1/&2 not found':u, piKlnr, piLijnnr), 404).
@@ -303,7 +313,9 @@ CLASS Luna.BusinessLogic.KlantAdresBE:
         DO TRANSACTION:
             FIND FIRST klant-adr EXCLUSIVE-LOCK
                 WHERE klant-adr.klnr EQ piKlnr
-                  AND klant-adr.lijnnr EQ piLijnnr NO-ERROR.
+                  AND klant-adr.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED klant-adr THEN
+                UNDO, THROW NEW Progress.Lang.AppError("klant-adr is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE klant-adr THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE('Adres &1/&2 not found':u, piKlnr, piLijnnr), 404).

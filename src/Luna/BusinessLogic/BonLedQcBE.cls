@@ -153,7 +153,9 @@ CLASS Luna.BusinessLogic.BonLedQcBE:
             FIND LAST bon_led_qc USE-INDEX bon_led_qc-x1 EXCLUSIVE-LOCK
                 WHERE bon_led_qc.bonnr   EQ piBonnr
                   AND bon_led_qc.groepnr EQ iGroepnr
-                  AND bon_led_qc.datum   EQ dDatum NO-ERROR.
+                  AND bon_led_qc.datum   EQ dDatum NO-WAIT NO-ERROR.
+            IF LOCKED bon_led_qc THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led_qc is in gebruik. Probeer opnieuw.":u, 409).
 
             iNewVolgnr = (IF AVAILABLE bon_led_qc THEN bon_led_qc.volgnr ELSE 0) + 1.
 
@@ -192,7 +194,9 @@ CLASS Luna.BusinessLogic.BonLedQcBE:
                 WHERE bon_led_qc.bonnr   EQ piBonnr
                   AND bon_led_qc.groepnr EQ piGroepnr
                   AND bon_led_qc.volgnr  EQ piVolgnr
-                  AND bon_led_qc.lijnnr  EQ piLijnnr NO-ERROR.
+                  AND bon_led_qc.lijnnr  EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bon_led_qc THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led_qc is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon_led_qc THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("LED-QC-lijn &1/&2/&3/&4 not found":u, piBonnr, piGroepnr, piVolgnr, piLijnnr), 404).
@@ -220,7 +224,9 @@ CLASS Luna.BusinessLogic.BonLedQcBE:
                 WHERE bon_led_qc.bonnr   EQ piBonnr
                   AND bon_led_qc.groepnr EQ piGroepnr
                   AND bon_led_qc.volgnr  EQ piVolgnr
-                  AND bon_led_qc.lijnnr  EQ piLijnnr NO-ERROR.
+                  AND bon_led_qc.lijnnr  EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bon_led_qc THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led_qc is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon_led_qc THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("LED-QC-lijn &1/&2/&3/&4 not found":u, piBonnr, piGroepnr, piVolgnr, piLijnnr), 404).
@@ -231,4 +237,3 @@ CLASS Luna.BusinessLogic.BonLedQcBE:
     END METHOD.
 
 END CLASS.
-

@@ -304,7 +304,9 @@ CLASS Luna.BusinessLogic.LeverancierBE:
         EMPTY TEMP-TABLE ttLeverancier.
 
         DO TRANSACTION:
-            FIND LAST lever USE-INDEX lever-x1 EXCLUSIVE-LOCK NO-ERROR.
+            FIND LAST lever USE-INDEX lever-x1 EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED lever THEN
+                UNDO, THROW NEW Progress.Lang.AppError("lever is in gebruik. Probeer opnieuw.":u, 409).
 
             iNewLevnr = (IF AVAILABLE lever THEN lever.levnr ELSE 0) + 1.
 
@@ -331,7 +333,9 @@ CLASS Luna.BusinessLogic.LeverancierBE:
         EMPTY TEMP-TABLE ttLeverancier.
 
         DO TRANSACTION:
-            FIND FIRST lever EXCLUSIVE-LOCK WHERE lever.levnr EQ piLevnr NO-ERROR.
+            FIND FIRST lever EXCLUSIVE-LOCK WHERE lever.levnr EQ piLevnr NO-WAIT NO-ERROR.
+            IF LOCKED lever THEN
+                UNDO, THROW NEW Progress.Lang.AppError("lever is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE lever THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Leverancier &1 not found":u, piLevnr), 404).
 
@@ -352,7 +356,9 @@ CLASS Luna.BusinessLogic.LeverancierBE:
     METHOD PUBLIC VOID DeleteLeverancier( INPUT piLevnr AS INTEGER ):
 
         DO TRANSACTION:
-            FIND FIRST lever EXCLUSIVE-LOCK WHERE lever.levnr EQ piLevnr NO-ERROR.
+            FIND FIRST lever EXCLUSIVE-LOCK WHERE lever.levnr EQ piLevnr NO-WAIT NO-ERROR.
+            IF LOCKED lever THEN
+                UNDO, THROW NEW Progress.Lang.AppError("lever is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE lever THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Leverancier &1 not found":u, piLevnr), 404).
 
@@ -362,4 +368,3 @@ CLASS Luna.BusinessLogic.LeverancierBE:
     END METHOD.
 
 END CLASS.
-

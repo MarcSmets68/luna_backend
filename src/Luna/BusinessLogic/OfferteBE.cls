@@ -275,7 +275,9 @@ CLASS Luna.BusinessLogic.OfferteBE:
         DO:
             /* Auto-allocate mode. */
             DO TRANSACTION:
-                FIND LAST offerte USE-INDEX offerte-x1 EXCLUSIVE-LOCK NO-ERROR.
+                FIND LAST offerte USE-INDEX offerte-x1 EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED offerte THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("offerte is in gebruik. Probeer opnieuw.":u, 409).
 
                 iOffnr  = (IF AVAILABLE offerte THEN offerte.offnr ELSE 0) + 1.
                 iVersie = 1.
@@ -307,7 +309,9 @@ CLASS Luna.BusinessLogic.OfferteBE:
         DO TRANSACTION:
             FIND FIRST offerte EXCLUSIVE-LOCK
                 WHERE offerte.offnr EQ iOffnr
-                  AND offerte.versie EQ iVersie NO-ERROR.
+                  AND offerte.versie EQ iVersie NO-WAIT NO-ERROR.
+            IF LOCKED offerte THEN
+                UNDO, THROW NEW Progress.Lang.AppError("offerte is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE offerte THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offerte &1/&2 already exists":u, iOffnr, iVersie), 409).
@@ -351,7 +355,9 @@ CLASS Luna.BusinessLogic.OfferteBE:
         DO TRANSACTION:
             FIND FIRST offerte EXCLUSIVE-LOCK
                 WHERE offerte.offnr EQ piOffnr
-                  AND offerte.versie EQ piVersie NO-ERROR.
+                  AND offerte.versie EQ piVersie NO-WAIT NO-ERROR.
+            IF LOCKED offerte THEN
+                UNDO, THROW NEW Progress.Lang.AppError("offerte is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE offerte THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offerte &1/&2 not found":u, piOffnr, piVersie), 404).
@@ -386,14 +392,20 @@ CLASS Luna.BusinessLogic.OfferteBE:
         DO TRANSACTION:
             FIND FIRST offerte EXCLUSIVE-LOCK
                 WHERE offerte.offnr EQ piOffnr
-                  AND offerte.versie EQ piVersie NO-ERROR.
+                  AND offerte.versie EQ piVersie NO-WAIT NO-ERROR.
+            IF LOCKED offerte THEN
+                UNDO, THROW NEW Progress.Lang.AppError("offerte is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE offerte THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offerte &1/&2 not found":u, piOffnr, piVersie), 404).
 
-            FOR EACH offlijn EXCLUSIVE-LOCK
+            FOR EACH offlijn NO-LOCK
                 WHERE offlijn.offnr EQ piOffnr
                   AND offlijn.versie EQ piVersie:
+                FIND CURRENT offlijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED offlijn THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
+                IF NOT AVAILABLE offlijn THEN NEXT.
                 DELETE offlijn.
             END.
 

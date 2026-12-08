@@ -390,7 +390,9 @@ CLASS Luna.BusinessLogic.NPPKwaliteitscontroleBE:
             FIND LAST bon_led_qc EXCLUSIVE-LOCK
                 WHERE bon_led_qc.bonnr   EQ piBonnr
                   AND bon_led_qc.groepnr EQ piGroepnr
-                  AND bon_led_qc.datum   EQ TODAY NO-ERROR.
+                  AND bon_led_qc.datum   EQ TODAY NO-WAIT NO-ERROR.
+            IF LOCKED bon_led_qc THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led_qc is in gebruik. Probeer opnieuw.":u, 409).
 
             iNieuwVolgnr = (IF AVAILABLE bon_led_qc THEN bon_led_qc.volgnr ELSE 0) + 1.
         END.
@@ -455,7 +457,9 @@ CLASS Luna.BusinessLogic.NPPKwaliteitscontroleBE:
                   AND bonlijn.montage-datum EQ ?
                   AND bonlijn.stempel       NE "D":u
                   AND bonlijn.montage       EQ TRUE
-                  AND bonlijn.swLed         EQ TRUE NO-ERROR.
+                  AND bonlijn.swLed         EQ TRUE NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
 
             IF NOT AVAILABLE bonlijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
@@ -472,7 +476,9 @@ CLASS Luna.BusinessLogic.NPPKwaliteitscontroleBE:
                 WHERE bon_led.bonnr    EQ piBonnr
                   AND bon_led.groepnr  EQ piGroepnr
                   AND bon_led.led_lijn EQ 100
-                  AND bon_led.lijnnr   EQ 8 NO-ERROR.
+                  AND bon_led.lijnnr   EQ 8 NO-WAIT NO-ERROR.
+            IF LOCKED bon_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led is in gebruik. Probeer opnieuw.":u, 409).
 
             IF NOT AVAILABLE bon_led THEN
             DO:
@@ -517,7 +523,9 @@ CLASS Luna.BusinessLogic.NPPKwaliteitscontroleBE:
                   AND bonlijn.montage-datum EQ ?
                   AND bonlijn.stempel       NE "D":u
                   AND bonlijn.montage       EQ TRUE
-                  AND bonlijn.swLed         EQ TRUE NO-ERROR.
+                  AND bonlijn.swLed         EQ TRUE NO-WAIT NO-ERROR.
+            IF LOCKED bonlijn THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
 
             IF NOT AVAILABLE bonlijn THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
@@ -535,7 +543,9 @@ CLASS Luna.BusinessLogic.NPPKwaliteitscontroleBE:
                 WHERE bon_led.bonnr    EQ piBonnr
                   AND bon_led.groepnr  EQ piGroepnr
                   AND bon_led.led_lijn EQ 0
-                  AND bon_led.lijnnr   EQ 44 NO-ERROR.
+                  AND bon_led.lijnnr   EQ 44 NO-WAIT NO-ERROR.
+            IF LOCKED bon_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led is in gebruik. Probeer opnieuw.":u, 409).
 
             IF AVAILABLE bon_led THEN
                 DELETE bon_led.
@@ -544,7 +554,9 @@ CLASS Luna.BusinessLogic.NPPKwaliteitscontroleBE:
                 WHERE bon_led.bonnr    EQ piBonnr
                   AND bon_led.groepnr  EQ piGroepnr
                   AND bon_led.led_lijn EQ 100
-                  AND bon_led.lijnnr   EQ 8 NO-ERROR.
+                  AND bon_led.lijnnr   EQ 8 NO-WAIT NO-ERROR.
+            IF LOCKED bon_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led is in gebruik. Probeer opnieuw.":u, 409).
 
             IF NOT AVAILABLE bon_led THEN
             DO:
@@ -671,7 +683,9 @@ CLASS Luna.BusinessLogic.NPPKwaliteitscontroleBE:
                   AND bon_led_qc.groepnr EQ piGroepnr
                   AND bon_led_qc.datum   EQ TODAY
                   AND bon_led_qc.volgnr  EQ piVolgnr
-                  AND bon_led_qc.lijnnr  EQ piLijnnr NO-ERROR.
+                  AND bon_led_qc.lijnnr  EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bon_led_qc THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led_qc is in gebruik. Probeer opnieuw.":u, 409).
 
             IF NOT AVAILABLE bon_led_qc THEN
             DO:
@@ -782,4 +796,3 @@ CLASS Luna.BusinessLogic.NPPKwaliteitscontroleBE:
     END METHOD.
 
 END CLASS.
-

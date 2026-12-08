@@ -251,7 +251,9 @@ CLASS Luna.BusinessLogic.FacLedBE:
                 WHERE fac_led.facnr   EQ piFacnr
                   AND fac_led.lijnnr  EQ piLijnnr
                   AND fac_led.groepnr EQ iGroepnr
-                  AND fac_led.led_lijn EQ iLedLijn NO-ERROR.
+                  AND fac_led.led_lijn EQ iLedLijn NO-WAIT NO-ERROR.
+            IF LOCKED fac_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("fac_led is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE fac_led THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Fac_led &1/&2/&3/&4 already exists":u, piFacnr, piLijnnr, iGroepnr, iLedLijn), 409).
@@ -297,7 +299,9 @@ CLASS Luna.BusinessLogic.FacLedBE:
                 WHERE fac_led.facnr   EQ piFacnr
                   AND fac_led.lijnnr  EQ piLijnnr
                   AND fac_led.groepnr EQ piGroepnr
-                  AND fac_led.led_lijn EQ piLedLijn NO-ERROR.
+                  AND fac_led.led_lijn EQ piLedLijn NO-WAIT NO-ERROR.
+            IF LOCKED fac_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("fac_led is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE fac_led THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Fac_led &1/&2/&3/&4 not found":u, piFacnr, piLijnnr, piGroepnr, piLedLijn), 404).
@@ -330,7 +334,9 @@ CLASS Luna.BusinessLogic.FacLedBE:
                 WHERE fac_led.facnr   EQ piFacnr
                   AND fac_led.lijnnr  EQ piLijnnr
                   AND fac_led.groepnr EQ piGroepnr
-                  AND fac_led.led_lijn EQ piLedLijn NO-ERROR.
+                  AND fac_led.led_lijn EQ piLedLijn NO-WAIT NO-ERROR.
+            IF LOCKED fac_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("fac_led is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE fac_led THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Fac_led &1/&2/&3/&4 not found":u, piFacnr, piLijnnr, piGroepnr, piLedLijn), 404).

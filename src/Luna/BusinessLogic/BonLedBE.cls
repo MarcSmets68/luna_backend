@@ -296,7 +296,9 @@ CLASS Luna.BusinessLogic.BonLedBE:
             FIND LAST bon_led USE-INDEX bon_led-x1 EXCLUSIVE-LOCK
                 WHERE bon_led.bonnr    EQ piBonnr
                   AND bon_led.groepnr  EQ iGroepnr
-                  AND bon_led.led_lijn EQ iLedLijn NO-ERROR.
+                  AND bon_led.led_lijn EQ iLedLijn NO-WAIT NO-ERROR.
+            IF LOCKED bon_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led is in gebruik. Probeer opnieuw.":u, 409).
 
             iNewLijnnr = (IF AVAILABLE bon_led THEN bon_led.lijnnr ELSE 0) + 1.
 
@@ -337,7 +339,9 @@ CLASS Luna.BusinessLogic.BonLedBE:
                 WHERE bon_led.bonnr    EQ piBonnr
                   AND bon_led.groepnr  EQ piGroepnr
                   AND bon_led.led_lijn EQ piLedLijn
-                  AND bon_led.lijnnr   EQ piLijnnr NO-ERROR.
+                  AND bon_led.lijnnr   EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bon_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon_led THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("LED-lijn &1/&2/&3/&4 not found":u, piBonnr, piGroepnr, piLedLijn, piLijnnr), 404).
@@ -370,7 +374,9 @@ CLASS Luna.BusinessLogic.BonLedBE:
                 WHERE bon_led.bonnr    EQ piBonnr
                   AND bon_led.groepnr  EQ piGroepnr
                   AND bon_led.led_lijn EQ piLedLijn
-                  AND bon_led.lijnnr   EQ piLijnnr NO-ERROR.
+                  AND bon_led.lijnnr   EQ piLijnnr NO-WAIT NO-ERROR.
+            IF LOCKED bon_led THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_led is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon_led THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("LED-lijn &1/&2/&3/&4 not found":u, piBonnr, piGroepnr, piLedLijn, piLijnnr), 404).
@@ -381,4 +387,3 @@ CLASS Luna.BusinessLogic.BonLedBE:
     END METHOD.
 
 END CLASS.
-

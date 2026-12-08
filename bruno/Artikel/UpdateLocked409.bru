@@ -1,0 +1,49 @@
+meta {
+  name: UpdateLocked409
+  type: http
+  seq: 34
+}
+
+put {
+  url: {{baseUrl}}/web/artikel/ZTEST-CRUD-001
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("testArticleLock") !== "true") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 409
+  res.body.error.code: eq 409
+  res.body.error.message: eq artikel is in gebruik. Probeer opnieuw.
+}
+
+docs {
+  Manual two-session regression, test LunaNew (port 4500) only. First run
+  Artikel/Create to seed ZTEST-CRUD-001. Set testArticleLock=true in your
+  Bruno test environment. Hold this lock in a separate ABL session:
+
+      DO TRANSACTION:
+          FIND FIRST artikel WHERE artikel.artnr EQ "ZTEST-CRUD-001"
+              EXCLUSIVE-LOCK NO-WAIT.
+          PAUSE 30 NO-MESSAGE.
+      END.
+
+  Send this request while the other session holds the lock; it must return
+  409 before the pause ends. After the lock is released, run Update (200)
+  and Delete to verify normal behavior and clean up the fixture.
+}

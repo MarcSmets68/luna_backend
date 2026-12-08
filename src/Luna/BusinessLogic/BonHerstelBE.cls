@@ -204,7 +204,9 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
         EMPTY TEMP-TABLE ttBonHerstel.
 
         DO TRANSACTION:
-            FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-ERROR.
+            FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+            IF LOCKED bon_herstel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_herstel is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon_herstel THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bon &1 has no bon_herstel record":u, piBonnr), 404).
@@ -234,7 +236,9 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
         EMPTY TEMP-TABLE ttBonHerstel.
 
         DO TRANSACTION:
-            FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-ERROR.
+            FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+            IF LOCKED bon_herstel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon_herstel is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon_herstel THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bon &1 has no bon_herstel record":u, piBonnr), 404).
@@ -284,7 +288,9 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
         FIND FIRST bfBon NO-LOCK WHERE bfBon.bonnr EQ piBonnr NO-ERROR.
         IF NOT AVAILABLE bfBon OR bfBon.type NE "HERSTELLING":u THEN RETURN.
 
-        FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-ERROR.
+        FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+        IF LOCKED bon_herstel THEN
+            UNDO, THROW NEW Progress.Lang.AppError("bon_herstel is in gebruik. Probeer opnieuw.":u, 409).
         IF NOT AVAILABLE bon_herstel OR bon_herstel.stempel NE "OND.BESTELD":u THEN RETURN.
 
         FOR EACH bfBonlijn NO-LOCK WHERE bfBonlijn.bonnr EQ piBonnr:
@@ -296,4 +302,3 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
     END METHOD.
 
 END CLASS.
-

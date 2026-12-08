@@ -105,7 +105,9 @@ CLASS Luna.BusinessLogic.BonLijnAutoReserveringBE:
         IF pbBonlijn.te-leveren LE 0 THEN RETURN.
         IF pbBonlijn.artnr EQ "":u THEN RETURN.
 
-        FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ pbBonlijn.artnr NO-ERROR.
+        FIND FIRST artikel EXCLUSIVE-LOCK WHERE artikel.artnr EQ pbBonlijn.artnr NO-WAIT NO-ERROR.
+        IF LOCKED artikel THEN
+            UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
         IF NOT AVAILABLE artikel OR NOT artikel.stock THEN
         DO:
             RELEASE artikel.
@@ -174,7 +176,9 @@ CLASS Luna.BusinessLogic.BonLijnAutoReserveringBE:
             dBenodigd = IF artlijn.swVast THEN (artlijn.aantal * dOffAantal)
                                            ELSE (pdReserveerTop * artlijn.aantal).
 
-            FIND FIRST bfCompArtikel EXCLUSIVE-LOCK WHERE bfCompArtikel.artnr EQ artlijn.l-artnr NO-ERROR.
+            FIND FIRST bfCompArtikel EXCLUSIVE-LOCK WHERE bfCompArtikel.artnr EQ artlijn.l-artnr NO-WAIT NO-ERROR.
+            IF LOCKED bfCompArtikel THEN
+                UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
 
             IF AVAILABLE bfCompArtikel AND bfCompArtikel.stock THEN
             DO:
