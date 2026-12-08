@@ -455,6 +455,25 @@ only for an approved pilot. An installation missing the existing
 `bonlijn.gereserv-bevestigd` field cannot enable writes; no schema changes are
 included. See [scope and parity checks](docs/modules/npp-reservaties.md).
 
+## NPP uitvoering (`/web/npp/taken`)
+
+Register the prefix `Luna.Web.NPPUitvoeringHandler: /npp/taken` in MarcTest's
+existing WebHandler list. Keep `/web/npp/planning` and
+`/web/npp/productietijd` as GET-only endpoints.
+
+| Method | Path below `/web/npp/taken` | Response |
+| --- | --- | --- |
+| GET | `/{mode}` | `{items, writesEnabled}` |
+| GET | `/{mode}/{bonnr}/{groepnr}/{lijnnr}` | Task detail, including status and components |
+| POST | `/{mode}/{bonnr}/{groepnr}/{lijnnr}/{actie}` | Updated task detail |
+
+`mode` is `zagen`, `assemblage`, `sikta`, `fur` or `verpakking`;
+`actie` is `start`, `pauze`, `stop` or `afwerken`. Pass `{}` as the
+action body, or `{"locatie":"A1"}` for an optional internal location at finish
+of packaging or Sikta/FUR. Actions require an authenticated session and
+`NPP_UITVOERING_WRITES_ENABLED=true` (default off; setting needs a PASOE
+restart). See [pilot limits and transaction details](docs/modules/npp-uitvoering.md).
+
 ## Lakproduktie-cache
 `GET /web/lakproduktie` (`Luna.Web.LakproductieHandler`) used to recompute
 the full overview live on every request via

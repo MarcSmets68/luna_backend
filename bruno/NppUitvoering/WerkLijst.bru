@@ -1,0 +1,25 @@
+meta {
+  name: WerkLijst
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/zagen
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.writesEnabled: eq false
+}
+
+docs {
+  MarcTest (LunaNew test 4500), feature setting off. Typical response:
+  {"writesEnabled":false,"items":[{"mode":"zagen","bonnr":12345,"groepnr":2,"lijnnr":10,"klant":"Voorbeeld","artnr":"PROFIEL","omschrijving":"Profiel","aantal":2,"gereserveerd":0,"effectiefGereserveerd":0,"levDatum":"2026-12-10"}]}
+}
