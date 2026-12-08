@@ -1,0 +1,25 @@
+meta {
+  name: VerpakkingWerkLijst
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/verpakking
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.writesEnabled: eq false
+}
+
+docs {
+  MarcTest (LunaNew test 4500) worklist for verpakking; execution writes disabled.
+}

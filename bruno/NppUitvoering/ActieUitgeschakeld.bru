@@ -1,0 +1,30 @@
+meta {
+  name: ActieUitgeschakeld
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/web/npp/taken/zagen/1/0/1/start
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  Run only with the feature setting unset or false on MarcTest (LunaNew test 4500).
+  The Business Entity rejects before reading any business rows.
+  Expected: {"error":{"message":"Uitvoeringsacties zijn uitgeschakeld.","code":403}}
+}

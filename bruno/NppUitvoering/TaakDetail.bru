@@ -1,0 +1,27 @@
+meta {
+  name: TaakDetail
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/{{taakMode}}/{{bonnr}}/{{groepnr}}/{{lijnnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.writesEnabled: eq false
+}
+
+docs {
+  Use a concrete exact line from the read worklist on MarcTest (LunaNew test 4500).
+  Detail adds {"status":"open","operator":"","writesEnabled":false,"beschikbaar":true,"onderdelen":[]}
+  to the worklist row. Components contain line, article and description,
+  plus configuration section for LED or quantity for Sikta/FUR.
+}
