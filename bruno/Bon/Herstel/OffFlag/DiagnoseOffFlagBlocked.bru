@@ -1,0 +1,35 @@
+meta {
+  name: DiagnoseOffFlagBlocked
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/web/bon/1/herstel/diagnose
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 403
+}
+
+tests {
+  test("Write gate returns the string error code", function () {
+    expect(res.getBody().error.code).to.equal("403");
+  });
+}
+
+docs {
+  Expected 403 `{"error":{"code":"403","message":"Herstelschrijven is uitgeschakeld."}}`. Use only with writes disabled.
+}

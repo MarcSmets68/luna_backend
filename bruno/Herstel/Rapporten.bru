@@ -1,0 +1,27 @@
+meta {
+  name: Rapporten
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/web/herstel/rapporten?limit=5
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.limit: eq 5
+  res.body.offset: eq 0
+}
+
+docs {
+  `{"items":[],"limit":5,"offset":0,"hasMore":false}`; null dates are not counted in a filtered date window.
+}

@@ -1,0 +1,25 @@
+meta {
+  name: Afkeur
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/web/bon/{{herstelBonnr}}/herstel/afkeur
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.bonnr: eq {{herstelBonnr}}
+}
+
+docs {
+  Use a bon with existing supplier afkeur; returns the linked afkeur object (404 if missing).
+}

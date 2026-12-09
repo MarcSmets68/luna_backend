@@ -298,6 +298,9 @@ required.
   `/web/inventaris` for inventory counts, comparison, lists and stock correction.
   After merge, add this line under `[MarcTest.ROOT.WEB]` in
   `openedge.properties`, preserving CRLF. Writes remain off by default.
+- `handlerN=Luna.Web.HerstelHandler: /herstel` — maps `/web/herstel`.
+  In `[MarcTest.ROOT.WEB]`, replace `N` with the next free handler number and
+  preserve CRLF. The existing `/bon` mapping serves the nested bon routes.
 
 Restart the instance after changing `openedge.properties`:
 ```powershell
@@ -694,6 +697,38 @@ Alle routes vereisen een geldige sessie. Writes staan standaard uit
 
 Zie [deel 5](docs/modules/inventaris.md) en de
 [read-only preflight](scripts/pilots/README.md#5-inventaris-en-voorraadcorrectie).
+
+## Herstel (deel 6)
+
+Alle routes vereisen een sessie. `HERSTEL_WRITES_ENABLED` staat standaard uit
+(HTTP 403, `error.code = "403"`). Kassa valt buiten dit deel.
+
+| Methode en pad onder `/web/herstel` | Doel |
+| --- | --- |
+| GET `/config` | Schrijfvlag en capabilities |
+| GET `/statussen` | Stamstatussen op volgnummer |
+| GET `/bonnen` | Herstellingsbonnen; filters `stempel`, `locatie`, `technieker`, `artnr`, `klnr`, `q`, `limit`, `offset`. Standaard alle behalve HERSTELD; `stempel=ALLES` bevat ook HERSTELD. |
+| GET `/rapporten` | Losse rapporten; filters `stempel`, `klnr`, `artnr`, `vanDatum`, `totDatum` (ISO-datums), `q`, `limit`, `offset` |
+| GET `/rapporten/{rapnr}` of `/rapporten/{rapnr}/preview` | Rapport en alleen-lezen afdrukgegevens |
+| POST `/rapporten`, PUT of DELETE `/rapporten/{rapnr}` | Intake, aanpassing of verwijdering |
+| POST `/rapporten/{rapnr}/vrijgeven\|annuleren\|sluiten\|heropenen` | Expliciete overgang; sluiten accepteert `datumAfsluiting` en `afsluitOpm` |
+
+Lijsten retourneren `{items, limit, offset, hasMore}`. Onder
+`/web/bon/{bonnr}/herstel` accepteert PUT `/planning` de velden `herstelDatum`
+en `herstelLocatieDatum` (ISO-datum of null). GET en POST `/afkeur` lezen of
+maken een leveranciersafkeurrapport; POST accepteert `aantal`, `probleem`,
+`actieOpm` en `lijnnr`, met leverancier uit de bon. Een bestaand
+`bon_herstel.rapnr` verwijst uitsluitend naar `afkeur`, nooit naar `herstel`.
+Afkeur registreert het dossier, maar verzendt niets en boekt geen voorraad.
+
+Voorraad wordt nooit door preview of heropening geboekt. Vrijgave boekt alleen
+bij de twee voorraadsvlaggen; annulering compenseert alleen een aantoonbare
+niet-gecompenseerde HER-vrijgave. De statusdatum en afkeurkoppeling zijn niet direct
+schrijfbaar via generieke bonherstel-update. Reserveerstatus is geen bewijs
+van fysieke werkstart, afhaling, toestemming of facturatie. Deze defaults,
+schrijfrechten, voorraadmoment en formele bewijzen blijven onder voorbehoud
+van Marc's akkoord vóór schrijfuitrol. Zie de
+[read-only preflight](scripts/pilots/README.md#6-herstel).
 
 ## Leveranciersprijslijst (deel 5-7)
 

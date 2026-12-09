@@ -1,0 +1,25 @@
+meta {
+  name: RapportPreview
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/web/herstel/rapporten/{{herstelRapnr}}/preview
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.rapnr: eq {{herstelRapnr}}
+}
+
+docs {
+  The same report payload as detail; preview does not release a report or book stock.
+}

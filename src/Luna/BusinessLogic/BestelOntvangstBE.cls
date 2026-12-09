@@ -1,6 +1,8 @@
 USING Progress.Lang.AppError.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.OntvangstPickBE.
+USING Luna.BusinessLogic.BonHerstelBE.
+USING Luna.BusinessLogic.HerstelBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -42,7 +44,6 @@ CLASS Luna.BusinessLogic.BestelOntvangstBE:
         DEFINE BUFFER bLijn FOR ordlijn.
         DEFINE BUFFER bOpen FOR ordlijn.
         DEFINE BUFFER bBonLijn FOR bonlijn.
-        DEFINE BUFFER bBonRest FOR bonlijn.
         DEFINE BUFFER bProd FOR bonlijn_productie.
         DEFINE BUFFER bBon FOR bon.
         DEFINE BUFFER bHerstel FOR bon_herstel.
@@ -169,15 +170,12 @@ CLASS Luna.BusinessLogic.BestelOntvangstBE:
                     UNDO, THROW NEW AppError("Gekoppelde klantorder ontbreekt.":u, 409).
                 IF cMagazijn NE ? THEN bBon.magazijn = cMagazijn.
                 IF (bLijn.volgnr EQ 0 OR bLijn.volgnr EQ ?) AND bBon.type EQ "HERSTELLING":u
-                    AND CAN-FIND(FIRST bBonRest WHERE bBonRest.bonnr EQ bBon.bonnr
-                        AND bBonRest.artnr NE "":u AND bBonRest.te-leveren GT 0)
-                    AND NOT CAN-FIND(FIRST bBonRest WHERE bBonRest.bonnr EQ bBon.bonnr
-                        AND NOT bBonRest.subtotaal AND NOT bBonRest.kolomtitel AND NOT bBonRest.infolijn
-                        AND bBonRest.gereserv NE bBonRest.te-leveren) THEN DO:
+                    AND HerstelBE:IsWritesEnabled() THEN DO:
                     FIND FIRST bHerstel WHERE bHerstel.bonnr EQ bBon.bonnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                     IF LOCKED bHerstel THEN
                         UNDO, THROW NEW AppError("Herstelling is in gebruik. Probeer opnieuw.":u, 409).
-                    IF AVAILABLE bHerstel THEN
+                    IF AVAILABLE bHerstel AND LOOKUP(bHerstel.stempel, "ONTVANGST,DIAGNOSE,OND.BESTELD":u) GT 0
+                        AND BonHerstelBE:FullyReserved(bBon.bonnr) THEN
                         ASSIGN bHerstel.stempel = "IN HERSTELLING":u bHerstel.datum = TODAY.
                 END.
             END.

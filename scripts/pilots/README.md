@@ -239,3 +239,23 @@ r-code en listener, leest config, artikel, vergelijking en beide lijsten,
 en controleert de uitvlag opnieuw. Met `-Scan` kan ook een geselecteerde
 scan worden geverifieerd. Naast login worden alleen GET-verzoeken gestuurd;
 de scriptmodus kan geen telling of voorraad boeken.
+
+## 6 Herstel
+
+Gebruik op LH-BART een aparte pilot-worktree zonder `scripts\luna-env.local`.
+Serveer de branch op MarcTest met de `/herstel`-mapping en met
+`HERSTEL_WRITES_ENABLED` uit. Stem het testmoment af met de andere gebruikers
+van MarcTest. Start vanuit de worktree:
+
+```powershell
+.\scripts\pilots\Run-HerstelReadOnly.ps1 -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml'
+```
+
+De preflight verifieert de 4500-configuratie, listener, r-code en uitvlag,
+en doet na login alleen GETs. De aparte `6-herstel-readonly.p` gebruikt
+`NO-LOCK` voor §8 F02/F03 op LunaNew test: 90/365-dagenvensters, onbekende
+datums, hoogste nummers, verweesde rijen, HER-bewegingen voor een gekozen
+recente rapport/SKU-combinatie, gekoppelde afkeur en herstelstamstatussen.
+De peildatum komt uit de testomgeving. Bevestig bij Marc de herkomst van de
+testdata (kopie, import of synthetisch); dit bewijst geen productiegebruik.
+De pilot deployt of herstart niets en kan geen functionele writes uitvoeren.

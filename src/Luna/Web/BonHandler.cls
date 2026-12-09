@@ -59,6 +59,7 @@ USING Luna.BusinessLogic.BonLijnProductieBE.
 USING Luna.BusinessLogic.BonLedBE.
 USING Luna.BusinessLogic.BonLedQcBE.
 USING Luna.BusinessLogic.BonHerstelBE.
+USING Luna.BusinessLogic.HerstelBE.
 USING Luna.BusinessLogic.BonLijnReserveringBE.
 USING Luna.BusinessLogic.BonLijnReserveringBevestigingBE.
 USING Luna.BusinessLogic.PakLijnBE.
@@ -266,7 +267,8 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
  
         oError = NEW JsonObject(). 
         oError:Add("message":u, pcMessage). 
-        oError:Add("code":u, piStatusCode). 
+        IF piStatusCode EQ 403 THEN oError:Add("code":u, "403":u).
+        ELSE oError:Add("code":u, piStatusCode).
  
         oBody = NEW JsonObject(). 
         oBody:Add("error":u, oError). 
@@ -286,7 +288,7 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
  
         iStatus = poError:GetMessageNum(1). 
  
-        IF LOOKUP(STRING(iStatus), "400,404,409":u) EQ 0 THEN 
+        IF LOOKUP(STRING(iStatus), "400,403,404,409":u) EQ 0 THEN
             iStatus = INTEGER(StatusCodeEnum:InternalServerError). 
  
         WriteErrorResponse(iStatus, poError:GetMessage(1)). 
@@ -511,6 +513,14 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
                 WHEN "herstel":u THEN
                 DO:
                     oHerstelBE = NEW BonHerstelBE().
+                    IF iSegCount EQ 3 AND ENTRY(3, cRemainder, "/":u) EQ "afkeur":u THEN DO:
+                        WriteJsonResponse(200, oHerstelBE:GetAfkeur(iBonnr)).
+                        RETURN 0.
+                    END.
+                    IF iSegCount NE 2 THEN DO:
+                        WriteErrorResponse(404, "Herstelroute niet gevonden.":u).
+                        RETURN 0.
+                    END.
                     hResult    = oHerstelBE:GetBonHerstel(iBonnr).
                     oBody      = ResultHandleToJson(hResult).
                     oItems     = oBody:GetJsonArray("items":u).
@@ -657,6 +667,7 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
         DEFINE VARIABLE oReserveBE   AS BonLijnReserveringBE   NO-UNDO.
         DEFINE VARIABLE oBevestigBE  AS BonLijnReserveringBevestigingBE NO-UNDO.
         DEFINE VARIABLE dDelta       AS DECIMAL                NO-UNDO.
+        DEFINE VARIABLE cUser        AS CHARACTER              NO-UNDO.
 
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
@@ -812,6 +823,7 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
             IF iSegCount EQ 2 THEN
             DO:
                 /* POST /bon/{bonnr}/herstel (create bon_herstel) */
+                HerstelBE:RequireWrite().
                 oReqBody   = GetJsonBody(poRequest).
                 oHerstelBE = NEW BonHerstelBE().
                 hResult    = oHerstelBE:CreateBonHerstel(iBonnr, oReqBody).
@@ -835,6 +847,12 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
                         hResult = oHerstelBE:TransitionToBesteld(iBonnr).
                     WHEN "hersteld":u THEN
                         hResult = oHerstelBE:TransitionToHersteld(iBonnr).
+                    WHEN "afkeur":u THEN DO:
+                        IF NOT AuthGuard:Check(poRequest, OUTPUT cUser) THEN RETURN 0.
+                        HerstelBE:RequireWrite().
+                        WriteJsonResponse(201, oHerstelBE:CreateAfkeur(iBonnr, GetJsonBody(poRequest), cUser)).
+                        RETURN 0.
+                    END.
                     OTHERWISE
                     DO:
                         WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
@@ -906,6 +924,7 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
             RETURN 0.
         END.
 
+        IF iSegCount GE 2 AND ENTRY(2, cRemainder, "/":u) EQ "herstel":u THEN HerstelBE:RequireWrite().
         oReqBody = GetJsonBody(poRequest).
 
         IF iSegCount EQ 1 THEN
@@ -926,11 +945,13 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
         iBonnr  = ParseBonnr(cRemainder).
         cEntry2 = ENTRY(2, cRemainder, "/":u).
 
-        IF iSegCount EQ 2 AND cEntry2 EQ "herstel":u THEN
+        IF cEntry2 EQ "herstel":u AND (iSegCount EQ 2 OR
+            (iSegCount EQ 3 AND ENTRY(3, cRemainder, "/":u) EQ "planning":u)) THEN
         DO:
             /* PUT /bon/{bonnr}/herstel (update non-status fields) */
             oHerstelBE = NEW BonHerstelBE().
-            hResult    = oHerstelBE:UpdateBonHerstel(iBonnr, oReqBody).
+            IF iSegCount EQ 3 THEN hResult = oHerstelBE:UpdatePlanning(iBonnr, oReqBody).
+            ELSE hResult = oHerstelBE:UpdateBonHerstel(iBonnr, oReqBody).
             oBody      = ResultHandleToJson(hResult).
             oItems     = oBody:GetJsonArray("items":u).
 

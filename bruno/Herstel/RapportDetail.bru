@@ -1,0 +1,25 @@
+meta {
+  name: RapportDetail
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/web/herstel/rapporten/{{herstelRapnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.rapnr: eq {{herstelRapnr}}
+}
+
+docs {
+  Use a confirmed read-only test report number. Returns the report object.
+}
