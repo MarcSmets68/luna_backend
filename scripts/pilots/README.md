@@ -91,6 +91,13 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
   orderlock, doet geen databasewijziging en verlaat de transactie met `UNDO`.
   Goedkeuring: `APPROVE LOCK <ordnr>/9999999 NO WRITE`. Gebruik dit
   vóór een eventuele sluiting van dezelfde bestelregel.
+- **Meerlevering weigeren:** serveer eerst deze branch met de nieuwe
+  saldo-validatie op MarcTest. Gebruik `Run-OntvangstPilot.ps1 -Ordnr 2169084
+  -Lijnnr 5000 -VerwachtOpen 19 -OverReceiptProbe`. De schrijfmodus stuurt
+  één aanvraag voor 20 tegen saldo 19 en vereist `400 Geleverd aantal is te
+  groot!`, een ongewijzigde snapshot en een 403 nadat schrijven weer uitstaat.
+  Goedkeuring: `APPROVE OVERRECEIPT 2169084/5000 20 OF 19 NO WRITE`.
+  Voer de schrijfmodus niet uit tegen de oude build: die kan wel boeken.
 
 Een push naar `main` (ook door een merge) start bij een geslaagde compile een
 deploy en herstart van MarcTest, ook als alleen deze map wijzigt. Stem de

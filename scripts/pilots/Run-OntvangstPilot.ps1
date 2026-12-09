@@ -9,7 +9,8 @@ param(
     [string]$Approval,
     [switch]$SluitRegel,
     [string]$SluitArtikel,
-    [switch]$LockProbe
+    [switch]$LockProbe,
+    [switch]$OverReceiptProbe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,11 +29,12 @@ $receipt = "$base/bestelorder/$Ordnr/lijn/$Lijnnr/ontvangst"
 $config = "$base/bestelorder/ontvangst-pick-config"
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $openText = $VerwachtOpen.ToString('0.##########', $culture)
-$receiptQty = if ($SluitRegel) { $VerwachtOpen } else { [decimal]1 }
+$receiptQty = if ($OverReceiptProbe) { [decimal]20 } elseif ($SluitRegel) { $VerwachtOpen } else { [decimal]1 }
 $qtyText = $receiptQty.ToString('0.##########', $culture)
 $payload = '{"aantal":' + $qtyText + ',"verwachtTeLeveren":' + $openText + '}'
 $probeLijnnr = 9999999
 $expectedApproval = if ($LockProbe) { "APPROVE LOCK $Ordnr/$probeLijnnr NO WRITE" }
+    elseif ($OverReceiptProbe) { 'APPROVE OVERRECEIPT 2169084/5000 20 OF 19 NO WRITE' }
     elseif ($SluitRegel) { "APPROVE CLOSE $Ordnr/$Lijnnr [$SluitArtikel] $qtyText OF $openText" }
     else { "APPROVE $Ordnr/$Lijnnr 1 OF $openText" }
 
@@ -285,6 +287,8 @@ function Assert-Preflight($Snapshot) {
     }
     if ($LockProbe) {
         Write-Result "Preflight passed: order $Ordnr; probe line $probeLijnnr absent. No receipt expected."
+    } elseif ($OverReceiptProbe) {
+        Write-Result "Preflight passed: $Ordnr/$Lijnnr; $openText open; expect HTTP 400 for $qtyText and no receipt."
     } else {
         $orderState = Get-OrderState $Snapshot
         Write-Result "Preflight passed: $openText open; free stock +$qtyText; EUR total=$($Snapshot['lever.euroBoeking']); order status=$orderState."
@@ -389,6 +393,9 @@ $sent = $false
 $probeStarted = $false
 $failed = $false
 try {
+    if ($OverReceiptProbe -and ($Ordnr -ne 2169084 -or $Lijnnr -ne 5000 -or $VerwachtOpen -ne 19 -or $SluitRegel -or $LockProbe)) {
+        Stop-Pilot 'Over-receipt probe is pinned to 2169084/5000, 20 of 19, in its own mode.'
+    }
     if (($SluitRegel -and $LockProbe) -or $VerwachtOpen -le 0 -or
         (-not ($SluitRegel -or $LockProbe) -and $VerwachtOpen -le 1) -or
         [decimal]::Parse($openText, $culture) -ne $VerwachtOpen) {
@@ -475,6 +482,14 @@ try {
         $stage = 'order lock probe'
         $probeStarted = $true
         Invoke-LockProbe
+    } elseif ($OverReceiptProbe) {
+        $stage = 'over-receipt probe'
+        $probeStarted = $true
+        $result = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body $payload
+        if ($result.Status -ne 400 -or $result.Data.error.message -cne 'Geleverd aantal is te groot!') {
+            Stop-Pilot 'Over-receipt did not return the exact rejection; it may have booked. Do not rerun.' $result
+        }
+        Write-Result 'Over-receipt POST returned HTTP 400: Geleverd aantal is te groot!'
     } else {
         $stage = 'one approved receipt'
         $sent = $true
@@ -526,15 +541,18 @@ try {
         }
     }
     if ($probeStarted) {
+        $probeName = if ($OverReceiptProbe) { 'Over-receipt probe' } else { 'Lock probe' }
         try {
             $after = Read-Snapshot 'AFTER'
             foreach ($key in (@($before.Keys) + @($after.Keys) | Sort-Object -Unique)) {
-                if ($before[$key] -cne $after[$key]) { Stop-Pilot "Unexpected lock-probe change at $key." }
+                if ($before.ContainsKey($key) -ne $after.ContainsKey($key) -or $before[$key] -cne $after[$key]) {
+                    Stop-Pilot "$probeName changed the snapshot at $key. Do not rerun."
+                }
             }
-            Write-Result 'Lock probe left the snapshot unchanged.'
+            Write-Result "$probeName left the snapshot unchanged."
         } catch {
             $failed = $true
-            Write-Result "STOP [after lock probe]: $(Safe-Error $_)"
+            Write-Result "STOP [after $probeName]: $(Safe-Error $_)"
         }
     }
     Remove-Variable -Name auth -ErrorAction SilentlyContinue
