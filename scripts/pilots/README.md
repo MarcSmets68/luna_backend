@@ -154,18 +154,19 @@ De eigen V12-reeksen wijzen de nieuwe nummers toe en de pilot drukt de
 werkelijk aangemaakte nummers af. Geen wijziging van bestaande dossiers,
 bonnen, facturen, voorraad, mail, shares of print. Beide saves zijn afzonderlijke
 transacties: na uitval tussen de twee kan het project al bestaan. Niet opnieuw
-starten zonder controle. De afsluitstap herstart dezelfde build met writes uit
-en verwacht HTTP 403 op beide POST- en PUT-routes.
+starten zonder controle. Beide herstarts wachten op `/web/test` met
+`databaseConnected=true` voor LunaNew. De afsluitstap herstart dezelfde build
+met writes uit en verwacht HTTP 403 op beide POST- en PUT-routes. Als het
+herstel faalt, blijft de oorspronkelijke fout zichtbaar naast de herstelmelding.
 
 Als herstel niet bevestigd is: houd MarcTest gereserveerd, controleer dat de
 deployed `scripts/luna-env.local` de vlag niet aan zet, en voer uit vanuit
 dezelfde pilot-worktree (geen eigen `scripts/luna-env.local`):
 
 ```powershell
-$env:PROJECT_PLAATSING_WRITES_ENABLED = 'false'
-. 'C:\LunaWEB - Workspace\luna_backend\scripts\Load-LunaEnv.ps1'
-$env:PROJECT_PLAATSING_WRITES_ENABLED = 'false'
-.\scripts\RestartMarcDev.ps1
+.\scripts\RestartMarcDev.ps1 -EnvFile 'C:\LunaWEB - Workspace\luna_backend\scripts\luna-env.local' -ProjectPlaatsingWritesEnabled false
+# Wacht op HTTP 200 en databaseConnected=true:
+Invoke-RestMethod http://127.0.0.1:8080/web/test
 .\scripts\pilots\Run-ProjectPlaatsingPilot.ps1 -Klnr $klnr -VerifyWritesOff -CredentialFile "$HOME\.luna-pilot-cred.xml"
 ```
 

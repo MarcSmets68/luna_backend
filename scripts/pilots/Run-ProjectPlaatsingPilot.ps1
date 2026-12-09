@@ -17,11 +17,11 @@ $envFile = Join-Path $backend 'scripts\luna-env.local'
 $restart = Join-Path $PSScriptRoot '..\RestartMarcDev.ps1'
 $loader = Join-Path $PSScriptRoot '..\Load-LunaEnv.ps1'
 $abl = Join-Path $PSScriptRoot '4-project-plaatsing-snapshot.p'
-$flag = 'PROJECT_PLAATSING_WRITES_ENABLED'
 $expected = "APPROVE CREATE PROJECT AND PLAATSING FOR $Klnr"
 $auth = @{}
 $cleanup = $false
-$prior = [Environment]::GetEnvironmentVariable($flag, 'Process')
+$pilotError = $null
+$cleanupError = $null
 
 function Assert-TestConfig {
     $section = ''
@@ -110,12 +110,28 @@ function Assert-Flag([bool]$Value) {
     }
 }
 
+function Wait-MarcTestReady {
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    do {
+        try {
+            $smoke = Invoke-Local Get 'test' 200
+            if ($smoke.database -cne 'LunaNew' -or $smoke.databaseConnected -isnot [bool] -or -not $smoke.databaseConnected) {
+                throw '/web/test did not confirm databaseConnected=true for LunaNew.'
+            }
+            Write-Host 'MarcTest restarted; /web/test HTTP 200, LunaNew databaseConnected=true.'
+            return
+        } catch { $lastSmokeError = $_.Exception.Message }
+        Start-Sleep -Seconds 2
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "MarcTest did not become ready after restart: $lastSmokeError"
+}
+
 function Restart-WithFlag([string]$Value) {
     Assert-TestConfig
     if ((Get-Stamp) -cne $stamp) { throw 'Deployment changed; do not restart from this pilot.' }
-    & { . $loader -EnvFile $envFile } *> $null
-    [Environment]::SetEnvironmentVariable($flag, $Value, 'Process')
-    & $restart -InstancePath $instance -AblApp MarcTest -HttpPort 8080 *> $null
+    & $restart -InstancePath $instance -AblApp MarcTest -HttpPort 8080 -EnvFile $envFile `
+        -ProjectPlaatsingWritesEnabled $Value *> $null
+    Wait-MarcTestReady
 }
 
 function Read-Snapshot([int]$Project, [int]$Plaatsing) {
@@ -217,14 +233,23 @@ try {
         if ($after[$key] -cne $expectedRows[$key]) { throw "After-snapshot mismatch for $key." }
     }
     Write-Host 'Read-only snapshot verified the target rows and line numbers.'
+} catch {
+    $pilotError = $_
 } finally {
     try {
         if ($cleanup) {
             try { Restart-WithFlag 'false'; Assert-Flag $false }
-            catch { throw 'URGENT: writes-off was not verified. Keep MarcTest reserved; restore writes off and verify both 403 checks manually.' }
+            catch { $cleanupError = $_ }
         }
     } finally {
-        [Environment]::SetEnvironmentVariable($flag, $prior, 'Process')
         $auth.Clear()
     }
 }
+
+if ($cleanupError) {
+    if (-not $pilotError) { $pilotError = $cleanupError }
+    $details = if ($pilotError.ErrorDetails) { $pilotError.ErrorDetails.Message } else { $pilotError.Exception.Message }
+    $pilotError.ErrorDetails = [Management.Automation.ErrorDetails]::new(
+        "$details`nURGENT: writes-off was not verified ($($cleanupError.Exception.Message)). Keep MarcTest reserved; restore writes off and verify both 403 checks manually.")
+}
+if ($pilotError) { $PSCmdlet.ThrowTerminatingError($pilotError) }
