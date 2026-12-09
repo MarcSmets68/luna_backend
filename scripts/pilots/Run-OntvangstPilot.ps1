@@ -58,7 +58,20 @@ function Stop-Pilot([string]$Message, [hashtable]$HttpResponse) {
 
 function Safe-Error($Record) {
     if ($Record.Exception.Data['PilotSafe']) { return $Record.Exception.Message }
-    return ('Unexpected ' + $Record.Exception.GetType().Name + '; raw message withheld.')
+    $errorType = $Record.Exception.GetType().Name
+    $cause = $Record.Exception.GetBaseException()
+    $reason = if ($cause -is [ComponentModel.Win32Exception]) {
+        "Windows process or I/O error (code $($cause.NativeErrorCode))."
+    } elseif ($cause -is [UnauthorizedAccessException]) {
+        'Access denied.'
+    } elseif ($cause -is [IO.FileNotFoundException] -or $cause -is [IO.DirectoryNotFoundException]) {
+        'Required file or directory not found.'
+    } elseif ($cause -is [IO.IOException]) {
+        "I/O error (HRESULT $($cause.HResult))."
+    } else {
+        "PowerShell operation failed ($($Record.CategoryInfo.Category); cause $($cause.GetType().Name))."
+    }
+    return "${errorType}: $reason Script line $($Record.InvocationInfo.ScriptLineNumber)."
 }
 
 function Assert-TestConfig {
@@ -319,29 +332,55 @@ function Invoke-LockProbe {
     }
     Write-Result 'Unlocked control: HTTP 404, Bestelregel niet gevonden.'
     $holder = Join-Path $PSScriptRoot '2b-ontvangst-lock.p'
-    $ready = Join-Path ([IO.Path]::GetTempPath()) ("luna-2b-lock-" + [guid]::NewGuid() + ".txt")
+    if (-not (Test-Path -LiteralPath $holder -PathType Leaf)) { Stop-Pilot 'Lock-holder ABL file is missing.' }
+    $ready = [IO.Path]::Combine([IO.Path]::GetTempPath(), ("luna-2b-lock-" + [guid]::NewGuid() + ".txt"))
     $process = [Diagnostics.Process]::new()
+    $step = 'start lock holder'
     try {
         $process.StartInfo.FileName = $ablExe
         $process.StartInfo.Arguments = "-b -p `"$holder`" -param `"$Ordnr|$ready`" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8"
+        $process.StartInfo.WorkingDirectory = $PSScriptRoot
         $process.StartInfo.EnvironmentVariables['DLC'] = 'C:\Progress\OpenEdge'
         $process.StartInfo.UseShellExecute = $false
         $process.StartInfo.CreateNoWindow = $true
+        $process.StartInfo.RedirectStandardOutput = $true
+        $process.StartInfo.RedirectStandardError = $true
+        $process.StartInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
+        $process.StartInfo.StandardErrorEncoding = [Text.Encoding]::UTF8
         if (-not $process.Start()) { Stop-Pilot 'Lock holder could not start.' }
+        $out = $process.StandardOutput.ReadToEndAsync()
+        $err = $process.StandardError.ReadToEndAsync()
+        $step = 'wait for ready signal'
         $deadline = [DateTime]::UtcNow.AddSeconds(12)
         $signal = ''
+        $readyError = ''
         while (-not $process.HasExited -and [DateTime]::UtcNow -lt $deadline) {
-            $signal = [string](Get-Content -LiteralPath $ready -Raw -ErrorAction SilentlyContinue)
+            try { $signal = [IO.File]::ReadAllText($ready, [Text.Encoding]::UTF8) } catch [IO.IOException] {
+                $signal = ''
+                $readyError = Safe-Error $_
+            }
             if ($signal.Trim() -ceq "LOCKED $Ordnr") { break }
             Start-Sleep -Milliseconds 100
         }
-        if ($process.HasExited -or $signal.Trim() -cne "LOCKED $Ordnr") { Stop-Pilot 'No active lock holder; no locked POST.' }
+        if ($process.HasExited) {
+            $codes = ''
+            if ([Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($out, $err), 2000)) {
+                $codes = ([regex]::Matches(($out.Result + $err.Result), '\((\d{2,6})\)') | ForEach-Object { $_.Groups[1].Value }) -join ','
+            }
+            Stop-Pilot "Lock holder exited before a locked POST (exit $($process.ExitCode); ABL codes: $codes)."
+        }
+        if ($signal.Trim() -cne "LOCKED $Ordnr") { Stop-Pilot "Ready signal timed out; no locked POST. $readyError" }
+        $step = 'check locked response'
         $locked = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
         if ($locked.Status -ne 409 -or $locked.Data.error.message -cne 'Bestelling is in gebruik. Probeer opnieuw.') {
             Stop-Pilot 'Probe did not return the exact order-lock 409.' $locked
         }
         Write-Result 'Locked probe: HTTP 409, Bestelling is in gebruik. Probeer opnieuw.'
+        $step = 'wait for lock release'
         if (-not $process.WaitForExit(35000) -or $process.ExitCode -ne 0) { Stop-Pilot 'Lock-holder exit was not verified.' }
+    } catch {
+        if ($_.Exception.Data['PilotSafe']) { throw }
+        Stop-Pilot "Lock holder ($step): $(Safe-Error $_)"
     } finally {
         try {
             if ($process.Id -and -not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
