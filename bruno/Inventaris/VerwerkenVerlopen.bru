@@ -1,0 +1,28 @@
+meta {
+  name: VerwerkenVerlopen
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{baseUrl}}/web/inventaris/verwerken
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"artnr":"{{inventarisArtnr}}","version":"0000000000000000000000000000000000000000"}
+}
+
+assert {
+  res.status: eq 409
+}
+
+docs {
+  Alleen met pilotvlag aan en bestaande staging. `{"error":{"code":"409","message":"Voorraad of telling is gewijzigd. Vernieuw de controle."}}`
+}

@@ -1,0 +1,24 @@
+meta {
+  name: Vergelijking
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/web/inventaris/vergelijking?groep=NOMA&aantalPerc=0&waardePerc=0
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  `{"items":[],"nextAfter":""}`. Gevulde regels bevatten de tellerregels, het verschil, beide percentages, review en een bevestigingsversie.
+}

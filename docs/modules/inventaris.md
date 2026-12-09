@@ -1,0 +1,16 @@
+# Deel 5 — Inventaris en voorraadcorrectie
+
+| V12 | Business Entity | Schrijft |
+| --- | --- | --- |
+| Invent.w:295–470,591–640; ImportScanner.p:25–62; CheckScan.p | PreviewCounts / SaveCounts | Per tellerlabel en SKU: bestaande `inventaris.aantal` optellen of een rij aanmaken. |
+| Invent2.w:583–676; LstVgl.w:474–532; LstInvent.w:927–1055 | CompareCounts / ApplyCount (hertelling) / StockList | Alleen bij bevestigde hertelling: staging voor de gekozen SKU vervangen door één rij met lege teller. |
+| InventStock.w:188–251 | ApplyCount (verwerking) | Vrije `artikel.aantal` uit staging; één `artlog` I bij delta, staging blijft staan. |
+| ArtStock.w:730–864; ArtStock2.w:488–595 | CorrectStock | Vrije `artikel.aantal`, optioneel magazijn, één `artlog` S met acteur, reden en actuele leveranciers- en kostgegevens. |
+
+Tellen vereist een geldige gebruiker; hertellen, verwerken en correctie zijn voorlopig beperkt tot beheerder (niveau 9). De afzonderlijke actie-rechten komen uit dezelfde config. Geen reset-, opschoon-, prijs-, BOM-, mail- of etiketpad. De browser leest een upload lokaal en stuurt telregels; geen toegang tot V12-spoolbestanden of verwijdermarkeringen. Scans ondersteunen een exact artikelnummer en de CheckScan-vormen (barcode, nummer of nummer-aantal in duizendsten); meerdere matches worden geweigerd. Telling gebruikt per scan het maximum van bestandshoeveelheid en gedecodeerd aantal.
+
+Een telbevestiging is atomair voor maximaal 50 SKU's; hertelling, verwerking en correctie zijn atomair **per SKU**. Afwezige staging telt niet als nul; expliciete nul wel. De vergelijking gebruikt de twee V12-percentages met AND; een ongedefinieerde nulbasis blijft zichtbaar voor controle. Verwerking laat reserveringen, winkel- en externe voorraad ongemoeid; `artlog.stock` telt alle vier buckets. De lijsten tonen levende voorraad, niet de telling; oude artikelen tellen voor nul mee in de waarde. Actuele `aprijs` is een indicatie in artikelmunt, geen wettelijke waardering of FX-conversie.
+
+Schrijvers nemen locks in de volgorde artikel → staging (waar van toepassing) → laatste artlog. De versies vergelijken de relevante per-teller staging, of de volledige geselecteerde telset, vrije voorraad en overige artikelvelden plus laatste artlognummer. Nummering volgt V12 (laatste + 1); een indexbotsing geeft 409 en rollback. V12 neemt niet dezelfde locks en kan staging toevoegen zonder de artikellock: gebruik één schrijvende route per selectie en sluit V12-telling voor de betrokken SKU's af vóór verwerking. Een versie is geen duurzame telronde, cutoff of exact-once sleutel. Nooit automatisch opnieuw sturen na onbekende uitkomst; controleer eerst.
+
+Bruno: `Inventaris/` bevat lezen, read-only preview, vlag-uit en afzonderlijke testfixtures. Vul `inventarisArtnr`, `inventarisScan`, `telVersion`, `inventarisVersion` en `artikelVersion` uitsluitend met geverifieerde testwaarden. Voer geen collectiebrede run met actieve writes uit.

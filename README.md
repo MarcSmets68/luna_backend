@@ -663,6 +663,28 @@ MarcTest-aliassen `/web/projecten` en `/web/plaatsingen` gebruikt de eigenaar
 [deel 4: velden, gedrag en uitstel](docs/modules/project-plaatsing.md) en
 [de testpilot](scripts/pilots/README.md#4-1-en-4-5-project-en-plaatsing).
 
+## Inventaris en voorraadcorrectie (deel 5)
+
+Voeg onder `[MarcTest.ROOT.WEB]` een vrije mapping toe:
+`handlerN=Luna.Web.InventarisHandler: /inventaris`.
+Alle routes vereisen een geldige sessie. Writes staan standaard uit
+(`INVENTARIS_WRITES_ENABLED=false`).
+
+| Route onder `/web/inventaris` | Doel |
+| --- | --- |
+| GET `/config` | Vlag en rechten |
+| GET `/artikel?artnr=...` of `/artikel?scan=...` | Exact artikel, voorraadbuckets en versie |
+| GET `/vergelijking` | Tellers, verschil boek minus telling; filters `groep`, `prefix`, `aantalPerc`, `waardePerc`, `after` |
+| GET `/lijst` | Live stock- of winkellijst; filters `mode` (stock of winkel), `groep`, `prefix`, `after` |
+| POST `/telpreview` | Alleen-lezen preview van hand- en scanregels |
+| POST `/tellen` | Voeg een bevestigde telling toe |
+| POST `/hertellen` | Vervang staging voor een bevestigd artikel |
+| POST `/verwerken` | Zet vrije voorraad vanuit staging en schrijf een I-beweging bij verschil |
+| POST `/correctie` | Corrigeer vrije voorraad en schrijf een S-beweging |
+
+Zie [deel 5](docs/modules/inventaris.md) en de
+[read-only preflight](scripts/pilots/README.md#5-inventaris-en-voorraadcorrectie).
+
 ## Klant CRUD (`/web/klant`)
 Full CRUD over a curated core subset of the `klant` (customer) table (~50
 fields in total; only identification, contact, address, financial and
