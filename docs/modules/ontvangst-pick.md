@@ -17,4 +17,6 @@ Een gedeeltelijke ontvangst zet de regel en bestelling op B zolang er saldo open
 
 Niet inbegrepen: scan-/werkbonvarianten, de interactieve herverdeling na voorraadontvangst en batch-pakbon-aanmaak conform V12. Zie ook de [DB-geblokkeerde lijst](../db-blocked-bugs-lunav12.md). Geen schemawijziging.
 
+Een ontvangst boven het actuele open saldo geeft 400 (`Geleverd aantal is te groot!`). Is het saldo intussen gewijzigd of blokkeert een nog uit te voeren verzending de hoeveelheid, dan geeft de API 409.
+
 Live alleen op LunaNew test 4500 via MarcTest. Geen live schrijfproef zonder akkoord op de concrete sleutels en aantallen.
