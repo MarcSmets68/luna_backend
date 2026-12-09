@@ -47,7 +47,20 @@ function Stop-Pilot([string]$Message, [hashtable]$HttpResponse) {
 
 function Safe-Error($Record) {
     if ($Record.Exception.Data['PilotSafe']) { return $Record.Exception.Message }
-    return ('Unexpected ' + $Record.Exception.GetType().Name + '; raw message withheld.')
+    $errorType = $Record.Exception.GetType().Name
+    $cause = $Record.Exception.GetBaseException()
+    $reason = if ($cause -is [ComponentModel.Win32Exception]) {
+        "Windows process or I/O error (code $($cause.NativeErrorCode))."
+    } elseif ($cause -is [UnauthorizedAccessException]) {
+        'Access denied.'
+    } elseif ($cause -is [IO.FileNotFoundException] -or $cause -is [IO.DirectoryNotFoundException]) {
+        'Required file or directory not found.'
+    } elseif ($cause -is [IO.IOException]) {
+        "I/O error (HRESULT $($cause.HResult))."
+    } else {
+        "PowerShell operation failed ($($Record.CategoryInfo.Category); cause $($cause.GetType().Name))."
+    }
+    return "${errorType}: $reason Script line $($Record.InvocationInfo.ScriptLineNumber)."
 }
 
 function Assert-TestConfig {
