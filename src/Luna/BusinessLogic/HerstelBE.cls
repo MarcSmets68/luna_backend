@@ -263,15 +263,16 @@ CLASS Luna.BusinessLogic.HerstelBE:
         DEFINE VARIABLE dDelta AS DECIMAL NO-UNDO.
         DEFINE VARIABLE iLijn AS INTEGER NO-UNDO.
         IF bRap.stock NE TRUE OR bRap.artnr EQ "" OR bRap.artnr EQ ? THEN RETURN.
-        FIND bArt WHERE bArt.artnr EQ bRap.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
-        IF LOCKED bArt THEN UNDO, THROW NEW AppError("Artikel is in gebruik.":u, 409).
-        IF NOT AVAILABLE bArt OR bArt.stock NE TRUE THEN RETURN.
-
         cDoc = "HER":u + STRING(bRap.rapnr, "999,9999":u).
         IF INDEX(cDoc, "*":u) GT 0 THEN UNDO, THROW NEW AppError("Rapportnummer past niet in het HER-journaal.":u, 409).
         FIND LAST bPrevious WHERE bPrevious.artnr EQ bRap.artnr AND bPrevious.docnr EQ cDoc
             AND (bPrevious.beweging EQ "V":u OR bPrevious.beweging EQ "A":u) NO-LOCK USE-INDEX artlog-x1 NO-ERROR.
         IF NOT plRelease AND (NOT AVAILABLE bPrevious OR bPrevious.beweging NE "V":u) THEN RETURN.
+        FIND bArt WHERE bArt.artnr EQ bRap.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+        IF LOCKED bArt THEN UNDO, THROW NEW AppError("Artikel is in gebruik.":u, 409).
+        IF plRelease AND (NOT AVAILABLE bArt OR bArt.stock NE TRUE) THEN RETURN.
+        IF NOT AVAILABLE bArt THEN
+            UNDO, THROW NEW AppError("Het artikel van de oorspronkelijke HER-boeking bestaat niet meer.":u, 409).
         IF plRelease AND AVAILABLE bPrevious AND bPrevious.beweging EQ "V":u THEN
             UNDO, THROW NEW AppError("Er bestaat al een niet-gecompenseerde HER-boeking voor dit rapport.":u, 409).
         IF plRelease AND (bRap.aantal EQ ? OR bRap.aantal LE 0 OR bArt.aantal EQ ?) THEN
