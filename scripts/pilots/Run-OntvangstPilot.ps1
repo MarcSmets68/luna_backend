@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory = $true)][ValidateRange(1, 9999999)][int]$Ordnr,
     [Parameter(Mandatory = $true)][ValidateRange(1, 2147483647)][int]$Lijnnr,
     [Parameter(Mandatory = $true)][decimal]$VerwachtOpen,
-    [switch]$RunApprovedWrite
+    [switch]$RunApprovedWrite,
+    [string]$CredentialFile,
+    [string]$Approval
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,7 +26,7 @@ $config = "$base/bestelorder/ontvangst-pick-config"
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $openText = $VerwachtOpen.ToString('0.##########', $culture)
 $payload = '{"aantal":1,"verwachtTeLeveren":' + $openText + '}'
-$approval = "APPROVE $Ordnr/$Lijnnr 1 OF $openText"
+$expectedApproval = "APPROVE $Ordnr/$Lijnnr 1 OF $openText"
 
 function Write-Result([string]$Message) {
     $line = [DateTime]::UtcNow.ToString('s') + 'Z ' + $Message
@@ -301,12 +303,29 @@ try {
 
     $stage = 'Marc approval and shared-runner hold'
     Write-Host "Continue only with Marc approval for $Ordnr/$Lijnnr, 1 of $openText, merged main deployed, and competing deploys and stock/supplier edits paused until the pilot completes."
-    if ((Read-Host "Type $approval to continue") -cne $approval) {
+    if (-not $PSBoundParameters.ContainsKey('Approval')) {
+        $Approval = Read-Host "Type $expectedApproval to continue"
+    }
+    if (-not [string]::Equals($Approval, $expectedApproval, [StringComparison]::Ordinal)) {
         Stop-Pilot 'No exact approval entered.'
     }
     $stage = 'local Luna login'
-    $kode = Read-Host 'MarcTest test account kode'
-    $secure = Read-Host 'MarcTest test account password' -AsSecureString
+    if ($PSBoundParameters.ContainsKey('CredentialFile')) {
+        try {
+            $credential = Import-Clixml -LiteralPath $CredentialFile -ErrorAction Stop
+        } catch {
+            Stop-Pilot 'Could not import the MarcTest credential file.'
+        }
+        if ($credential -isnot [PSCredential] -or [string]::IsNullOrWhiteSpace($credential.UserName) -or
+            $null -eq $credential.Password -or $credential.Password.Length -eq 0) {
+            Stop-Pilot 'Credential file must contain a PSCredential with a non-empty username and password.'
+        }
+        $kode = $credential.UserName
+        $secure = $credential.Password
+    } else {
+        $kode = Read-Host 'MarcTest test account kode'
+        $secure = Read-Host 'MarcTest test account password' -AsSecureString
+    }
     $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
         $body = @{ kode = $kode; password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } | ConvertTo-Json -Compress
@@ -319,7 +338,7 @@ try {
     } finally {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
         $secure.Dispose()
-        Remove-Variable -Name kode, secure, ptr, body, login -ErrorAction SilentlyContinue
+        Remove-Variable -Name credential, kode, secure, ptr, body, login -ErrorAction SilentlyContinue
     }
 
     $stage = 'recheck while writes are disabled'

@@ -22,10 +22,23 @@ Voorbeelden van alleen-lezen preflights vanuit deze map:
 De voorbeelden verwijzen naar eerdere pilotdoelen; na verwerking kan de
 preflight terecht stoppen. Gebruik `-RunApprovedWrite` pas na een geslaagde
 preflight en Marcs expliciete goedkeuring van de exacte regel of pakbon,
-hoeveelheid en effecten. Marc voert zelf de gevraagde `APPROVE`-tekst in.
+hoeveelheid en effecten. Geef de gevraagde `APPROVE`-tekst exact op.
 Houd MarcTest vrij van andere pilots en deployments tijdens de schrijfproef.
 De pilot controleert de identieke herhaling (409) en verifieert daarna dat
 schrijven weer uitstaat (403).
+
+Zonder interactieve invoer: geef `-Approval '<exacte APPROVE-tekst>'` en
+`-CredentialFile "$HOME\.luna-pilot-cred.xml"` op naast `-RunApprovedWrite`.
+Maak het inlogbestand vooraf op LH-BART aan onder hetzelfde Windows-account
+dat de pilot uitvoert:
+
+```powershell
+Get-Credential | Export-Clixml "$HOME\.luna-pilot-cred.xml"
+```
+
+Gebruik de MarcTest-gebruikerscode als gebruikersnaam. Windows beveiligt het
+wachtwoord met DPAPI voor die gebruiker op die machine. Bewaar het bestand
+buiten de repository. Zonder deze opties blijven de prompts beschikbaar.
 
 ## Alleen-lezen kandidaatzoekers
 

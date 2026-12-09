@@ -6,7 +6,9 @@ param(
     [string]$Datum = '2026-08-31',
     [int]$Lijnnr = 1,
     [decimal]$Aantal = 100,
-    [switch]$RunApprovedWrite
+    [switch]$RunApprovedWrite,
+    [string]$CredentialFile,
+    [string]$Approval
 )
 
 $ErrorActionPreference = 'Stop'
@@ -305,13 +307,32 @@ try {
 
     $stage = 'Marc approval and shared-runner hold'
     $qtyText = $Aantal.ToString('0.##########', $culture)
-    $approval = "APPROVE $Levnr [$Artnr] $Datum $Lijnnr $qtyText TO 2169045/5000 [LUX.FUR1.LENS-11-MAT]"
+    $expectedApproval = "APPROVE $Levnr [$Artnr] $Datum $Lijnnr $qtyText TO 2169045/5000 [LUX.FUR1.LENS-11-MAT]"
     Write-Host 'Proceed only after Marc approves this full shipment row and the effects shown above. Pause competing edits, other 2B use and all deployments until writes are off.'
-    if ((Read-Host "Type $approval to continue") -cne $approval) { Stop-Pilot 'No exact approval entered.' }
+    if (-not $PSBoundParameters.ContainsKey('Approval')) {
+        $Approval = Read-Host "Type $expectedApproval to continue"
+    }
+    if (-not [string]::Equals($Approval, $expectedApproval, [StringComparison]::Ordinal)) {
+        Stop-Pilot 'No exact approval entered.'
+    }
 
     $stage = 'local Luna login'
-    $kode = Read-Host 'MarcTest test account kode'
-    $secure = Read-Host 'MarcTest test account password' -AsSecureString
+    if ($PSBoundParameters.ContainsKey('CredentialFile')) {
+        try {
+            $credential = Import-Clixml -LiteralPath $CredentialFile -ErrorAction Stop
+        } catch {
+            Stop-Pilot 'Could not import the MarcTest credential file.'
+        }
+        if ($credential -isnot [PSCredential] -or [string]::IsNullOrWhiteSpace($credential.UserName) -or
+            $null -eq $credential.Password -or $credential.Password.Length -eq 0) {
+            Stop-Pilot 'Credential file must contain a PSCredential with a non-empty username and password.'
+        }
+        $kode = $credential.UserName
+        $secure = $credential.Password
+    } else {
+        $kode = Read-Host 'MarcTest test account kode'
+        $secure = Read-Host 'MarcTest test account password' -AsSecureString
+    }
     $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
         $body = @{ kode = $kode; password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } | ConvertTo-Json -Compress
@@ -323,7 +344,7 @@ try {
     } finally {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
         $secure.Dispose()
-        Remove-Variable -Name kode, secure, ptr, body, login -ErrorAction SilentlyContinue
+        Remove-Variable -Name credential, kode, secure, ptr, body, login -ErrorAction SilentlyContinue
     }
 
     $stage = 'recheck while writes are disabled'
