@@ -1,0 +1,25 @@
+meta {
+  name: ConfigUit
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/web/leveranciersprijslijst/config
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.writesEnabled: eq false
+}
+
+docs {
+  {"writesEnabled":false,"canCommit":true}
+}

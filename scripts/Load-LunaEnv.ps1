@@ -8,6 +8,8 @@
 param([string]$EnvFile = (Join-Path $PSScriptRoot "luna-env.local"))
 $allowed = @("AUTH_ENFORCE", "DEV_ENDPOINTS_ENABLED", "AUTH_EVERYONE_ADMIN", "GEMINI_API_KEY", "NPP_RESERVATIE_WRITES_ENABLED", "NPP_UITVOERING_WRITES_ENABLED", "PAKBON_FACTUUR_WRITES_ENABLED", "PROJECT_PLAATSING_WRITES_ENABLED", "INVENTARIS_WRITES_ENABLED", "HERSTEL_WRITES_ENABLED")
 
+$allowed += "LEVERANCIERSPRIJSLIJST_WRITES_ENABLED"
+
 if (Test-Path $envFile) {
     foreach ($line in Get-Content $envFile) {
         $line = $line.Trim()

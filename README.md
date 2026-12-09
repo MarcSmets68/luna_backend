@@ -730,6 +730,34 @@ schrijfrechten, voorraadmoment en formele bewijzen blijven onder voorbehoud
 van Marc's akkoord vóór schrijfuitrol. Zie de
 [read-only preflight](scripts/pilots/README.md#6-herstel).
 
+## Leveranciersprijslijst (deel 5-7)
+
+MarcTest-mapping onder `[MarcTest.ROOT.WEB]`, met een vrij handlernummer:
+`handlerN=Luna.Web.LeveranciersprijslijstHandler: /leveranciersprijslijst`.
+Alle routes vereisen een geldige sessie. Bevestigen vereist niveau 9 en
+`LEVERANCIERSPRIJSLIJST_WRITES_ENABLED=true`; standaard staat schrijven uit.
+
+| Route onder `/web/leveranciersprijslijst` | Doel |
+| --- | --- |
+| GET `/config` | Vlag en bevestigingsrecht |
+| GET `/voorzetsels` | Leverancier/prefix, optioneel `levnr`, `q` en `after` |
+| POST `/preview` | Alleen-lezen diff; JSON `levnr`, `voorzetsel`, `csv` en optioneel `regels` (bronnummers) |
+| POST `/commit` | Bevestig exact dezelfde invoer en selectie met de bijbehorende `previewToken` |
+
+Preview ondersteunt het V12-sjabloon zonder koprij, waarbij ontbrekende
+puntkommakolommen aan het einde leeg blijven (3–11 kolommen). Limiet:
+35.000 bronregels en 2 MB gedecodeerde CSV-inhoud per preview.
+Lege aankoopprijs wordt bij een ingevulde verkoopprijs afgeleid met de
+prefixkorting; ingevoerde nul blijft nul. Barcodes in Excel-notatie met
+`E+` worden geweigerd.
+Bestanden met fouten zijn niet bevestigbaar; kies maximaal 50 geldige regels
+per atomaire bevestiging. De selectie zelf krijgt een nieuwe preview.
+Bij 409: opnieuw controleren. Na een timeout: controleer de uitkomst vóór
+een nieuw verzoek. Draai nooit gelijktijdig een V12-import of automatische
+bestelling; de bestaande V12-markering en niet-unieke nummerindex bieden
+geen sluitende uitsluiting tegen alle V12-schrijvers.
+Zie [Bruno](bruno/Leveranciersprijslijst) voor voorbeelden.
+
 ## Klant CRUD (`/web/klant`)
 Full CRUD over a curated core subset of the `klant` (customer) table (~50
 fields in total; only identification, contact, address, financial and
