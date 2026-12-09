@@ -121,4 +121,8 @@ CLASS Luna.Web.ArtikelBeheerHandler INHERITS WebHandler:
     METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod(INPUT poRequest AS IWebRequest):
         RETURN Failure(405, "Deze methode is niet toegestaan.":u).
     END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotImplemented(INPUT poRequest AS IWebRequest):
+        RETURN Failure(501, "Niet geïmplementeerde methode.":u).
+    END METHOD.
 END CLASS.

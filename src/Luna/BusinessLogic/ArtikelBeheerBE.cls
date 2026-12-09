@@ -61,7 +61,7 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
         END.
     END METHOD.
 
-    METHOD PRIVATE JsonObject Fields(INPUT phArticle AS HANDLE):
+    METHOD PRIVATE JsonObject ReadArticleFields(INPUT phArticle AS HANDLE):
         DEFINE VARIABLE oFields AS JsonObject NO-UNDO.
         DEFINE VARIABLE hField AS HANDLE NO-UNDO.
         DEFINE VARIABLE cField AS CHARACTER NO-UNDO.
@@ -84,7 +84,7 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
         RETURN oFields.
     END METHOD.
 
-    METHOD PRIVATE CHARACTER Revision(INPUT phArticle AS HANDLE, INPUT poFields AS JsonObject):
+    METHOD PRIVATE CHARACTER BuildArticleRevision(INPUT phArticle AS HANDLE, INPUT poFields AS JsonObject):
         DEFINE VARIABLE cJson AS LONGCHAR NO-UNDO.
         DEFINE VARIABLE cSnapshot AS LONGCHAR NO-UNDO.
         DEFINE VARIABLE cRevision AS CHARACTER NO-UNDO.
@@ -98,10 +98,10 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE oFields AS JsonObject NO-UNDO.
         oResult = NEW JsonObject().
-        oFields = Fields(phArticle).
+        oFields = ReadArticleFields(phArticle).
         oResult:Add("artnr":u, STRING(phArticle:BUFFER-FIELD("artnr":u):BUFFER-VALUE)).
         oResult:Add("nummer":u, DECIMAL(phArticle:BUFFER-FIELD("nummer":u):BUFFER-VALUE)).
-        oResult:Add("revision":u, Revision(phArticle, oFields)).
+        oResult:Add("revision":u, BuildArticleRevision(phArticle, oFields)).
         oResult:Add("velden":u, oFields).
         RETURN oResult.
     END METHOD.
@@ -215,7 +215,7 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
                 FIND bSource WHERE bSource.artnr EQ cSource SHARE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bSource THEN UNDO, THROW NEW AppError("Bronartikel is in gebruik.":u, 409).
                 IF NOT AVAILABLE bSource THEN UNDO, THROW NEW AppError("Bronartikel niet gevonden.":u, 404).
-                IF cRevision EQ ? OR cRevision NE Revision(BUFFER bSource:HANDLE, Fields(BUFFER bSource:HANDLE)) THEN
+                IF cRevision EQ ? OR cRevision NE BuildArticleRevision(BUFFER bSource:HANDLE, ReadArticleFields(BUFFER bSource:HANDLE)) THEN
                     UNDO, THROW NEW AppError("Bronartikel is gewijzigd. Open het formulier opnieuw.":u, 409).
             END.
             CREATE bArticle.
@@ -265,7 +265,7 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
             FIND bArticle WHERE bArticle.artnr EQ pcArtnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bArticle THEN UNDO, THROW NEW AppError("Artikel is in gebruik.":u, 409).
             IF NOT AVAILABLE bArticle THEN UNDO, THROW NEW AppError("Artikel niet gevonden.":u, 404).
-            IF cRevision EQ ? OR cRevision NE Revision(BUFFER bArticle:HANDLE, Fields(BUFFER bArticle:HANDLE)) THEN
+            IF cRevision EQ ? OR cRevision NE BuildArticleRevision(BUFFER bArticle:HANDLE, ReadArticleFields(BUFFER bArticle:HANDLE)) THEN
                 UNDO, THROW NEW AppError("Stamdata is gewijzigd. Open het formulier opnieuw.":u, 409).
             ApplyFields(oFields, BUFFER bArticle).
             VALIDATE bArticle.
