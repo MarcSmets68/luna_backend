@@ -24,6 +24,22 @@ preflight terecht stoppen. Gebruik `-RunApprovedWrite` pas na een geslaagde
 preflight en Marcs expliciete goedkeuring van de exacte regel of pakbon,
 hoeveelheid en effecten. Geef de gevraagde `APPROVE`-tekst exact op.
 Houd MarcTest vrij van andere pilots en deployments tijdens de schrijfproef.
+Gebruik een aparte worktree op vertrouwde `main`, buiten de CI-checkout.
+De pilots gebruiken de restart- en loader-scripts uit dezelfde worktree en
+controleren hun hashes. Het bestaande MarcTest-configuratiebestand en de
+gecompileerde build blijven op hun vaste locaties. Maak geen
+`scripts/luna-env.local` in de pilotworktree en werk de worktree niet bij
+tijdens een pilot.
+
+```powershell
+git fetch origin
+git worktree add -b pilots-main C:\Users\Marc\pilots-wt origin/main
+git -C C:\Users\Marc\pilots-wt pull --ff-only
+Set-Location C:\Users\Marc\pilots-wt\scripts\pilots
+```
+
+Als de pilotfix nog niet op `main` staat, gebruik dan een aparte worktree
+met de gecontroleerde pilotcommit; gebruik nooit de CI-checkout.
 De pilot controleert de identieke herhaling (409) en verifieert daarna dat
 schrijven weer uitstaat (403).
 
@@ -73,7 +89,7 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
   eerst 404, met de tijdelijke orderlock 409, na vrijgave weer 404. Het
   bijhorende ABL-programma `2b-ontvangst-lock.p` neemt kort een exclusieve
   orderlock, doet geen databasewijziging en verlaat de transactie met `UNDO`.
-  Goedkeuring: `APPROVE LOCK <ordnr>/2147483647 NO WRITE`. Gebruik dit
+  Goedkeuring: `APPROVE LOCK <ordnr>/9999999 NO WRITE`. Gebruik dit
   vóór een eventuele sluiting van dezelfde bestelregel.
 
 Een push naar `main` (ook door een merge) start bij een geslaagde compile een
