@@ -1,0 +1,28 @@
+meta {
+  name: HertellenFixture
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/web/inventaris/hertellen
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"artnr":"{{inventarisArtnr}}","aantal":0,"version":"{{inventarisVersion}}"}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Alleen goedgekeurde pilot 4500. Antwoord: artikelstand (ongewijzigd), `"geteld":0,"delta":0`.
+}

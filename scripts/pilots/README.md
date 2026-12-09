@@ -223,3 +223,19 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
 Een push naar `main` (ook door een merge) start bij een geslaagde compile een
 deploy en herstart van MarcTest, ook als alleen deze map wijzigt. Stem de
 merge af met wie MarcTest gebruikt.
+
+## 5 Inventaris en voorraadcorrectie
+
+Gebruik een apart pilot-worktree op LH-BART. Compileer de branch, zet de
+MarcTest-handler voor `/inventaris` (zie root README) en serveer de branch
+met `INVENTARIS_WRITES_ENABLED` uit. Controleer met:
+
+```powershell
+./scripts/pilots/Run-InventarisReadOnly.ps1 -Artnr '<bevestigde test-SKU>' -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml'
+```
+
+De preflight controleert de DB-configuratie vóór HTTP, pint de uitgerolde
+r-code en listener, leest config, artikel, vergelijking en beide lijsten,
+en controleert de uitvlag opnieuw. Met `-Scan` kan ook een geselecteerde
+scan worden geverifieerd. Naast login worden alleen GET-verzoeken gestuurd;
+de scriptmodus kan geen telling of voorraad boeken.

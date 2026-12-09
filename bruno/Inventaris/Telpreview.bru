@@ -1,0 +1,28 @@
+meta {
+  name: Telpreview
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/web/inventaris/telpreview
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"teller":"TST","regels":[{"artnr":"{{inventarisArtnr}}","aantal":0},{"scan":"{{inventarisScan}}","aantal":2}]}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  `{"items":[{"teller":"TST","artnr":"PILOT","aantal":2,"bestaat":false,"huidig":0,"nieuw":2,"version":"...","omschrijving":"Testartikel"}],"fouten":[]}`
+}

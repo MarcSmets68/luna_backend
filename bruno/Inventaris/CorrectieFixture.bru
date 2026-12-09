@@ -1,0 +1,28 @@
+meta {
+  name: CorrectieFixture
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/web/inventaris/correctie
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"artnr":"{{inventarisArtnr}}","type":"=","aantal":0,"opm":"Test voorraadcontrole","version":"{{artikelVersion}}"}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Alleen goedgekeurde pilot 4500. Antwoord: artikelstand, `"vrij":0,"delta":-2,"version":"..."` bij vrije voorraad 2.
+}

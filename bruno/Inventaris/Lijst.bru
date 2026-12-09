@@ -1,0 +1,24 @@
+meta {
+  name: Lijst
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/web/inventaris/lijst?groep=NOMA&mode=stock
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  `{"items":[],"nextAfter":""}`. Gevulde regels bevatten lijstAantal en lijstWaarde per munteenheid.
+}

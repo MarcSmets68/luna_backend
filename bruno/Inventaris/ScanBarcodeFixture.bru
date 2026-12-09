@@ -1,0 +1,25 @@
+meta {
+  name: Scan — barcode met koppelteken
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/web/inventaris/artikel?scan={{inventarisScan}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.artnr: eq {{inventarisArtnr}}
+}
+
+docs {
+  `{ "artnr": "{{inventarisArtnr}}", "omschrijving": "Testartikel met opgeslagen barcode" }`
+}

@@ -1,0 +1,28 @@
+meta {
+  name: VerwerkenFixture
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/web/inventaris/verwerken
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"artnr":"{{inventarisArtnr}}","version":"{{inventarisVersion}}"}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Alleen goedgekeurde pilot 4500. Antwoord: artikelstand, ` "geteld":0,"delta":-2` voor een expliciete nultelling bij vrije voorraad 2.
+}

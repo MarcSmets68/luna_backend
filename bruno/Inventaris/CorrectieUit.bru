@@ -1,0 +1,28 @@
+meta {
+  name: CorrectieUit
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/web/inventaris/correctie
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 403
+}
+
+docs {
+  `{"error":{"code":"403","message":"Inventariswrites zijn uitgeschakeld."}}`
+}

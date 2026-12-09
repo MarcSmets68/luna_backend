@@ -1,0 +1,24 @@
+meta {
+  name: Artikel
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/inventaris/artikel?artnr={{inventarisArtnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  `{ "artnr": "PILOT", "omschrijving": "Testartikel", "groep": "NOMA", "magazijn": "", "vrij": 2, "gereserveerd": 1, "winkel": 0, "extern": 0, "totaalStock": 3, "aprijs": 3, "munt": "EUR", "oud": false, "laatsteLijnnr": 2, "version": "{{inventarisVersion}}" }`
+}
