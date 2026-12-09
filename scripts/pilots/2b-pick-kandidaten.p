@@ -7,6 +7,7 @@ DEFINE BUFFER bVerzending FOR verzending.
 DEFINE BUFFER bLever FOR lever.
 DEFINE BUFFER bBon FOR bon.
 DEFINE BUFFER bBonLijn FOR bonlijn.
+DEFINE BUFFER bTekstLijn FOR bonlijn.
 DEFINE BUFFER bProd FOR bonlijn_productie.
 DEFINE BUFFER bArt FOR artikel.
 DEFINE BUFFER bBasis FOR artikel.
@@ -55,6 +56,7 @@ DEFINE VARIABLE iKlant AS INTEGER NO-UNDO.
 DEFINE VARIABLE lReserved AS LOGICAL NO-UNDO.
 DEFINE VARIABLE iBookable AS INTEGER NO-UNDO.
 DEFINE VARIABLE iNotReserved AS INTEGER NO-UNDO.
+DEFINE VARIABLE iOpenText AS INTEGER NO-UNDO.
 lReserved = NUM-ENTRIES(SESSION:PARAMETER) EQ 2 AND ENTRY(1, SESSION:PARAMETER) EQ "reservatie".
 iMax = INTEGER(ENTRY(IF lReserved THEN 2 ELSE 1, SESSION:PARAMETER)) NO-ERROR.
 IF iMax EQ ? OR iMax LE 0 THEN iMax = 5000.
@@ -98,6 +100,12 @@ FOR EACH bPakbon NO-LOCK WHERE bPakbon.paknr GE 1 USE-INDEX pakbon-x1 BY bPakbon
             iNotReserved = iNotReserved + 1.
             NEXT PakScan.
         END.
+        IF lReserved AND CAN-FIND(FIRST bTekstLijn WHERE bTekstLijn.bonnr EQ bBonLijn.bonnr
+            AND bTekstLijn.lijnnr NE bBonLijn.lijnnr AND bTekstLijn.stempel NE "D"
+            AND (bTekstLijn.kolomtitel OR bTekstLijn.infolijn) NO-LOCK) THEN DO:
+            iOpenText = iOpenText + 1.
+            NEXT PakScan.
+        END.
 
         IF iBon NE bBonLijn.bonnr OR iBonLijn NE bBonLijn.lijnnr THEN
             ASSIGN iBon = bBonLijn.bonnr iBonLijn = bBonLijn.lijnnr dRest = bBonLijn.te-leveren.
@@ -120,4 +128,4 @@ END.
 IF iCount EQ 0 THEN PUT UNFORMATTED "Geen kandidaten in dit bereik." SKIP.
 PUT UNFORMATTED SKIP "Gescand=" MINIMUM(iScanned, iMax) " gevalideerdOfGefactureerd=" iGevalideerd
     " ongeldigeKoppeling=" iKoppeling " geenBoekbareLijnen=" iGeenLijnen " klantOntbreekt=" iKlant SKIP.
-IF lReserved THEN PUT UNFORMATTED "geenEnkeleGewoneReservatie=" iNotReserved SKIP.
+IF lReserved THEN PUT UNFORMATTED "geenEnkeleGewoneReservatie=" iNotReserved " openTekstregels=" iOpenText SKIP.
