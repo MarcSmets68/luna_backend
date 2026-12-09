@@ -314,6 +314,7 @@ CLASS Luna.BusinessLogic.FactuurBE:
         EMPTY TEMP-TABLE ttFactuur.
 
         DO TRANSACTION:
+            Luna.BusinessLogic.PakbonFactuurBE:LockStandalone(piFacnr).
             FIND FIRST factuur EXCLUSIVE-LOCK
                 WHERE factuur.facnr EQ piFacnr
                   AND factuur.type EQ TRUE NO-WAIT NO-ERROR.
@@ -343,6 +344,7 @@ CLASS Luna.BusinessLogic.FactuurBE:
     METHOD PUBLIC VOID DeleteFactuur( INPUT piFacnr AS INTEGER ):
 
         DO TRANSACTION:
+            Luna.BusinessLogic.PakbonFactuurBE:LockStandalone(piFacnr).
             FIND FIRST factuur EXCLUSIVE-LOCK
                 WHERE factuur.facnr EQ piFacnr
                   AND factuur.type EQ TRUE NO-WAIT NO-ERROR.

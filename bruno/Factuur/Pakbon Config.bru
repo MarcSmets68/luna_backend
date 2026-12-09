@@ -1,0 +1,21 @@
+meta {
+  name: Pakbon Config
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/pakbon/config
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+docs {
+  Voorbeeld HTTP 200: `{"writesEnabled":false,"proformaEnabled":true}`.
+  Alleen lezen. IDs zijn synthetische voorbeelden.
+}

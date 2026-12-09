@@ -1,0 +1,26 @@
+meta {
+  name: Pakbon annuleer-betaling
+  type: http
+  seq: 30
+}
+
+post {
+  url: {{baseUrl}}/web/factuur/{{pilotFacnr}}/pakbon/annuleer-betaling
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {}
+}
+
+docs {
+  Voorbeeld HTTP 200: `{"facnr":91001,"stempel":"V","proforma":false}`.
+  Schrijft gegevens. Alleen handmatig met een vooraf goedgekeurde synthetische testfixture, nooit als collectie-run. Uitgeschakelde writes: 403.
+}

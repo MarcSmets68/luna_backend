@@ -72,6 +72,7 @@ CLASS Luna.BusinessLogic.FacLijnBE:
         FIELD uRef         AS CHARACTER SERIALIZE-NAME "uRef":u
         FIELD paknr        AS INTEGER   SERIALIZE-NAME "paknr":u
         FIELD bonnr        AS INTEGER   SERIALIZE-NAME "bonnr":u
+        FIELD blijnnr      AS INTEGER   SERIALIZE-NAME "blijnnr":u
         FIELD klnr         AS INTEGER   SERIALIZE-NAME "klnr":u
         FIELD groepnr      AS INTEGER   SERIALIZE-NAME "groepnr":u
         FIELD magazijn     AS CHARACTER SERIALIZE-NAME "magazijn":u
@@ -122,6 +123,7 @@ CLASS Luna.BusinessLogic.FacLijnBE:
             pbTt.uRef         = pbFacLijn.u-ref
             pbTt.paknr        = pbFacLijn.paknr
             pbTt.bonnr        = pbFacLijn.bonnr
+            pbTt.blijnnr      = pbFacLijn.blijnnr
             pbTt.klnr         = pbFacLijn.klnr
             pbTt.groepnr      = pbFacLijn.groepnr
             pbTt.magazijn     = pbFacLijn.magazijn
@@ -239,6 +241,7 @@ CLASS Luna.BusinessLogic.FacLijnBE:
             UNDO, THROW NEW Progress.Lang.AppError("lijnnr must be a positive integer":u, 400).
 
         DO TRANSACTION:
+            Luna.BusinessLogic.PakbonFactuurBE:LockStandalone(piFacnr).
             FIND FIRST faclijn EXCLUSIVE-LOCK
                 WHERE faclijn.facnr EQ piFacnr
                   AND faclijn.lijnnr EQ iLijnnr NO-WAIT NO-ERROR.
@@ -281,6 +284,7 @@ CLASS Luna.BusinessLogic.FacLijnBE:
         EMPTY TEMP-TABLE ttFacLijn.
 
         DO TRANSACTION:
+            Luna.BusinessLogic.PakbonFactuurBE:LockStandalone(piFacnr).
             FIND FIRST faclijn EXCLUSIVE-LOCK
                 WHERE faclijn.facnr EQ piFacnr
                   AND faclijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
@@ -312,6 +316,7 @@ CLASS Luna.BusinessLogic.FacLijnBE:
         EnsureFactuurExists( piFacnr ).
 
         DO TRANSACTION:
+            Luna.BusinessLogic.PakbonFactuurBE:LockStandalone(piFacnr).
             FIND FIRST faclijn EXCLUSIVE-LOCK
                 WHERE faclijn.facnr EQ piFacnr
                   AND faclijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
