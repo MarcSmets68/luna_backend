@@ -21,9 +21,11 @@ DEFINE VARIABLE iBom AS INTEGER NO-UNDO.
 DEFINE VARIABLE iVerz AS INTEGER NO-UNDO.
 DEFINE VARIABLE iValue AS INTEGER NO-UNDO.
 DEFINE VARIABLE dEuro AS DECIMAL NO-UNDO.
+DEFINE VARIABLE lSluiten AS LOGICAL NO-UNDO.
 
 IF SESSION:PARAMETER NE "" AND SESSION:PARAMETER NE ? THEN DO:
-    iMax = INTEGER(SESSION:PARAMETER) NO-ERROR.
+    lSluiten = NUM-ENTRIES(SESSION:PARAMETER) EQ 2 AND ENTRY(1, SESSION:PARAMETER) EQ "sluiten".
+    iMax = INTEGER(ENTRY(IF lSluiten THEN 2 ELSE 1, SESSION:PARAMETER)) NO-ERROR.
     IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iMax EQ ? OR iMax LE 0 THEN DO:
         PUT UNFORMATTED "Gebruik -param met een positief aantal bestellingen." SKIP.
         RETURN.
@@ -32,7 +34,7 @@ END.
 
 SESSION:NUMERIC-FORMAT = "AMERICAN".
 PUT UNFORMATTED "Gewone ontvangst: maximaal 5 kandidaten uit de " iMax
-    " recentste bestellingen; 1 stuk met restsaldo." SKIP.
+    " recentste bestellingen; " (IF lSluiten THEN "regels met precies 1 open om te sluiten." ELSE "1 stuk met restsaldo.") SKIP.
 
 OrderScan:
 FOR EACH bOrder NO-LOCK WHERE bOrder.ordnr GE 1 USE-INDEX order-x1 BY bOrder.ordnr DESCENDING:
@@ -65,7 +67,8 @@ FOR EACH bOrder NO-LOCK WHERE bOrder.ordnr GE 1 USE-INDEX order-x1 BY bOrder.ord
         iLines = iLines + 1.
         IF bLijn.lijnnr EQ ? OR bLijn.lijnnr LE 0 OR bLijn.stempel EQ "D" OR bLijn.stempel EQ ?
             OR bLijn.stempel EQ "?" OR bLijn.artnr EQ "" OR bLijn.artnr EQ ? OR bLijn.artnr EQ "?"
-            OR bLijn.aantal EQ 0 OR bLijn.aantal EQ ? OR bLijn.te-leveren EQ ? OR bLijn.te-leveren LE 1 THEN DO:
+            OR bLijn.aantal EQ 0 OR bLijn.aantal EQ ? OR bLijn.te-leveren EQ ?
+            OR (IF lSluiten THEN bLijn.te-leveren NE 1 ELSE bLijn.te-leveren LE 1) THEN DO:
             iLine = iLine + 1.
             NEXT.
         END.

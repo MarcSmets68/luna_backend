@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory = $true)][ValidateRange(1, 9999999)][int]$Paknr,
     [switch]$RunApprovedWrite,
     [string]$CredentialFile,
-    [string]$Approval
+    [string]$Approval,
+    [string]$ReservedTarget
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,9 @@ $pick = "$base/pakbon/$Paknr/validatie"
 $config = "$base/bestelorder/ontvangst-pick-config"
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $payload = '{}'
-$expectedApproval = "APPROVE $Paknr/1000 TRI.89800255 1 OVERDELIVERY"
+$reserved = $PSBoundParameters.ContainsKey('ReservedTarget')
+$expectedApproval = if ($reserved) { "APPROVE RESERVED $Paknr $ReservedTarget 1" }
+    else { "APPROVE $Paknr/1000 TRI.89800255 1 OVERDELIVERY" }
 
 function Write-Result([string]$Message) {
     $line = [DateTime]::UtcNow.ToString('s') + 'Z ' + $Message
@@ -192,7 +195,7 @@ function Read-Snapshot([string]$Label) {
         }
         $data = @{}
         foreach ($line in $lines) {
-            if ($line -match '^((?:pak|paklijn|line|bon|bonlijn|target|artikel|artlog|klant|sys|gate)\.[A-Za-z0-9.]+)=(.*)$') {
+            if ($line -match '^(today|(?:pak|paklijn|line|bon|bonlijn|target|artikel|artlog|klant|sys|gate)\.[A-Za-z0-9.]+)=(.*)$') {
                 if ($data.ContainsKey($Matches[1])) { Stop-Pilot 'ABL snapshot returned a duplicate key.' }
                 $data[$Matches[1]] = $Matches[2].TrimEnd()
                 Write-Result "$Label $line"
@@ -213,6 +216,10 @@ function Number($Snapshot, [string]$Key) {
 
 function Assert-Preflight($Snapshot) {
     if ($Snapshot['gate.issue']) { Stop-Pilot $Snapshot['gate.issue'] }
+    if ($reserved) {
+        Assert-ReservedPreflight $Snapshot
+        return
+    }
     if ($Paknr -ne 2164277 -or (Number $Snapshot 'pak.nr') -ne $Paknr -or
         (Number $Snapshot 'pak.klnr') -ne 10289 -or (Number $Snapshot 'bon.klnr') -ne 10289 -or
         (Number $Snapshot 'klant.nr') -ne 10289 -or $Snapshot['pak.validatie'] -cne 'false' -or
@@ -249,6 +256,43 @@ function Assert-Preflight($Snapshot) {
     Write-Result "Preflight passed: one unit overdelivery, free stock -1, no artlog or customer delta, order status=$state, compleet=$complete, printBijlage=$print."
 }
 
+function Assert-ReservedPreflight($Snapshot) {
+    $pakLine = Number $Snapshot 'line.paklijnnr'
+    $bon = Number $Snapshot 'line.bonnr'
+    $bonLine = Number $Snapshot 'line.bonlijnnr'
+    $customer = Number $Snapshot 'pak.klnr'
+    $article = $Snapshot['line.artnr']
+    if ("$pakLine|$bon|$bonLine|$customer|$article" -cne $ReservedTarget -or
+        (Number $Snapshot 'pak.nr') -ne $Paknr -or (Number $Snapshot 'bon.nr') -ne $bon -or
+        (Number $Snapshot 'bon.klnr') -ne $customer -or (Number $Snapshot 'klant.nr') -ne $customer -or
+        $Snapshot['target.artnr'] -cne $article -or $Snapshot['artikel.nr'] -cne $article -or
+        $Snapshot['pak.validatie'] -cne 'false' -or (Number $Snapshot 'pak.facnr') -ne 0 -or
+        (Number $Snapshot 'gate.bookable') -ne 1 -or $Snapshot['gate.probeAbsent'] -cne 'true' -or
+        $Snapshot['target.status'] -cnotin @('O','V','B') -or
+        $Snapshot['target.kolomtitel'] -cne 'false' -or $Snapshot['target.infolijn'] -cne 'false' -or
+        $Snapshot['target.subtotaal'] -cne 'false') {
+        Stop-Pilot 'Reserved target does not match exactly one unvalidated, uninvoiced, bookable line.'
+    }
+    foreach ($key in @('line.aantal','target.open','target.gereserv','target.effectief')) {
+        if ((Number $Snapshot $key) -ne 1) { Stop-Pilot "Expected exactly one unit at $key." }
+    }
+    if ($Snapshot['target.swEffectief'] -cne 'true' -or $Snapshot['artikel.stock'] -cne 'true' -or
+        $Snapshot['artikel.soort'] -cne 'false' -or $Snapshot['artikel.ledAlu'] -cnotin @('', '?') -or
+        (Number $Snapshot 'artikel.gereserveerd') -lt 1 -or (Number $Snapshot 'gate.openText') -ne 0 -or
+        (Number $Snapshot 'gate.structureClosures') -ne 0 -or
+        $Snapshot['gate.expectedComplete'] -cnotin @('true','false') -or $Snapshot['sys.bijlage'] -cnotin @('true','false') -or
+        @($Snapshot.Keys | Where-Object { $_ -match '^paklijn\.\d+$' -and $Snapshot[$_] -cnotmatch '\|(true|false)$' }).Count) {
+        Stop-Pilot 'Reserved pick requires effective plain stock, no structural closures, and verifiable pakbon flags.'
+    }
+    foreach ($key in @('target.afgehaald',"bonlijn.$bonLine.afgehaald",'artikel.aantal','artikel.winkel',
+            'artikel.xAantal','artikel.xGereserveerd','artikel.besteldKl','artikel.pbesteldKl','klant.besteld',
+            'artlog.last','gate.klantDeltaBasis')) { $null = Number $Snapshot $key }
+    if (-not $Snapshot.ContainsKey("bonlijn.$bonLine") -or -not $Snapshot.ContainsKey("bonlijn.$bonLine.status")) {
+        Stop-Pilot 'Linked order line snapshot incomplete.'
+    }
+    Write-Result "Preflight passed: one reserved unit; no free stock change, article reservation and besteld-kl -1, one V log, customer besteld delta=$(-(Number $Snapshot 'gate.klantDeltaBasis')); compleet=$($Snapshot['gate.expectedComplete'])."
+}
+
 function Assert-Unchanged($Before, $Now) {
     foreach ($key in (@($Before.Keys) + @($Now.Keys) | Sort-Object -Unique)) {
         if ($Before[$key] -cne $Now[$key]) { Stop-Pilot "Snapshot drift at $key. No new pick POST." }
@@ -266,6 +310,49 @@ function Assert-After($Before, $After) {
         'artikel.aantal' = (Number $Before 'artikel.aantal') - 1;
         'target.afgehaald' = 0; 'bonlijn.1000.afgehaald' = 0
     }
+    if ($reserved) {
+        $line = 'bonlijn.' + (Number $Before 'line.bonlijnnr')
+        $expected.Remove('bonlijn.1000.status')
+        $numeric.Remove('bonlijn.1000.afgehaald')
+        $expected["$line.status"] = 'D'
+        $numeric["$line.afgehaald"] = 0
+        $numeric['artikel.aantal'] = Number $Before 'artikel.aantal'
+        $numeric['artikel.gereserveerd'] = (Number $Before 'artikel.gereserveerd') - 1
+        $numeric['artikel.besteldKl'] = (Number $Before 'artikel.besteldKl') - 1
+        $numeric['klant.besteld'] = (Number $Before 'klant.besteld') - (Number $Before 'gate.klantDeltaBasis')
+        $numeric['gate.klantDeltaBasis'] = 0
+        $numeric['target.open'] = 0
+        $numeric['target.gereserv'] = 0
+        $numeric['target.effectief'] = 0
+        $numeric['artlog.last'] = (Number $Before 'artlog.last') + 1
+        $lineParts = $Before[$line].Split('|')
+        $newParts = ([string]$After[$line]).Split('|')
+        if ($lineParts.Count -ne 6 -or $newParts.Count -ne 6 -or
+            $newParts[0] -cne $lineParts[0] -or $newParts[4] -cne $lineParts[4] -or $newParts[5] -cne $lineParts[5]) {
+            Stop-Pilot 'Unexpected linked order line metadata after reserved pick.'
+        }
+        foreach ($i in 1..3) {
+            if ((Number @{ value = $newParts[$i] } 'value') -ne 0) { Stop-Pilot 'Order line quantities did not clear.' }
+        }
+        $expected[$line] = $After[$line]
+        $newKey = 'artlog.' + $numeric['artlog.last']
+        $new = ([string]$After[$newKey]).Split('|')
+        $doc = $new[2] -replace '[., ]'
+        $stock = (Number $After 'artikel.aantal') + (Number $After 'artikel.gereserveerd') +
+            (Number $After 'artikel.winkel') + (Number $After 'artikel.xAantal')
+        if ($new.Count -ne 6 -or $new[0] -cne 'V' -or (Number @{ value = $new[1] } 'value') -ne -1 -or
+            $doc -cnotmatch '^PAK[0-9]{1,7}$' -or [int]$doc.Substring(3) -ne $Paknr -or
+            (Number @{ value = $new[3] } 'value') -ne (Number $Before 'pak.klnr') -or
+            $new[4] -cne $After['today'] -or (Number @{ value = $new[5] } 'value') -ne $stock) {
+            Stop-Pilot 'Reserved pick did not produce the expected single V artlog with quantity -1.'
+        }
+        $expected[$newKey] = $After[$newKey]
+        $oldLogs = @($Before.Keys | Where-Object { $_ -match '^artlog\.\d+$' } | Sort-Object { [int]($_ -replace '^artlog\.') })
+        if ($oldLogs.Count -eq 3) {
+            if ($After.ContainsKey($oldLogs[0])) { Stop-Pilot 'Artlog window did not shift by one.' }
+            $expected[$oldLogs[0]] = $null
+        }
+    }
     $keys = @(@($Before.Keys) + @($After.Keys) + @($expected.Keys) + @($numeric.Keys) | Sort-Object -Unique)
     foreach ($key in $keys) {
         if ($Before[$key] -cne $After[$key]) { Write-Result "DIFF ${key}: $($Before[$key]) -> $($After[$key])" }
@@ -279,7 +366,11 @@ function Assert-After($Before, $After) {
             Stop-Pilot "Unexpected change at $key."
         }
     }
-    Write-Result 'Persisted validation matches one approved overdelivery: free stock -1, artlog and customer unchanged.'
+    if ($reserved) {
+        Write-Result 'Persisted validation matches one reserved unit: reservation and ordered stock down by one, free stock unchanged, one V log and exact customer delta.'
+    } else {
+        Write-Result 'Persisted validation matches one approved overdelivery: free stock -1, artlog and customer unchanged.'
+    }
 }
 
 $stage = 'read-only environment verification'
@@ -287,6 +378,9 @@ $cleanup = $false
 $sent = $false
 $failed = $false
 try {
+    if ($reserved -and $ReservedTarget -cnotmatch '^[1-9][0-9]*\|[1-9][0-9]*\|[1-9][0-9]*\|[1-9][0-9]*\|[^|\x00-\x1f]+\z') {
+        Stop-Pilot 'ReservedTarget must be paklijnnr|bonnr|bonlijnnr|klnr|artnr.'
+    }
     Write-Result "Pick pilot: LH-BART / MarcTest / LunaNew test 4500; pakbon $Paknr."
     if ($env:COMPUTERNAME -ne 'LH-BART') { Stop-Pilot 'This pilot is restricted to LH-BART.' }
     Assert-TestConfig
@@ -302,7 +396,7 @@ try {
     }
 
     $stage = 'Marc approval and shared-runner hold'
-    Write-Host 'Proceed only after Marc approves the whole pakbon and one-unit overdelivery. Pause all other edits to the pakbon, order, stock and customer and all competing deployments.'
+    Write-Host 'Proceed only for the exact approved whole pakbon. Pause all other edits to the pakbon, order, stock and customer and all competing deployments.'
     if (-not $PSBoundParameters.ContainsKey('Approval')) {
         $Approval = Read-Host "Type $expectedApproval to continue"
     }

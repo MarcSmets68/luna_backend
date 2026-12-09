@@ -6,7 +6,10 @@ param(
     [Parameter(Mandatory = $true)][decimal]$VerwachtOpen,
     [switch]$RunApprovedWrite,
     [string]$CredentialFile,
-    [string]$Approval
+    [string]$Approval,
+    [switch]$SluitRegel,
+    [string]$SluitArtikel,
+    [switch]$LockProbe
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,8 +28,12 @@ $receipt = "$base/bestelorder/$Ordnr/lijn/$Lijnnr/ontvangst"
 $config = "$base/bestelorder/ontvangst-pick-config"
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $openText = $VerwachtOpen.ToString('0.##########', $culture)
-$payload = '{"aantal":1,"verwachtTeLeveren":' + $openText + '}'
-$expectedApproval = "APPROVE $Ordnr/$Lijnnr 1 OF $openText"
+$receiptQty = if ($SluitRegel) { $VerwachtOpen } else { [decimal]1 }
+$qtyText = $receiptQty.ToString('0.##########', $culture)
+$payload = '{"aantal":' + $qtyText + ',"verwachtTeLeveren":' + $openText + '}'
+$expectedApproval = if ($LockProbe) { "APPROVE LOCK $Ordnr/2147483647 NO WRITE" }
+    elseif ($SluitRegel) { "APPROVE CLOSE $Ordnr/$Lijnnr [$SluitArtikel] $qtyText OF $openText" }
+    else { "APPROVE $Ordnr/$Lijnnr 1 OF $openText" }
 
 function Write-Result([string]$Message) {
     $line = [DateTime]::UtcNow.ToString('s') + 'Z ' + $Message
@@ -168,7 +175,7 @@ function Read-Snapshot([string]$Label) {
     $process = [Diagnostics.Process]::new()
     try {
         $process.StartInfo.FileName = $ablExe
-        $process.StartInfo.Arguments = "-b -p `"$abl`" -param $Ordnr,$Lijnnr -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8"
+        $process.StartInfo.Arguments = "-b -p `"$abl`" -param $Ordnr,$Lijnnr,$qtyText -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8"
         $process.StartInfo.WorkingDirectory = $PSScriptRoot
         $process.StartInfo.EnvironmentVariables['DLC'] = 'C:\Progress\OpenEdge'
         $process.StartInfo.UseShellExecute = $false
@@ -216,7 +223,7 @@ function Number($Snapshot, [string]$Key) {
 function Assert-Preflight($Snapshot) {
     $document = $Snapshot['order.doc'] -replace '[., ]'
     if ((Number $Snapshot 'order.ordnr') -ne $Ordnr -or (Number $Snapshot 'ordlijn.lijnnr') -ne $Lijnnr -or
-        $Snapshot['ordlijn.artnr'] -in @($null, '', '?') -or
+        $Snapshot['ordlijn.artnr'] -in @($null, '', '?') -or ($SluitRegel -and $Snapshot['ordlijn.artnr'] -cne $SluitArtikel) -or
         $document -cnotmatch '^ORD[0-9]{1,7}$' -or [int]$document.Substring(3) -ne $Ordnr -or
         (Number $Snapshot 'ordlijn.teLeveren') -ne $VerwachtOpen -or
         (Number $Snapshot 'ordlijn.aantal') -eq 0 -or $Snapshot['ordlijn.stempel'] -in @($null, '?', 'D') -or
@@ -234,8 +241,67 @@ function Assert-Preflight($Snapshot) {
         Stop-Pilot 'Unapproved or unverifiable address, external stock/LED-aluminium or BOM effect; no receipt POST.'
     }
     foreach ($key in @('artikel.aantal','artikel.xAantal','artikel.gereserveerd','artikel.besteldLv','artikel.winkel',
-            'lever.besteld','lever.omzhuibj','lever.euroEenheid','artlog.last')) { $null = Number $Snapshot $key }
-    Write-Result "Preflight passed: $openText open, one unit to free stock, EUR per unit=$($Snapshot['lever.euroEenheid'])."
+            'lever.besteld','lever.omzhuibj','lever.euroEenheid','lever.euroBoeking','artlog.last')) { $null = Number $Snapshot $key }
+    if ($Snapshot['order.andereOpen'] -cnotin @('true', 'false') -or
+        ($LockProbe -and $Snapshot['order.probeAbsent'] -cne 'true')) {
+        Stop-Pilot 'Order completion or absence of the lock probe line could not be verified.'
+    }
+    if ($LockProbe) {
+        Write-Result "Preflight passed: order $Ordnr; probe line 2147483647 absent. No receipt expected."
+    } else {
+        $orderState = Get-OrderState $Snapshot
+        Write-Result "Preflight passed: $openText open; free stock +$qtyText; EUR total=$($Snapshot['lever.euroBoeking']); order status=$orderState."
+    }
+}
+
+function Get-OrderState($Before) {
+    if ($SluitRegel -and $Before['order.andereOpen'] -ceq 'false') { return 'D' }
+    return 'B'
+}
+
+function Invoke-LockProbe {
+    $uri = "$base/bestelorder/$Ordnr/lijn/2147483647/ontvangst"
+    $body = '{"aantal":1,"verwachtTeLeveren":1}'
+    $control = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
+    if ($control.Status -ne 404 -or $control.Data.error.message -cne 'Bestelregel niet gevonden.') {
+        Stop-Pilot 'Unlocked control did not return the exact missing-line 404.'
+    }
+    Write-Result 'Unlocked control: HTTP 404, Bestelregel niet gevonden.'
+    $holder = Join-Path $PSScriptRoot '2b-ontvangst-lock.p'
+    $ready = Join-Path ([IO.Path]::GetTempPath()) ("luna-2b-lock-" + [guid]::NewGuid() + ".txt")
+    $process = [Diagnostics.Process]::new()
+    try {
+        $process.StartInfo.FileName = $ablExe
+        $process.StartInfo.Arguments = "-b -p `"$holder`" -param `"$Ordnr|$ready`" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8"
+        $process.StartInfo.EnvironmentVariables['DLC'] = 'C:\Progress\OpenEdge'
+        $process.StartInfo.UseShellExecute = $false
+        $process.StartInfo.CreateNoWindow = $true
+        if (-not $process.Start()) { Stop-Pilot 'Lock holder could not start.' }
+        $deadline = [DateTime]::UtcNow.AddSeconds(12)
+        $signal = ''
+        while (-not $process.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+            $signal = [string](Get-Content -LiteralPath $ready -Raw -ErrorAction SilentlyContinue)
+            if ($signal.Trim() -ceq "LOCKED $Ordnr") { break }
+            Start-Sleep -Milliseconds 100
+        }
+        if ($process.HasExited -or $signal.Trim() -cne "LOCKED $Ordnr") { Stop-Pilot 'No active lock holder; no locked POST.' }
+        $locked = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
+        if ($locked.Status -ne 409 -or $locked.Data.error.message -cne 'Bestelling is in gebruik. Probeer opnieuw.') {
+            Stop-Pilot 'Probe did not return the exact order-lock 409.'
+        }
+        Write-Result 'Locked probe: HTTP 409, Bestelling is in gebruik. Probeer opnieuw.'
+        if (-not $process.WaitForExit(35000) -or $process.ExitCode -ne 0) { Stop-Pilot 'Lock-holder exit was not verified.' }
+    } finally {
+        try {
+            if ($process.Id -and -not $process.HasExited) { $process.Kill(); $null = $process.WaitForExit(5000) }
+        } catch {} finally { $process.Dispose() }
+        Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
+    }
+    $released = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
+    if ($released.Status -ne 404 -or $released.Data.error.message -cne 'Bestelregel niet gevonden.') {
+        Stop-Pilot 'Post-release control did not return the exact missing-line 404.'
+    }
+    Write-Result 'Released control: HTTP 404, Bestelregel niet gevonden.'
 }
 
 function Assert-Saldo([decimal]$Expected) {
@@ -250,10 +316,10 @@ function Assert-After($Before, $After) {
     foreach ($key in (@($Before.Keys) + @($After.Keys) | Sort-Object -Unique)) {
         if ($Before[$key] -cne $After[$key]) { Write-Result "DIFF ${key}: $($Before[$key]) -> $($After[$key])" }
     }
-    $unit = Number $Before 'lever.euroEenheid'
-    $expected = @{ 'ordlijn.teLeveren' = -1; 'artikel.aantal' = 1; 'artikel.besteldLv' = -1
+    $totalEur = Number $Before 'lever.euroBoeking'
+    $expected = @{ 'ordlijn.teLeveren' = -$receiptQty; 'artikel.aantal' = $receiptQty; 'artikel.besteldLv' = -$receiptQty
         'artikel.xAantal' = 0; 'artikel.gereserveerd' = 0; 'artikel.winkel' = 0
-        'lever.besteld' = -$unit; 'lever.omzhuibj' = $unit; 'artlog.last' = 1 }
+        'lever.besteld' = -$totalEur; 'lever.omzhuibj' = $totalEur; 'artlog.last' = 1 }
     foreach ($key in $expected.Keys) {
         $delta = (Number $After $key) - (Number $Before $key)
         if ($delta -ne $expected[$key]) { Stop-Pilot "Wrong delta for ${key}: $delta, expected $($expected[$key])." }
@@ -261,7 +327,8 @@ function Assert-After($Before, $After) {
     foreach ($key in @('order.ordnr','ordlijn.lijnnr','ordlijn.artnr','order.levnr','artikel.magazijn','artikel.doos')) {
         if ($After[$key] -cne $Before[$key]) { Stop-Pilot "Unapproved change: $key." }
     }
-    if ($After['ordlijn.stempel'] -cne 'B' -or $After['order.stempel'] -cne 'B' -or $After['today'] -notmatch '^\d{4}-\d{2}-\d{2}$' -or
+    $lineState = if ($SluitRegel) { 'D' } else { 'B' }
+    if ($After['ordlijn.stempel'] -cne $lineState -or $After['order.stempel'] -cne (Get-OrderState $Before) -or $After['today'] -notmatch '^\d{4}-\d{2}-\d{2}$' -or
         $After['ordlijn.levDat'] -cne $After['today']) {
         Stop-Pilot 'Unexpected purchase line/header status or booking date.'
     }
@@ -269,25 +336,31 @@ function Assert-After($Before, $After) {
     $row = ([string]$After[$newLogKey]).Split('|')
     $total = (Number $After 'artikel.aantal') + (Number $After 'artikel.xAantal') +
         (Number $After 'artikel.gereserveerd') + (Number $After 'artikel.winkel')
-    if ($row.Count -ne 6 -or $row[0] -cne 'L' -or (Number @{ qty = $row[1] } 'qty') -ne 1 -or
+    if ($row.Count -ne 6 -or $row[0] -cne 'L' -or (Number @{ qty = $row[1] } 'qty') -ne $receiptQty -or
         $row[2] -cnotmatch '^ORD[0-9., ]+$' -or
         ($row[2] -replace '[., ]') -cne ($Before['order.doc'] -replace '[., ]') -or
         (Number @{ supplier = $row[3] } 'supplier') -ne (Number $Before 'order.levnr') -or
         $row[4] -cne $After['today'] -or (Number @{ stock = $row[5] } 'stock') -ne $total) {
-        Stop-Pilot 'New artlog row does not match movement L, quantity 1, purchase document, supplier, date and total stock.'
+        Stop-Pilot 'New artlog row does not match movement L, receipt quantity, purchase document, supplier, date and total stock.'
     }
-    Write-Result 'Persisted receipt and supplier totals match exactly one approved unit.'
+    Write-Result "Persisted receipt and supplier totals match exactly $qtyText approved unit(s)."
 }
 
 $stage = 'read-only environment verification'
 $cleanup = $false
 $sent = $false
+$probeStarted = $false
 $failed = $false
 try {
-    if ($VerwachtOpen -le 1 -or [decimal]::Parse($openText, $culture) -ne $VerwachtOpen) {
-        Stop-Pilot 'VerwachtOpen must exceed 1 for a partial receipt and have at most 10 decimal places.'
+    if (($SluitRegel -and $LockProbe) -or $VerwachtOpen -le 0 -or
+        (-not ($SluitRegel -or $LockProbe) -and $VerwachtOpen -le 1) -or
+        [decimal]::Parse($openText, $culture) -ne $VerwachtOpen) {
+        Stop-Pilot 'Use a positive open balance (above 1 for a partial receipt), at most 10 decimal places, and only one pilot mode.'
     }
-    Write-Result "Receipt pilot: LH-BART / MarcTest / LunaNew test 4500; $Ordnr/$Lijnnr, 1 of $openText."
+    if ($SluitRegel -and ([string]::IsNullOrWhiteSpace($SluitArtikel) -or $SluitArtikel -eq '?')) {
+        Stop-Pilot 'Supply the exact purchase-line article with -SluitArtikel.'
+    }
+    Write-Result "Receipt pilot: LH-BART / MarcTest / LunaNew test 4500; $Ordnr/$Lijnnr, $qtyText of $openText; lock probe=$LockProbe."
     if ($env:COMPUTERNAME -ne 'LH-BART') { Stop-Pilot 'This pilot is restricted to LH-BART.' }
     Assert-TestConfig
     Assert-PersistentConfig
@@ -302,7 +375,7 @@ try {
     }
 
     $stage = 'Marc approval and shared-runner hold'
-    Write-Host "Continue only with Marc approval for $Ordnr/$Lijnnr, 1 of $openText, merged main deployed, and competing deploys and stock/supplier edits paused until the pilot completes."
+    Write-Host 'Continue only for the exact approved test, with competing deployments and data edits paused until writes are off.'
     if (-not $PSBoundParameters.ContainsKey('Approval')) {
         $Approval = Read-Host "Type $expectedApproval to continue"
     }
@@ -361,21 +434,31 @@ try {
     foreach ($key in (@($before.Keys) + @($current.Keys) | Sort-Object -Unique)) {
         if ($before[$key] -cne $current[$key]) { Stop-Pilot "Snapshot changed across restart: $key. No receipt POST." }
     }
-    $stage = 'one approved receipt'
-    $sent = $true
-    $result = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body $payload
-    Write-Result "Receipt POST returned HTTP $($result.Status)."
-    if ($result.Status -ne 200 -or [decimal]$result.Data.teLeveren -ne ($VerwachtOpen - 1) -or $result.Data.aantal -ne 1 -or
-        $result.Data.voorraad -ne 1 -or $result.Data.gereserveerd -ne 0 -or
-        $result.Data.lijnStempel -cne 'B' -or $result.Data.orderStempel -cne 'B') {
-        Stop-Pilot 'Receipt did not return the expected booking; do not repeat.'
-    }
-    $stage = 'one identical stale repeat'
-    $repeat = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body $payload
-    Write-Result "Identical receipt POST returned HTTP $($repeat.Status)."
-    if ($repeat.Status -ne 409) { Stop-Pilot 'Identical POST did not return 409; do not rerun.' }
-    if ($repeat.Data -and $repeat.Data.error.message -cne 'Bestelregel is afgesloten of het saldo is gewijzigd. Vernieuw de regel.') {
-        Stop-Pilot 'Identical POST reported a different conflict than the stale balance; do not rerun.'
+    if ($LockProbe) {
+        $stage = 'order lock probe'
+        $probeStarted = $true
+        Invoke-LockProbe
+    } else {
+        $stage = 'one approved receipt'
+        $sent = $true
+        $result = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body $payload
+        Write-Result "Receipt POST returned HTTP $($result.Status)."
+        $lineState = if ($SluitRegel) { 'D' } else { 'B' }
+        $orderState = Get-OrderState $before
+        if ($result.Status -ne 200 -or [decimal]$result.Data.teLeveren -ne ($VerwachtOpen - $receiptQty) -or $result.Data.aantal -ne $receiptQty -or
+            $result.Data.voorraad -ne $receiptQty -or $result.Data.gereserveerd -ne 0 -or
+            $result.Data.lijnStempel -cne $lineState -or $result.Data.orderStempel -cne $orderState) {
+            Stop-Pilot 'Receipt did not return the expected booking; do not repeat.'
+        }
+        $stage = 'one identical stale repeat'
+        $repeat = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body $payload
+        Write-Result "Identical receipt POST returned HTTP $($repeat.Status)."
+        if ($repeat.Status -ne 409) { Stop-Pilot 'Identical POST did not return 409; do not rerun.' }
+        $duplicateMessage = if ($orderState -ceq 'D') { 'Bestelling staat niet open voor ontvangst.' }
+            else { 'Bestelregel is afgesloten of het saldo is gewijzigd. Vernieuw de regel.' }
+        if ($repeat.Data -and $repeat.Data.error.message -cne $duplicateMessage) {
+            Stop-Pilot 'Identical POST reported a different conflict than the stale balance; do not rerun.'
+        }
     }
 } catch {
     $failed = $true
@@ -403,6 +486,18 @@ try {
         } catch {
             $failed = $true
             Write-Result "STOP [after snapshot]: $(Safe-Error $_) Do not rerun."
+        }
+    }
+    if ($probeStarted) {
+        try {
+            $after = Read-Snapshot 'AFTER'
+            foreach ($key in (@($before.Keys) + @($after.Keys) | Sort-Object -Unique)) {
+                if ($before[$key] -cne $after[$key]) { Stop-Pilot "Unexpected lock-probe change at $key." }
+            }
+            Write-Result 'Lock probe left the snapshot unchanged.'
+        } catch {
+            $failed = $true
+            Write-Result "STOP [after lock probe]: $(Safe-Error $_)"
         }
     }
     Remove-Variable -Name auth -ErrorAction SilentlyContinue
