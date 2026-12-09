@@ -546,12 +546,17 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
         DEFINE VARIABLE hResult    AS HANDLE     NO-UNDO.
         DEFINE VARIABLE oBody      AS JsonObject NO-UNDO.
         DEFINE VARIABLE oItems     AS JsonArray  NO-UNDO.
-
-        IF NOT AuthGuard:Check(poRequest) THEN
-            RETURN 0.
+        DEFINE VARIABLE cKode      AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lPakbon    AS LOGICAL NO-UNDO.
 
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
+        lPakbon = (iSegCount EQ 2 AND ENTRY(1, cRemainder, "/":u) EQ "pakbon":u)
+            OR (iSegCount EQ 3 AND ENTRY(2, cRemainder, "/":u) EQ "pakbon":u).
+        IF lPakbon THEN DO:
+            IF NOT AuthGuard:Check(poRequest, OUTPUT cKode) THEN RETURN 0.
+        END.
+        ELSE IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
         oReqBody   = GetJsonBody(poRequest).
 
         IF iSegCount EQ 2 AND ENTRY(1, cRemainder, "/":u) EQ "pakbon":u THEN DO:

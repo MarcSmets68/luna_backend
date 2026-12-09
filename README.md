@@ -961,7 +961,8 @@ Zie de [Bruno-requests](bruno/Factuur) voor de payloads.
 | POST | `/pakbon/proformas`, `/pakbon/converteer` | Proforma aanmaken of zonder tweede afboeking omzetten |
 | POST | `/{facnr}/pakbon/{actie}` | `verwerken`, `betalen`, `aflevernota`, `annuleer-betaling`, `annuleer-verwerking`, `verwijderen` |
 
-`PAKBON_FACTUUR_WRITES_ENABLED` is standaard uit (403); geselecteerde
+`PAKBON_FACTUUR_WRITES_ENABLED` is standaard uit (403); alle 3B-writes
+vereisen een geldige sessietoken, ook als `AUTH_ENFORCE=false`. Geselecteerde
 restanten worden onder lock herlezen (409 bij wijziging). Alleen gevalideerde
 pakbonnen met stempel V/B komen in aanmerking, met de V12-afhaalregel per
 installatie. Een uit een O-order ontstane, 2B-gevalideerde pakbon die stempel O
