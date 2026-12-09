@@ -139,6 +139,14 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
             UNDO, THROW NEW AppError("Dossier is gewijzigd. Vernieuw het dossier voordat u opslaat.":u, 409).
     END METHOD.
 
+    METHOD PRIVATE VOID ReportDuplicateKey(INPUT poError AS SysError):
+        DEFINE VARIABLE i AS INTEGER NO-UNDO.
+        DO i = 1 TO poError:NumMessages:
+            IF poError:GetMessageNum(i) EQ 132 THEN
+                UNDO, THROW NEW AppError("Nummer is inmiddels in gebruik. Vernieuw het dossier.":u, 409).
+        END.
+    END METHOD.
+
     METHOD PRIVATE VOID CheckKeys(INPUT poBody AS JsonObject, INPUT pcFields AS CHARACTER):
         DEFINE VARIABLE cNames AS CHARACTER EXTENT NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
@@ -249,7 +257,9 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
         oHead = poBody:GetJsonObject("kop":u).
         DO TRANSACTION:
             IF piNr EQ 0 THEN DO:
-                FIND LAST bLast USE-INDEX project-x1 NO-LOCK NO-ERROR.
+                FIND LAST bLast USE-INDEX project-x1 EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bLast THEN
+                    UNDO, THROW NEW AppError("Projectnummering is in gebruik. Probeer opnieuw.":u, 409).
                 iNr = (IF AVAILABLE bLast THEN bLast.projectnr + 1 ELSE 1).
                 CREATE bHeader.
                 ASSIGN bHeader.projectnr = iNr bHeader.datum = TODAY.
@@ -335,8 +345,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
             UNDO, THROW NEW AppError("Ongeldige velden of veldtypes in het dossier.":u, 400).
         END CATCH.
         CATCH oDbError AS SysError:
-            IF oDbError:GetMessageNum(1) EQ 132 THEN
-                UNDO, THROW NEW AppError("Nummer is inmiddels in gebruik. Vernieuw het dossier.":u, 409).
+            ReportDuplicateKey(oDbError).
             UNDO, THROW oDbError.
         END CATCH.
     END METHOD.
@@ -552,7 +561,9 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
         oHead = poBody:GetJsonObject("kop":u).
         DO TRANSACTION:
             IF piNr EQ 0 THEN DO:
-                FIND LAST bLast USE-INDEX plaatsing-x1 NO-LOCK NO-ERROR.
+                FIND LAST bLast USE-INDEX plaatsing-x1 EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bLast THEN
+                    UNDO, THROW NEW AppError("Plaatsingsnummering is in gebruik. Probeer opnieuw.":u, 409).
                 iNr = (IF AVAILABLE bLast THEN bLast.planr + 1 ELSE 1).
                 CREATE bHeader.
                 ASSIGN bHeader.planr = iNr bHeader.datum = TODAY.
@@ -610,8 +621,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
             UNDO, THROW NEW AppError("Ongeldige velden of veldtypes in het dossier.":u, 400).
         END CATCH.
         CATCH oDbError AS SysError:
-            IF oDbError:GetMessageNum(1) EQ 132 THEN
-                UNDO, THROW NEW AppError("Nummer is inmiddels in gebruik. Vernieuw het dossier.":u, 409).
+            ReportDuplicateKey(oDbError).
             UNDO, THROW oDbError.
         END CATCH.
     END METHOD.

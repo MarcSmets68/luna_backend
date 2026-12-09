@@ -10,7 +10,7 @@
 
 **Registratie:** `Luna.Web.ProjectPlaatsingHandler: /project` in `[MarcTest.ROOT.WEB]`, via de MarcTest-deploy. Bestaande `Luna.Web.PlaatsingHandler: /plaatsing` behouden.
 
-Writes vereisen een geldig `X-Auth-Token` en `PROJECT_PLAATSING_WRITES_ENABLED=true` (standaard uit: 403). `kop` is een veldpatch. Weggelaten kindset blijft ongewijzigd; `[]` verwijdert de set. Bestaande kindrijen hebben hun eigen `lijnnr`; nieuwe rijen hebben geen lijnnummer. Commit van kop en kinderen is atomair, met kop-eerst lockvolgorde en 409 bij conflict. Geen automatische retry bij onduidelijke commit. Dezelfde V12 nummerreeksen blijven gelden, niet gapvrij of racevrij. De versie is een toestandstoken, geen audittrail.
+Writes vereisen een geldig `X-Auth-Token` en `PROJECT_PLAATSING_WRITES_ENABLED=true` (standaard uit: 403). `kop` is een veldpatch. Weggelaten kindset blijft ongewijzigd; `[]` verwijdert de set. Bestaande kindrijen hebben hun eigen `lijnnr`; nieuwe rijen hebben geen lijnnummer. Commit van kop en kinderen is atomair, met kop-eerst lockvolgorde en 409 bij conflict. Geen automatische retry bij onduidelijke commit. Nieuw dossier gebruikt dezelfde V12-reeks (hoogste + 1, anders 1), met een `NO-WAIT`-lock op de hoogste rij. Dat blokkeert de V12-lezing zonder lock niet; een unieke-sleutelbotsing wordt 409. Geen gap- of racevrije garantie. De versie is een toestandstoken, geen audittrail.
 
 ## Legacy en uitstel
 
