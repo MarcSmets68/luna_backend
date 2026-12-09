@@ -156,7 +156,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             ASSIGN ttBron.paknr = iPak ttBron.plijnnr = iLijn ttBron.restant = dRest ttBron.aantal = dAantal.
         END.
 
-        CATCH oJsonError AS Progress.Json.ObjectModel.JsonError:
+        CATCH oJsonError AS Progress.Json.JsonError:
             UNDO, THROW NEW AppError("Ongeldige pakbonselectie.":u, 400).
         END CATCH.
     END METHOD.
@@ -593,7 +593,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         END.
         RETURN Resultaat(iDoc, cStatus, plProforma).
 
-        CATCH oJsonError AS Progress.Json.ObjectModel.JsonError:
+        CATCH oJsonError AS Progress.Json.JsonError:
             UNDO, THROW NEW AppError("Ongeldige factuurgegevens.":u, 400).
         END CATCH.
         CATCH oDbError AS Progress.Lang.SysError:
@@ -827,7 +827,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         IF iNota GT 0 THEN oResult:Add("leveringnr":u, iNota).
         RETURN oResult.
 
-        CATCH oJsonError AS Progress.Json.ObjectModel.JsonError:
+        CATCH oJsonError AS Progress.Json.JsonError:
             UNDO, THROW NEW AppError("Ongeldige gegevens voor deze actie.":u, 400).
         END CATCH.
         CATCH oDbError AS Progress.Lang.SysError:
@@ -1008,7 +1008,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         END.
         RETURN Resultaat(iDoc, "O":u, FALSE).
 
-        CATCH oJsonError AS Progress.Json.ObjectModel.JsonError:
+        CATCH oJsonError AS Progress.Json.JsonError:
             UNDO, THROW NEW AppError("Ongeldig proformanummer.":u, 400).
         END CATCH.
         CATCH oDbError AS Progress.Lang.SysError:
