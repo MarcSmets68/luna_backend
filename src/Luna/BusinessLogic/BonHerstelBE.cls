@@ -305,6 +305,8 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
             IF bon_herstel.levnr EQ ? OR bon_herstel.levnr LE 0 THEN
                 UNDO, THROW NEW AppError("Selecteer eerst een leverancier op het herstelbon.":u, 400).
             FIND bLever WHERE bLever.levnr EQ bon_herstel.levnr NO-LOCK NO-ERROR.
+            IF NOT AVAILABLE bLever THEN
+                UNDO, THROW NEW AppError("De gekozen leverancier bestaat niet.":u, 404).
             FIND LAST bLast NO-LOCK USE-INDEX afkeur-x1 NO-ERROR.
             iNext = IF AVAILABLE bLast THEN bLast.rapnr + 1 ELSE 1.
             CREATE afkeur.
@@ -314,9 +316,8 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
                    afkeur.lev-datum = (IF bon_herstel.lev-dat EQ ? THEN "":u ELSE STRING(bon_herstel.lev-dat, "99/99/9999":u))
                    afkeur.klnr = bon.klnr afkeur.opgesteld = pcUser afkeur.aantal = dAantal
                    afkeur.ordnr = bon_herstel.ordnr.
-            IF AVAILABLE bLever THEN
-                ASSIGN afkeur.naam = bLever.naam afkeur.net-tel = bLever.net-tel
-                       afkeur.tel = bLever.tel afkeur.land = bLever.land.
+            ASSIGN afkeur.naam = bLever.naam afkeur.net-tel = bLever.net-tel
+                   afkeur.tel = bLever.tel afkeur.land = bLever.land.
             IF poBody:Has("probleem":u) THEN afkeur.probleem = poBody:GetCharacter("probleem":u).
             IF poBody:Has("actieOpm":u) THEN afkeur.actie-opm = poBody:GetCharacter("actieOpm":u).
             IF poBody:Has("lijnnr":u) THEN afkeur.lijnnr = poBody:GetInteger("lijnnr":u).
