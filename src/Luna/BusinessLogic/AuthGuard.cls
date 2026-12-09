@@ -111,17 +111,23 @@ CLASS Luna.BusinessLogic.AuthGuard:
        Never logs the token value itself. */
     METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest ):
         DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
-        RETURN CheckToken(poRequest, FALSE, OUTPUT cKode).
+        DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
+        RETURN CheckToken(poRequest, FALSE, OUTPUT cKode, OUTPUT iNiveau).
     END METHOD.
 
     METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest, OUTPUT pcKode AS CHARACTER ):
-        RETURN CheckToken(poRequest, TRUE, OUTPUT pcKode).
+        DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
+        RETURN Check(poRequest, OUTPUT pcKode, OUTPUT iNiveau).
+    END METHOD.
+
+    METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest,
+        OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER ):
+        RETURN CheckToken(poRequest, TRUE, OUTPUT pcKode, OUTPUT piNiveau).
     END METHOD.
 
     METHOD PRIVATE STATIC LOGICAL CheckToken( INPUT poRequest AS IWebRequest,
-        INPUT plRequireToken AS LOGICAL, OUTPUT pcKode AS CHARACTER ):
+        INPUT plRequireToken AS LOGICAL, OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER ):
         DEFINE VARIABLE cToken  AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE iNiveau AS INTEGER   NO-UNDO.
         DEFINE VARIABLE lValid  AS LOGICAL   NO-UNDO INITIAL FALSE.
         DEFINE VARIABLE cReason AS CHARACTER NO-UNDO.
         DEFINE VARIABLE oAuthBE AS AuthBE    NO-UNDO.
@@ -136,7 +142,7 @@ CLASS Luna.BusinessLogic.AuthGuard:
         ELSE
         DO ON ERROR UNDO, LEAVE:
             oAuthBE = NEW AuthBE().
-            lValid  = oAuthBE:ValidateToken(cToken, OUTPUT pcKode, OUTPUT iNiveau).
+            lValid  = oAuthBE:ValidateToken(cToken, OUTPUT pcKode, OUTPUT piNiveau).
             CATCH oError AS Progress.Lang.Error:
                 lValid = FALSE.
             END CATCH.

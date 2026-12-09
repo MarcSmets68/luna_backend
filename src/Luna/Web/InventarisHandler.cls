@@ -4,9 +4,8 @@ USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.IHttpResponse.
-USING OpenEdge.Net.HTTP.HttpHeader.
 USING Progress.Json.ObjectModel.JsonObject.
-USING Luna.BusinessLogic.AuthBE.
+USING Luna.BusinessLogic.AuthGuard.
 USING Luna.BusinessLogic.InventarisBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -37,21 +36,6 @@ CLASS Luna.Web.InventarisHandler INHERITS WebHandler:
         IF ERROR-STATUS:NUM-MESSAGES GT 0 OR dValue EQ ? OR dValue LT 0 THEN
             UNDO, THROW NEW AppError("Ongeldige procentdrempel.":u, 400).
         RETURN dValue.
-    END METHOD.
-
-    METHOD PRIVATE VOID SessionContext(INPUT poRequest AS IWebRequest, OUTPUT pcUser AS CHARACTER, OUTPUT piNiveau AS INTEGER):
-        DEFINE VARIABLE oAuth AS AuthBE NO-UNDO.
-        DEFINE VARIABLE oHeader AS HttpHeader NO-UNDO.
-        DEFINE VARIABLE cToken AS CHARACTER NO-UNDO.
-        IF poRequest:HasHeader("X-Auth-Token":u) THEN DO:
-            oHeader = CAST(poRequest:GetHeader("X-Auth-Token":u), HttpHeader).
-            cToken = oHeader:Value.
-        END.
-        IF cToken EQ ? OR TRIM(cToken) EQ "":u THEN
-            UNDO, THROW NEW AppError("Ongeldige of verlopen sessie.":u, 401).
-        oAuth = NEW AuthBE().
-        IF NOT oAuth:ValidateToken(TRIM(cToken), OUTPUT pcUser, OUTPUT piNiveau) THEN
-            UNDO, THROW NEW AppError("Ongeldige of verlopen sessie.":u, 401).
     END METHOD.
 
     METHOD PRIVATE VOID Respond(INPUT piStatus AS INTEGER, INPUT poBody AS JsonObject):
@@ -96,7 +80,7 @@ CLASS Luna.Web.InventarisHandler INHERITS WebHandler:
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
         DEFINE VARIABLE cMode AS CHARACTER NO-UNDO.
-        SessionContext(poRequest, OUTPUT cUser, OUTPUT iNiveau).
+        IF NOT AuthGuard:Check(poRequest, OUTPUT cUser, OUTPUT iNiveau) THEN RETURN 0.
         oService = NEW InventarisBE().
 
         CASE Route(poRequest):
@@ -127,7 +111,7 @@ CLASS Luna.Web.InventarisHandler INHERITS WebHandler:
         DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
-        SessionContext(poRequest, OUTPUT cUser, OUTPUT iNiveau).
+        IF NOT AuthGuard:Check(poRequest, OUTPUT cUser, OUTPUT iNiveau) THEN RETURN 0.
         oBody = GetJsonBody(poRequest).
         oService = NEW InventarisBE().
 
