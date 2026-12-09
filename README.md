@@ -125,6 +125,9 @@ required.
 - `handler3=Luna.Web.ArtikelHandler: /artikel` — maps `/web/artikel` (and,
   via the implicit trailing wildcard, `/web/artikel/{artnr}`) to the artikel
   CRUD WebHandler.
+- `handlerN=Luna.Web.ArtikelBeheerHandler: /artikelbeheer` — use the next free
+  handler number. Separate, write-gated article master data;
+  see [Artikelbeheer](docs/modules/artikelbeheer.md) for routes and preflight.
 - `handler4=Luna.Web.KlantHandler: /klant` — maps `/web/klant` (and, via the
   implicit trailing wildcard, `/web/klant/{klnr}`) to the klant CRUD
   WebHandler.

@@ -1,0 +1,25 @@
+meta {
+  name: BeheerConfigUit
+  type: http
+  seq: 40
+}
+
+get {
+  url: {{baseUrl}}/web/artikelbeheer/config
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.writesEnabled: eq false
+}
+
+docs {
+  Read-only MarcTest preflight. Expected 200 and {"writesEnabled":false}.
+}

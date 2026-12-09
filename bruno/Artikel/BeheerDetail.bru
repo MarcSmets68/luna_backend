@@ -1,0 +1,35 @@
+meta {
+  name: BeheerDetail
+  type: http
+  seq: 41
+}
+
+get {
+  url: {{baseUrl}}/web/artikelbeheer?artnr=SNP.SL150-24VF-1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.artnr: eq SNP.SL150-24VF-1
+  res.body.revision: isString
+}
+
+tests {
+  test("Beheer retourneert geen voorraad, prijs of bestelvelden", function () {
+    const { velden } = res.getBody();
+    expect(velden).to.be.an("object");
+    expect(velden).not.to.have.any.keys("voorraad", "aantal", "besteld-kl", "aprijs", "vprijs");
+  });
+}
+
+docs {
+  Exact-key read-only MarcTest lookup. Response shape:
+  {"artnr":"SNP.SL150-24VF-1","nummer":123,"revision":"opaque","velden":{"omschr-n":"...","minv":0}}
+}
