@@ -29,7 +29,12 @@ if (-not (Test-Path $buildDir)) {
     New-Item -ItemType Directory -Path $buildDir | Out-Null
 }
 
-$output = & "$dlc\bin\_progres.exe" -b -p "$PSScriptRoot\compile.p" -param "$srcDir;$buildDir" -db LunaNew -H lhdc01 -S 4500 -N TCP 2>&1
+$compileParam = "$srcDir;$buildDir"
+$finder = Join-Path $backendRoot "scripts\pilots\3b-factuur-kandidaten.p"
+if (Test-Path -LiteralPath $finder -PathType Leaf) {
+    $compileParam += ";$finder"
+}
+$output = & "$dlc\bin\_progres.exe" -b -p "$PSScriptRoot\compile.p" -param $compileParam -db LunaNew -H lhdc01 -S 4500 -N TCP 2>&1
 $output | Write-Output
 
 if ($output -match "ERROR compiling" -or $LASTEXITCODE -ne 0) {

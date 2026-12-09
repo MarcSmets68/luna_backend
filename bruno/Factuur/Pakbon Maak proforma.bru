@@ -1,0 +1,26 @@
+meta {
+  name: Pakbon Maak proforma
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{baseUrl}}/web/factuur/pakbon/proformas
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {"klnr":{{pilotKlnr}},"regels":[{"paknr":{{pilotPaknr}},"lijnnr":1000,"restant":2,"aantal":2}]}
+}
+
+docs {
+  Voorbeeld HTTP 201: `{"facnr":81001,"stempel":"V","proforma":true}`.
+  Schrijft gegevens. Alleen handmatig met een vooraf goedgekeurde synthetische testfixture, nooit als collectie-run. Uitgeschakelde writes: 403.
+}

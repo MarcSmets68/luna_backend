@@ -247,6 +247,7 @@ CLASS Luna.BusinessLogic.FacLedBE:
             UNDO, THROW NEW Progress.Lang.AppError("ledLijn must be a non-negative integer":u, 400).
 
         DO TRANSACTION:
+            Luna.BusinessLogic.PakbonFactuurBE:LockStandalone(piFacnr).
             FIND FIRST fac_led EXCLUSIVE-LOCK
                 WHERE fac_led.facnr   EQ piFacnr
                   AND fac_led.lijnnr  EQ piLijnnr
@@ -295,6 +296,7 @@ CLASS Luna.BusinessLogic.FacLedBE:
         EMPTY TEMP-TABLE ttFacLed.
 
         DO TRANSACTION:
+            Luna.BusinessLogic.PakbonFactuurBE:LockStandalone(piFacnr).
             FIND FIRST fac_led EXCLUSIVE-LOCK
                 WHERE fac_led.facnr   EQ piFacnr
                   AND fac_led.lijnnr  EQ piLijnnr
@@ -330,6 +332,7 @@ CLASS Luna.BusinessLogic.FacLedBE:
         EnsureFacLijnExists( piFacnr, piLijnnr ).
 
         DO TRANSACTION:
+            Luna.BusinessLogic.PakbonFactuurBE:LockStandalone(piFacnr).
             FIND FIRST fac_led EXCLUSIVE-LOCK
                 WHERE fac_led.facnr   EQ piFacnr
                   AND fac_led.lijnnr  EQ piLijnnr

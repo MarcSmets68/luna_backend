@@ -1,0 +1,26 @@
+meta {
+  name: Pakbon verwijderen
+  type: http
+  seq: 32
+}
+
+post {
+  url: {{baseUrl}}/web/factuur/{{pilotFacnr}}/pakbon/verwijderen
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {}
+}
+
+docs {
+  Voorbeeld HTTP 200: `{"facnr":91001,"stempel":"","proforma":false}`.
+  Schrijft gegevens. Alleen handmatig met een vooraf goedgekeurde synthetische testfixture, nooit als collectie-run. Uitgeschakelde writes: 403.
+}

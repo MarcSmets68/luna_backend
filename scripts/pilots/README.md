@@ -56,6 +56,54 @@ Gebruik de MarcTest-gebruikerscode als gebruikersnaam. Windows beveiligt het
 wachtwoord met DPAPI voor die gebruiker op die machine. Bewaar het bestand
 buiten de repository. Zonder deze opties blijven de prompts beschikbaar.
 
+## 3B-2: F01 factuur uit één pakbon
+
+Alleen op LH-BART. De standaardaanroep is alleen-lezen: geef het echte
+synthetische F01-pakbonnummer door nadat dit is klaargezet op LunaNew 4500.
+Het script verwacht een gevalideerde pakbon V/B met twee gewone regels
+(restant 2 en 1), geldige order-/orderregelbron, EUR en geen bestaande
+factuur, proforma of voorschot. Het retourneert de exacte goedkeuringstekst.
+Er is geen vooraf geïdentificeerd echt pakbonnummer in deze wijziging.
+
+Zoek desgewenst eerst maximaal vijf kandidaten op LH-BART. De zoeker bekijkt
+de 250 recentste mogelijke pakbonkoppen, controleert de F01-regels en sorteert
+de twee-regelkandidaten op geschat nettobedrag in EUR (hoeveelheid × stukprijs
+na lijnkorting, zonder btw). De uitkomst vervangt de preflight niet.
+
+```powershell
+& 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\3b-factuur-kandidaten.p" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
+.\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -Paknr <F01-paknr>
+.\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -CheckWritesDisabled -CredentialFile "<pad-naar-encrypted-PSCredential.xml>"
+.\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -Paknr <F01-paknr> -RunApprovedWrite -CredentialFile "<pad-naar-encrypted-PSCredential.xml>" -Approval "<exacte Preflight passed-tekst na de dubbele punt>"
+```
+
+Controleer HTTP 403 terwijl de pilotbranch al draait maar de vlag nog **uit**
+staat. Deze controle leest eerst de configuratie en stuurt dan een
+geauthenticeerde factuur-POST zonder bronregels. Ook met de vlag aan kan dit
+payload geen factuur maken: de selectie wordt vóór de transactie geweigerd.
+De controle werkt niet op een build zonder de 3B-route.
+
+Compileer de pilotbranch in een aparte worktree. Gebruik bij een goedgekeurde
+deploy `RestartMarcDev.ps1 -BuildPath <worktree>\build` uit **diezelfde
+worktree**, niet uit de CI-runnercheckout. Bij `-BuildPath` leest het
+deployscript de vlag uit `scripts\luna-env.local` in de MarcTest-workspace,
+naast de gedeployde `build`. Herstel het env-bestand na de proef en zet de
+afgesproken build terug. De pilot zelf compileert, deployt of herstart niets.
+
+De schrijfrun vereist een reeds goedgekeurde deploy met
+`PAKBON_FACTUUR_WRITES_ENABLED=true`; hij herstart of deployt niets. De enige
+3B-write is één POST opslaan + verwerken. Verwacht: factuur V, twee
+faclijnen met `paknr/plijnnr/bonnr/blijnnr`, betaalrij met open saldo,
+bellijst, klant `to-boekhouding=true`, paklijnrestanten 0 en stempel D,
+pakbon D met `facnr` en gekoppelde orderkoppen met `facnr`. De
+afhaallijst wordt afgehandeld indien de installatie dat gebruikt. Geen
+extra stock- of orderregelafboeking. De postcheck vereist exact twee
+faclijnen van type `P` met de verwachte pakbon, paklijnnummers en
+hoeveelheden, een niet-proforma-bellijst voor dezelfde klant en een
+betaalsaldo gelijk aan het factuurbedrag. Hij controleert ook de orderkoplinks
+en een steekproef van stock- en orderregelvelden. Herhaal de POST niet na een
+fout of timeout.
+
 ## Alleen-lezen kandidaatzoekers
 
 Voer deze ABL-programma's alleen uit met een verbinding naar LunaNew op
@@ -64,6 +112,7 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
 | Bestand | Doel |
 |---|---|
 | `2b-kandidaten.p` | Eerste verkenning van recente ontvangst- en pickkandidaten. |
+| `3b-factuur-kandidaten.p` | Maximaal vijf gewone F01-pakbonnen voor de 3B-2-preflight zoeken. |
 | `2b-ontvangst-gewoon.p` | Gewone ontvangstregels zonder bijkomende voorraadroute zoeken. |
 | `2b-pick-kandidaten.p` | Nog niet gevalideerde pakbonnen met boekbare regels zoeken. |
 | `2b-verzending-kandidaten.p` | Bestaande verzendregels voor de gewone voorraadvariant zoeken. |
