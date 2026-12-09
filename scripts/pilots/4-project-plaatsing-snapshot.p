@@ -3,6 +3,7 @@ BLOCK-LEVEL ON ERROR UNDO, THROW.
 DEFINE VARIABLE iKlnr AS INTEGER NO-UNDO.
 DEFINE VARIABLE iProject AS INTEGER NO-UNDO.
 DEFINE VARIABLE iPlaatsing AS INTEGER NO-UNDO.
+DEFINE VARIABLE iPostcode AS INTEGER NO-UNDO.
 
 IF NUM-ENTRIES(SESSION:PARAMETER) NE 3 THEN RETURN.
 ASSIGN iKlnr = INTEGER(ENTRY(1, SESSION:PARAMETER))
@@ -12,7 +13,14 @@ IF iKlnr LE 0 THEN RETURN.
 
 FIND klant WHERE klant.klnr EQ iKlnr NO-LOCK NO-ERROR.
 IF NOT AVAILABLE klant THEN RETURN.
-IF klant.blokkeren NE FALSE OR klant.land NE "BE":u OR klant.naam NE "SWF PIECE4 TEST":u THEN RETURN.
+IF klant.blokkeren NE FALSE OR klant.land NE "BE":u
+    OR klant.naam EQ ? OR TRIM(klant.naam) EQ "":u
+    OR klant.adres EQ ? OR TRIM(klant.adres) EQ "":u
+    OR klant.postnr EQ ? OR LENGTH(TRIM(klant.postnr)) NE 4
+    OR klant.stad EQ ? OR TRIM(klant.stad) EQ "":u THEN RETURN.
+iPostcode = INTEGER(klant.postnr) NO-ERROR.
+IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iPostcode LT 1000
+    OR TRIM(klant.postnr) NE STRING(iPostcode, "9999":u) THEN RETURN.
 PUT UNFORMATTED "customer=" iKlnr SKIP.
 
 IF iProject GT 0 THEN

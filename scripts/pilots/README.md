@@ -110,15 +110,41 @@ Alleen door de eigenaar op LH-BART tegen LunaNew **TEST 4500**, met de
 uitgerolde deel-4-code op MarcTest, in een aparte pilot-worktree zonder eigen
 `luna-env.local`. Reserveer MarcTest: geen parallelle pilots, V12-invoer of
 merges/deploys. De pilot deployt niets. De standaardmodus doet alleen de
-configuratie-, GET- en ABL-snapshotcontroles. De beoogde synthetische BE-klant
-is **999900** met exacte naam **SWF PIECE4 TEST**, niet geblokkeerd. Deze
-fixture is niet aangemaakt of op 4500 geverifieerd; de pilot stopt zonder
-write als ze ontbreekt of afwijkt.
+configuratie-, GET- en ABL-snapshotcontroles. De finder toont maximaal vijf
+bestaande, niet-geblokkeerde Belgische testklanten met naam, straat,
+viercijferige postcode en gemeente ingevuld. Kies zelf een klant die voor de
+test gebruikt mag worden; geen vooraf aangemaakte klant nodig. De pilot
+hercontroleert de voorwaarden met `NO-LOCK` voor de gekozen `-Klnr`.
 
+Start in de lokale Git-checkout op LH-BART; kies één worktree, vóór of na merge.
 ```powershell
-.\scripts\pilots\Run-ProjectPlaatsingPilot.ps1 -Klnr 999900
-.\scripts\pilots\Run-ProjectPlaatsingPilot.ps1 -Klnr 999900 -RunApprovedWrite -CredentialFile "$HOME\.luna-pilot-cred.xml" -Approval 'APPROVE CREATE PROJECT AND PLAATSING FOR 999900'
+git fetch origin
+# Vóór merge (alleen 'worktree add' bij het eerste gebruik):
+git worktree add --detach C:\Users\Marc\pilots-wt origin/devin/1796814018-piece4-project-plaatsing
+Set-Location C:\Users\Marc\pilots-wt
+# Of na merge (gebruik de uitrol via main als die al is afgerond):
+# git worktree add --detach C:\Users\Marc\main-wt origin/main
+# Set-Location C:\Users\Marc\main-wt
+
+.\scripts\Set-MarcTestProjectPlaatsingMapping.ps1
+.\scripts\Set-MarcTestProjectPlaatsingMapping.ps1 -Apply -WhatIf
+.\scripts\Set-MarcTestProjectPlaatsingMapping.ps1 -Apply
+.\scripts\compile.ps1
+.\scripts\RestartMarcDev.ps1 -BuildPath (Resolve-Path .\build).Path
+
+& 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p (Resolve-Path .\scripts\pilots\4-project-plaatsing-kandidaten.p).Path -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
+$klnr = [int](Read-Host 'Gekozen klantnummer uit de finder')
+.\scripts\pilots\Run-ProjectPlaatsingPilot.ps1 -Klnr $klnr
+# Pas na expliciet akkoord voor deze klant en effecten:
+.\scripts\pilots\Run-ProjectPlaatsingPilot.ps1 -Klnr $klnr -RunApprovedWrite -CredentialFile "$HOME\.luna-pilot-cred.xml" -Approval "APPROVE CREATE PROJECT AND PLAATSING FOR $klnr"
 ```
+
+Stop bij een fout. Werk een al bestaande, schone detached worktree vooraf bij
+met `git switch --detach origin/main` of de gekozen branch-ref; nooit tijdens
+een pilot. Wacht na een merge tot de CI-deploy is afgerond voordat je test.
+Sla compile/deploy over als precies deze main-build al is uitgerold en de
+mapping niets heeft gewijzigd. Als alleen de mapping na de CI-deploy is
+gewijzigd, is een restart van diezelfde build voldoende.
 
 Het goedgekeurde pad logt lokaal in, controleert de uitgeschakelde beginsituatie
 en start de bestaande build tijdelijk met de vlag aan. Het maakt één project
@@ -131,6 +157,21 @@ transacties: na uitval tussen de twee kan het project al bestaan. Niet opnieuw
 starten zonder controle. De afsluitstap herstart dezelfde build met writes uit
 en verwacht HTTP 403 op beide POST- en PUT-routes.
 
+Als herstel niet bevestigd is: houd MarcTest gereserveerd, controleer dat de
+deployed `scripts/luna-env.local` de vlag niet aan zet, en voer uit vanuit
+dezelfde pilot-worktree (geen eigen `scripts/luna-env.local`):
+
+```powershell
+$env:PROJECT_PLAATSING_WRITES_ENABLED = 'false'
+. 'C:\LunaWEB - Workspace\luna_backend\scripts\Load-LunaEnv.ps1'
+$env:PROJECT_PLAATSING_WRITES_ENABLED = 'false'
+.\scripts\RestartMarcDev.ps1
+.\scripts\pilots\Run-ProjectPlaatsingPilot.ps1 -Klnr $klnr -VerifyWritesOff -CredentialFile "$HOME\.luna-pilot-cred.xml"
+```
+
+`-VerifyWritesOff` logt in en verwacht `writesEnabled=false` en HTTP 403 op
+beide POST- en PUT-routes; het herstart niets en maakt geen dossiers.
+
 ## Alleen-lezen kandidaatzoekers
 
 Voer deze ABL-programma's alleen uit met een verbinding naar LunaNew op
@@ -138,6 +179,7 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
 
 | Bestand | Doel |
 |---|---|
+| `4-project-plaatsing-kandidaten.p` | Maximaal vijf bestaande actieve BE-klanten voor de F01/F05-preflight. |
 | `2b-kandidaten.p` | Eerste verkenning van recente ontvangst- en pickkandidaten. |
 | `3b-factuur-kandidaten.p` | Maximaal vijf gewone F01-pakbonnen voor de 3B-2-preflight zoeken. |
 | `2b-ontvangst-gewoon.p` | Gewone ontvangstregels zonder bijkomende voorraadroute zoeken. |

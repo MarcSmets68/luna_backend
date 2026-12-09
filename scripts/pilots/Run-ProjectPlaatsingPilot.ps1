@@ -1,9 +1,11 @@
 #requires -Version 5.1
 [CmdletBinding(DefaultParameterSetName = 'Read')]
 param(
-    [ValidateRange(1, 2147483647)][int]$Klnr = 999900,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Klnr,
     [Parameter(Mandatory, ParameterSetName = 'Write')][switch]$RunApprovedWrite,
-    [Parameter(Mandatory, ParameterSetName = 'Write')][string]$CredentialFile,
+    [Parameter(Mandatory, ParameterSetName = 'Verify')][switch]$VerifyWritesOff,
+    [Parameter(Mandatory, ParameterSetName = 'Write')]
+    [Parameter(Mandatory, ParameterSetName = 'Verify')][string]$CredentialFile,
     [Parameter(Mandatory, ParameterSetName = 'Write')][string]$Approval
 )
 
@@ -136,7 +138,7 @@ function Read-Snapshot([int]$Project, [int]$Plaatsing) {
         if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($out, $err), 2000)) { throw 'Snapshot output did not close.' }
         $rows = @($out.Result -split '\r?\n')
         if ($process.ExitCode -ne 0 -or $err.Result.Trim() -or @($rows -ceq 'SNAPSHOT_OK').Count -ne 1) {
-            throw 'Snapshot failed or the named synthetic BE customer is missing/blocked.'
+            throw 'Snapshot failed or the selected BE customer is missing, blocked or lacks a valid address.'
         }
         $data = @{}
         foreach ($row in $rows) {
@@ -156,12 +158,12 @@ try {
     $smoke = Invoke-Local Get 'test' 200
     if ($smoke.database -cne 'LunaNew' -or $smoke.databaseConnected -ne $true) { throw 'MarcTest did not confirm LunaNew connected.' }
     $before = Read-Snapshot 0 0
-    Write-Host "Synthetic BE customer $Klnr verified. Highest project=$($before['project.number']); highest planr=$($before['place.number'])."
-    if (-not $RunApprovedWrite) {
+    Write-Host "Active BE customer $Klnr verified. Highest project=$($before['project.number']); highest planr=$($before['place.number'])."
+    if (-not $RunApprovedWrite -and -not $VerifyWritesOff) {
         Write-Host "Read-only preflight complete. No login, restart or POST. Approval: $expected"
         return
     }
-    if ($Approval -cne $expected) { throw 'Exact approval does not match. Nothing was written.' }
+    if ($RunApprovedWrite -and $Approval -cne $expected) { throw 'Exact approval does not match. Nothing was written.' }
     if ((Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\luna-env.local')) -or
         ((Test-Path -LiteralPath $envFile) -and (Select-String -LiteralPath $envFile -Pattern '^\s*PROJECT_PLAATSING_WRITES_ENABLED\s*=\s*true\s*$' -Quiet))) {
         throw 'Use a clean pilot worktree and keep the deployed default off.'
@@ -177,6 +179,7 @@ try {
     } finally { Remove-Variable -Name credential, loginJson, login -ErrorAction SilentlyContinue }
     Assert-Flag $false
     if ((Get-Stamp) -cne $stamp -or (Get-Listener) -ne $listener) { throw 'Deployment or listener changed during preflight.' }
+    if ($VerifyWritesOff) { return }
 
     $cleanup = $true
     Restart-WithFlag 'true'

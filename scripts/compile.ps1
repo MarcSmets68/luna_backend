@@ -30,9 +30,9 @@ if (-not (Test-Path $buildDir)) {
 }
 
 $compileParam = "$srcDir;$buildDir"
-$finder = Join-Path $backendRoot "scripts\pilots\3b-factuur-kandidaten.p"
-if (Test-Path -LiteralPath $finder -PathType Leaf) {
-    $compileParam += ";$finder"
+foreach ($name in '3b-factuur-kandidaten.p', '4-project-plaatsing-kandidaten.p', '4-project-plaatsing-snapshot.p') {
+    $file = Join-Path (Join-Path $backendRoot 'scripts\pilots') $name
+    if (Test-Path -LiteralPath $file -PathType Leaf) { $compileParam += ";$file" }
 }
 $output = & "$dlc\bin\_progres.exe" -b -p "$PSScriptRoot\compile.p" -param $compileParam -db LunaNew -H lhdc01 -S 4500 -N TCP 2>&1
 $output | Write-Output

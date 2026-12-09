@@ -656,7 +656,10 @@ plaatsingslijst en -detail blijven beschikbaar. Voor beide: `GET .../config`,
 standaard uit (`PROJECT_PLAATSING_WRITES_ENABLED=false`).
 
 MarcTest registreert `Luna.Web.ProjectPlaatsingHandler: /project`; de bestaande
-`Luna.Web.PlaatsingHandler: /plaatsing` blijft staan. Zie
+`Luna.Web.PlaatsingHandler: /plaatsing` blijft staan. Voor de optionele
+MarcTest-aliassen `/web/projecten` en `/web/plaatsingen` gebruikt de eigenaar
+`scripts/Set-MarcTestProjectPlaatsingMapping.ps1` (standaard alleen-lezen;
+`-Apply` schrijft eerst een back-up). Zie
 [deel 4: velden, gedrag en uitstel](docs/modules/project-plaatsing.md) en
 [de testpilot](scripts/pilots/README.md#4-1-en-4-5-project-en-plaatsing).
 
