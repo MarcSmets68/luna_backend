@@ -239,13 +239,13 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
         CATCH oError AS JsonError:
             UNDO, THROW NEW AppError("Ongeldige of ontbrekende JSON-velden.":u, 400).
         END CATCH.
-        CATCH oError AS SysError:
+        CATCH oDbError AS SysError:
             DEFINE VARIABLE i AS INTEGER NO-UNDO.
-            DO i = 1 TO oError:NumMessages:
-                IF oError:GetMessageNum(i) EQ 132 THEN
+            DO i = 1 TO oDbError:NumMessages:
+                IF oDbError:GetMessageNum(i) EQ 132 THEN
                     UNDO, THROW NEW AppError("Dit artikelnummer is inmiddels in gebruik.":u, 409).
             END.
-            UNDO, THROW oError.
+            UNDO, THROW oDbError.
         END CATCH.
     END METHOD.
 

@@ -74,8 +74,8 @@ CLASS Luna.Web.ArtikelBeheerHandler INHERITS WebHandler:
         END CASE.
         RETURN 0.
 
-        CATCH oError AS AppError:
-            RETURN Failure(oError:GetMessageNum(1), oError:GetMessage(1)).
+        CATCH oAppError AS AppError:
+            RETURN Failure(oAppError:GetMessageNum(1), oAppError:GetMessage(1)).
         END CATCH.
         CATCH oError AS Progress.Lang.Error:
             RETURN Failure(500, "Stamdata kon niet worden gelezen.":u).
@@ -98,8 +98,8 @@ CLASS Luna.Web.ArtikelBeheerHandler INHERITS WebHandler:
             Respond(200, oService:UpdateArtikel(ArticleKey(poRequest), Body(poRequest))).
         RETURN 0.
 
-        CATCH oError AS AppError:
-            RETURN Failure(oError:GetMessageNum(1), oError:GetMessage(1)).
+        CATCH oAppError AS AppError:
+            RETURN Failure(oAppError:GetMessageNum(1), oAppError:GetMessage(1)).
         END CATCH.
         CATCH oError AS Progress.Lang.Error:
             RETURN Failure(500, "Stamdata kon niet worden opgeslagen. Controleer het artikel vóór een nieuwe poging.":u).
