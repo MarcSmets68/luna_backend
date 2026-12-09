@@ -1,0 +1,21 @@
+meta {
+  name: Pakbon Proformas
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/pakbon/proformas?klnr={{pilotKlnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+docs {
+  Voorbeeld HTTP 200: `{"items":[]}`.
+  Alleen lezen. IDs zijn synthetische voorbeelden.
+}

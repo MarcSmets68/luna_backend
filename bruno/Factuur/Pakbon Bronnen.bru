@@ -1,0 +1,21 @@
+meta {
+  name: Pakbon Bronnen
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/pakbon/bronnen?klnr={{pilotKlnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+docs {
+  Voorbeeld HTTP 200: `{"items":[{"paknr":81001,"stempel":"V","regels":[{"lijnnr":1000,"restant":2,"maximum":2}]}]}`.
+  Alleen lezen. IDs zijn synthetische voorbeelden.
+}

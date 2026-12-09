@@ -1,0 +1,21 @@
+meta {
+  name: Pakbon Stand
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/{{pilotFacnr}}/pakbon/stand
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+docs {
+  Voorbeeld HTTP 200: `{"pakbonFactuur":true,"writesEnabled":false,"aflevernotaBeschikbaar":true,"saldo":314.6}`.
+  Alleen lezen. IDs zijn synthetische voorbeelden.
+}

@@ -1,0 +1,26 @@
+meta {
+  name: Pakbon aflevernota
+  type: http
+  seq: 29
+}
+
+post {
+  url: {{baseUrl}}/web/factuur/{{pilotFacnr}}/pakbon/aflevernota
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {}
+}
+
+docs {
+  Voorbeeld HTTP 200: `{"facnr":91001,"stempel":"V","proforma":false,"leveringnr":81001}`.
+  Schrijft gegevens. Alleen handmatig met een vooraf goedgekeurde synthetische testfixture, nooit als collectie-run. Uitgeschakelde writes: 403.
+}

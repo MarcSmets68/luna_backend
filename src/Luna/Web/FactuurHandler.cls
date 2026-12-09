@@ -49,6 +49,7 @@ USING Luna.BusinessLogic.FactuurBE.
 USING Luna.BusinessLogic.FacLijnBE.
 USING Luna.BusinessLogic.FacLedBE.
 USING Luna.BusinessLogic.AuthGuard.
+USING Luna.BusinessLogic.PakbonFactuurBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -296,7 +297,7 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
 
         iStatus = poError:GetMessageNum(1).
 
-        IF LOOKUP(STRING(iStatus), "400,404,409":u) EQ 0 THEN
+        IF LOOKUP(STRING(iStatus), "400,403,404,409":u) EQ 0 THEN
             iStatus = INTEGER(StatusCodeEnum:InternalServerError).
 
         WriteErrorResponse(iStatus, poError:GetMessage(1)).
@@ -313,6 +314,7 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
 
+        DEFINE VARIABLE oPakFactuur AS PakbonFactuurBE NO-UNDO.
         DEFINE VARIABLE oFactuurBE AS FactuurBE   NO-UNDO.
         DEFINE VARIABLE oFacLijnBE AS FacLijnBE   NO-UNDO.
         DEFINE VARIABLE oFacLedBE  AS FacLedBE    NO-UNDO.
@@ -341,6 +343,32 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
 
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
+
+        IF iSegCount EQ 3 AND ENTRY(2, cRemainder, "/":u) EQ "pakbon":u
+            AND ENTRY(3, cRemainder, "/":u) EQ "stand":u THEN DO:
+            oPakFactuur = NEW PakbonFactuurBE().
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oPakFactuur:GetStand(ParseFacnr(cRemainder))).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 2 AND ENTRY(1, cRemainder, "/":u) EQ "pakbon":u THEN DO:
+            oPakFactuur = NEW PakbonFactuurBE().
+            IF ENTRY(2, cRemainder, "/":u) EQ "config":u THEN
+                oBody = oPakFactuur:GetConfig().
+            ELSE DO:
+                cKlnr = poRequest:URI:GetQueryValue("klnr":u).
+                iKlnr = INTEGER(cKlnr) NO-ERROR.
+                IF ERROR-STATUS:ERROR OR iKlnr EQ ? OR iKlnr LE 0 THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("Ongeldig klantnummer.":u, 400).
+                CASE ENTRY(2, cRemainder, "/":u):
+                    WHEN "bronnen":u THEN oBody = oPakFactuur:GetBronnen(iKlnr).
+                    WHEN "proformas":u THEN oBody = oPakFactuur:GetProformas(iKlnr).
+                    OTHERWISE UNDO, THROW NEW Progress.Lang.AppError("Onbekende factuuractie.":u, 404).
+                END CASE.
+            END.
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+            RETURN 0.
+        END.
 
         IF iSegCount GE 4 THEN
         DO:
@@ -506,6 +534,7 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandlePost( INPUT poRequest AS IWebRequest ):
 
+        DEFINE VARIABLE oPakFactuur AS PakbonFactuurBE NO-UNDO.
         DEFINE VARIABLE oFactuurBE AS FactuurBE   NO-UNDO.
         DEFINE VARIABLE oFacLijnBE AS FacLijnBE   NO-UNDO.
         DEFINE VARIABLE oFacLedBE  AS FacLedBE    NO-UNDO.
@@ -524,6 +553,24 @@ CLASS Luna.Web.FactuurHandler INHERITS WebHandler:
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
         oReqBody   = GetJsonBody(poRequest).
+
+        IF iSegCount EQ 2 AND ENTRY(1, cRemainder, "/":u) EQ "pakbon":u THEN DO:
+            oPakFactuur = NEW PakbonFactuurBE().
+            CASE ENTRY(2, cRemainder, "/":u):
+                WHEN "factuur":u THEN oBody = oPakFactuur:Maak(oReqBody, FALSE).
+                WHEN "proformas":u THEN oBody = oPakFactuur:Maak(oReqBody, TRUE).
+                WHEN "converteer":u THEN oBody = oPakFactuur:Converteer(oReqBody).
+                OTHERWISE UNDO, THROW NEW Progress.Lang.AppError("Onbekende factuuractie.":u, 404).
+            END CASE.
+            WriteJsonResponse(INTEGER(StatusCodeEnum:Created), oBody).
+            RETURN 0.
+        END.
+        IF iSegCount EQ 3 AND ENTRY(2, cRemainder, "/":u) EQ "pakbon":u THEN DO:
+            oPakFactuur = NEW PakbonFactuurBE().
+            oBody = oPakFactuur:Actie(ParseFacnr(cRemainder), ENTRY(3, cRemainder, "/":u), oReqBody).
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+            RETURN 0.
+        END.
 
         IF iSegCount EQ 0 THEN
         DO:

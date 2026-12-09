@@ -1,0 +1,26 @@
+meta {
+  name: Pakbon betalen
+  type: http
+  seq: 28
+}
+
+post {
+  url: {{baseUrl}}/web/factuur/{{pilotFacnr}}/pakbon/betalen
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {"wijze":"CA","bedrag":314.6,"saldo":314.6,"referte":"","afgehaald":true}
+}
+
+docs {
+  Voorbeeld HTTP 200: `{"facnr":91001,"stempel":"B","proforma":false}`.
+  Schrijft gegevens. Alleen handmatig met een vooraf goedgekeurde synthetische testfixture, nooit als collectie-run. Uitgeschakelde writes: 403.
+}

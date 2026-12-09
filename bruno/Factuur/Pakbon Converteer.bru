@@ -1,0 +1,26 @@
+meta {
+  name: Pakbon Converteer
+  type: http
+  seq: 26
+}
+
+post {
+  url: {{baseUrl}}/web/factuur/pakbon/converteer
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {"proformanr":{{pilotProforma}}}
+}
+
+docs {
+  Voorbeeld HTTP 201: `{"facnr":91002,"stempel":"O","proforma":false}`.
+  Schrijft gegevens. Alleen handmatig met een vooraf goedgekeurde synthetische testfixture, nooit als collectie-run. Uitgeschakelde writes: 403.
+}

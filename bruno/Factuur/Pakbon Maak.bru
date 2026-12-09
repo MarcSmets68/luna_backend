@@ -1,0 +1,26 @@
+meta {
+  name: Pakbon Maak
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{baseUrl}}/web/factuur/pakbon/factuur
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {"klnr":{{pilotKlnr}},"verwerken":true,"regels":[{"paknr":{{pilotPaknr}},"lijnnr":1000,"restant":2,"aantal":2},{"paknr":{{pilotPaknr}},"lijnnr":2000,"restant":1,"aantal":1}]}
+}
+
+docs {
+  Voorbeeld HTTP 201: `{"facnr":91001,"stempel":"V","proforma":false}`.
+  Schrijft gegevens. Alleen handmatig met een vooraf goedgekeurde synthetische testfixture, nooit als collectie-run. Uitgeschakelde writes: 403.
+}

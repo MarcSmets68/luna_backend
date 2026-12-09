@@ -40,6 +40,30 @@ Gebruik de MarcTest-gebruikerscode als gebruikersnaam. Windows beveiligt het
 wachtwoord met DPAPI voor die gebruiker op die machine. Bewaar het bestand
 buiten de repository. Zonder deze opties blijven de prompts beschikbaar.
 
+## 3B-2: F01 factuur uit één pakbon
+
+Alleen op LH-BART. De standaardaanroep is alleen-lezen: geef het echte
+synthetische F01-pakbonnummer door nadat dit is klaargezet op LunaNew 4500.
+Het script verwacht een gevalideerde pakbon V/B met twee gewone regels
+(restant 2 en 1), geldige order-/orderregelbron, EUR en geen bestaande
+factuur, proforma of voorschot. Het retourneert de exacte goedkeuringstekst.
+Er is geen vooraf geïdentificeerd echt pakbonnummer in deze wijziging.
+
+```powershell
+.\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -Paknr <F01-paknr>
+.\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -Paknr <F01-paknr> -RunApprovedWrite -CredentialFile "<pad-naar-encrypted-PSCredential.xml>" -Approval "<exacte Preflight passed-tekst na de dubbele punt>"
+```
+
+De schrijfrun vereist een reeds goedgekeurde deploy met
+`PAKBON_FACTUUR_WRITES_ENABLED=true`; hij herstart of deployt niets. De enige
+3B-write is één POST opslaan + verwerken. Verwacht: factuur V, twee
+faclijnen met `paknr/plijnnr/bonnr/blijnnr`, betaalrij met open saldo,
+bellijst, klant `to-boekhouding=true`, paklijnrestanten 0 en stempel D,
+pakbon D met `facnr` en gekoppelde orderkoppen met `facnr`. De
+afhaallijst wordt afgehandeld indien de installatie dat gebruikt. Geen
+extra stock- of orderregelafboeking; de snapshot controleert een steekproef
+van stock- en orderregelvelden. Herhaal de POST niet na een fout of timeout.
+
 ## Alleen-lezen kandidaatzoekers
 
 Voer deze ABL-programma's alleen uit met een verbinding naar LunaNew op

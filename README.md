@@ -946,6 +946,43 @@ soon as it has gathered one page + 1 row. `klnr` uses the existing
 `factuur-x5`; a `naam`-only filter scans every candidate row, so combine it
 with `klnr`/`datum`/`projectnr` where possible.
 
+### Factuur uit pakbon (3B)
+
+Alle routes gebruiken de bestaande FactuurHandler en `X-Auth-Token`.
+Zie de [Bruno-requests](bruno/Factuur) voor de payloads.
+
+| Methode | Route onder `/web/factuur` | Gebruik |
+|---|---|---|
+| GET | `/pakbon/config` | Schrijf- en proformaconfiguratie |
+| GET | `/pakbon/bronnen?klnr=…` | Selecteerbare pakbonnen en actuele lijnrestanten |
+| GET | `/pakbon/proformas?klnr=…` | Omzetbare pakbonproforma's |
+| GET | `/{facnr}/pakbon/stand` | Acties, aflevernota en saldo |
+| POST | `/pakbon/factuur` | Genummerd open opslaan of meteen verwerken |
+| POST | `/pakbon/proformas`, `/pakbon/converteer` | Proforma aanmaken of zonder tweede afboeking omzetten |
+| POST | `/{facnr}/pakbon/{actie}` | `verwerken`, `betalen`, `aflevernota`, `annuleer-betaling`, `annuleer-verwerking`, `verwijderen` |
+
+`PAKBON_FACTUUR_WRITES_ENABLED` is standaard uit (403); geselecteerde
+restanten worden onder lock herlezen (409 bij wijziging). Alleen gevalideerde
+pakbonnen met stempel V/B komen in aanmerking, met de V12-afhaalregel per
+installatie. Een uit een O-order ontstane, 2B-gevalideerde pakbon die stempel O
+behield, bereikt 3B vandaag niet. 2B is niet gewijzigd.
+
+De gedeelde V12-reeks voor factuur en creditnota blijft gelden bij opslaan
+en omzetting. Er is geen reservering van nummers, gapvrijheid, replaygarantie
+of aparte originele-factuurreferentie. Bij annuleren wordt alleen ondubbelzinnige
+bronhistorie hersteld; na meerdere consumpties of plaatsing/aflevernota kan
+handmatige V12-controle nodig zijn. Fiscale voorschotten/lichtstudies worden
+niet als gewone VS-verrekening geboekt. Structuurregels, Sikta/LED,
+plaatsing en legacy-opvolgingsvarianten vereisen pariteitscontrole op 4500.
+Formaat/finaliteit en de aparte nummerreeksen wachten op Marc; Peppol en
+boekhoudpakket/dagboek/importbevestiging vallen buiten 3B.
+
+Uitgesteld zonder schemawijziging: DB-02 tekenset; DB-03 duurzame
+requestidentiteit; DB-05/06 upstream inkoop-/lakidentiteit; DB-08 indexen;
+DB-09 audit-/batchbewijs; DB-10 sequences; DB-11 array-/veldlimieten en
+ontbrekende unieke indexen; DB-12 BTW-uitbreiding en creditkoppeling; DB-14
+Peppolstatus; DB-16 relationele plaatsingskoppeling.
+
 ## Faclijn CRUD (`/web/factuur/{facnr}/lijn`)
 Full CRUD over a curated core subset of the `faclijn` (invoice line) table
 (~55 fields in total; only identification, article, quantity, pricing and
