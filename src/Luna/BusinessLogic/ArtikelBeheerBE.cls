@@ -86,8 +86,12 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
 
     METHOD PRIVATE CHARACTER Revision(INPUT phArticle AS HANDLE, INPUT poFields AS JsonObject):
         DEFINE VARIABLE cJson AS LONGCHAR NO-UNDO.
+        DEFINE VARIABLE cSnapshot AS LONGCHAR NO-UNDO.
+        DEFINE VARIABLE cRevision AS CHARACTER NO-UNDO.
         poFields:Write(INPUT-OUTPUT cJson).
-        RETURN STRING(BASE64-ENCODE(MD5-DIGEST(STRING(phArticle:ROWID) + ":":u + cJson))).
+        cSnapshot = STRING(phArticle:ROWID) + ":":u + cJson.
+        cRevision = BASE64-ENCODE(MD5-DIGEST(cSnapshot)).
+        RETURN cRevision.
     END METHOD.
 
     METHOD PRIVATE JsonObject Detail(INPUT phArticle AS HANDLE):
@@ -123,6 +127,7 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
 
     METHOD PRIVATE VOID ApplyFields(INPUT poFields AS JsonObject, BUFFER pbArticle FOR artikel):
         DEFINE VARIABLE cNames AS CHARACTER EXTENT NO-UNDO.
+        DEFINE VARIABLE hArticle AS HANDLE NO-UNDO.
         DEFINE VARIABLE hField AS HANDLE NO-UNDO.
         DEFINE VARIABLE cName AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.
@@ -132,10 +137,11 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
         DEFINE BUFFER bSupplier FOR lever.
 
         CheckKeys(poFields, cTextFields + ",":u + cIntegerFields + ",":u + cDecimalFields).
+        hArticle = BUFFER pbArticle:HANDLE.
         cNames = poFields:GetNames().
         DO i = 1 TO EXTENT(cNames):
             cName = cNames[i].
-            hField = BUFFER pbArticle:HANDLE:BUFFER-FIELD(cName).
+            hField = hArticle:BUFFER-FIELD(cName).
             IF LOOKUP(cName, cTextFields) GT 0 THEN DO:
                 cValue = poFields:GetCharacter(cName).
                 iMax = INTEGER(ENTRY(1, ENTRY(2, hField:FORMAT, "(":u), ")":u)).
@@ -184,7 +190,7 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
         DEFINE BUFFER bSource FOR artikel.
         DEFINE VARIABLE cArtnr AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSource AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE cRevision AS CHARACTER CASE-SENSITIVE NO-UNDO.
+        DEFINE VARIABLE cRevision AS CHARACTER NO-UNDO CASE-SENSITIVE.
         DEFINE VARIABLE oFields AS JsonObject NO-UNDO.
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE dNumber AS DECIMAL NO-UNDO.
@@ -226,7 +232,7 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
             VALIDATE bArticle.
             oResult = Detail(BUFFER bArticle:HANDLE).
             RELEASE bArticle.
-            RELEASE bSource.
+            IF plCopy THEN RELEASE bSource.
         END.
         RETURN oResult.
 
@@ -245,7 +251,7 @@ CLASS Luna.BusinessLogic.ArtikelBeheerBE:
 
     METHOD PUBLIC JsonObject UpdateArtikel(INPUT pcArtnr AS CHARACTER, INPUT poBody AS JsonObject):
         DEFINE BUFFER bArticle FOR artikel.
-        DEFINE VARIABLE cRevision AS CHARACTER CASE-SENSITIVE NO-UNDO.
+        DEFINE VARIABLE cRevision AS CHARACTER NO-UNDO CASE-SENSITIVE.
         DEFINE VARIABLE oFields AS JsonObject NO-UNDO.
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
 
