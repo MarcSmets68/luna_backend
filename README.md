@@ -291,6 +291,11 @@ required.
   for whoever next touches Lakproductie or does a full clean-build
   verification.
 
+- `handler34=Luna.Web.InventarisHandler: /inventaris` — maps
+  `/web/inventaris` for inventory counts, comparison, lists and stock correction.
+  After merge, add this line under `[MarcTest.ROOT.WEB]` in
+  `openedge.properties`, preserving CRLF. Writes remain off by default.
+
 Restart the instance after changing `openedge.properties`:
 ```powershell
 $env:DLC = "C:\Progress\OpenEdge"
@@ -665,8 +670,8 @@ MarcTest-aliassen `/web/projecten` en `/web/plaatsingen` gebruikt de eigenaar
 
 ## Inventaris en voorraadcorrectie (deel 5)
 
-Voeg onder `[MarcTest.ROOT.WEB]` een vrije mapping toe:
-`handlerN=Luna.Web.InventarisHandler: /inventaris`.
+MarcTest gebruikt de hierboven beschreven mapping
+`handler34=Luna.Web.InventarisHandler: /inventaris`.
 Alle routes vereisen een geldige sessie. Writes staan standaard uit
 (`INVENTARIS_WRITES_ENABLED=false`).
 
