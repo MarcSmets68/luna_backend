@@ -668,9 +668,8 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
         DEFINE VARIABLE oBevestigBE  AS BonLijnReserveringBevestigingBE NO-UNDO.
         DEFINE VARIABLE dDelta       AS DECIMAL                NO-UNDO.
         DEFINE VARIABLE cUser        AS CHARACTER              NO-UNDO.
-        DEFINE VARIABLE iNiveau      AS INTEGER                NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest, OUTPUT cUser, OUTPUT iNiveau) THEN
+        IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
 
         cRemainder = GetPathRemainder(poRequest).
@@ -849,6 +848,7 @@ CLASS Luna.Web.BonHandler INHERITS WebHandler:
                     WHEN "hersteld":u THEN
                         hResult = oHerstelBE:TransitionToHersteld(iBonnr).
                     WHEN "afkeur":u THEN DO:
+                        IF NOT AuthGuard:Check(poRequest, OUTPUT cUser) THEN RETURN 0.
                         HerstelBE:RequireWrite().
                         WriteJsonResponse(201, oHerstelBE:CreateAfkeur(iBonnr, GetJsonBody(poRequest), cUser)).
                         RETURN 0.
