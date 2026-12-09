@@ -31,7 +31,8 @@ $openText = $VerwachtOpen.ToString('0.##########', $culture)
 $receiptQty = if ($SluitRegel) { $VerwachtOpen } else { [decimal]1 }
 $qtyText = $receiptQty.ToString('0.##########', $culture)
 $payload = '{"aantal":' + $qtyText + ',"verwachtTeLeveren":' + $openText + '}'
-$expectedApproval = if ($LockProbe) { "APPROVE LOCK $Ordnr/2147483647 NO WRITE" }
+$probeLijnnr = 9999999
+$expectedApproval = if ($LockProbe) { "APPROVE LOCK $Ordnr/$probeLijnnr NO WRITE" }
     elseif ($SluitRegel) { "APPROVE CLOSE $Ordnr/$Lijnnr [$SluitArtikel] $qtyText OF $openText" }
     else { "APPROVE $Ordnr/$Lijnnr 1 OF $openText" }
 
@@ -41,7 +42,12 @@ function Write-Result([string]$Message) {
     Add-Content -LiteralPath $log -Value $line -Encoding UTF8
 }
 
-function Stop-Pilot([string]$Message) {
+function Stop-Pilot([string]$Message, [hashtable]$HttpResponse) {
+    if ($null -ne $HttpResponse) {
+        $detail = $HttpResponse.Data.error.message
+        if ($detail -isnot [string] -or [string]::IsNullOrWhiteSpace($detail)) { $detail = '<ontbreekt>' }
+        $Message += " (HTTP $($HttpResponse.Status); error.message: $detail)"
+    }
     $ex = [InvalidOperationException]::new($Message)
     $ex.Data['PilotSafe'] = $true
     throw $ex
@@ -126,25 +132,53 @@ function Invoke-LocalHttp([string]$Method, [string]$Uri, [hashtable]$Headers = @
     }
     try {
         $r = Invoke-WebRequest @request
-        return @{ Status = [int]$r.StatusCode; Data = ($r.Content | ConvertFrom-Json) }
+        $status = [int]$r.StatusCode
+        $raw = $r.Content
     } catch {
-        if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
-            $status = [int]$_.Exception.Response.StatusCode
-            $data = $null
-            if ($_.ErrorDetails.Message) {
-                try { $data = $_.ErrorDetails.Message | ConvertFrom-Json } catch {}
-            }
-            return @{ Status = $status; Data = $data }
+        $response = $_.Exception.Response
+        if (-not $response -or -not $response.StatusCode) {
+            Stop-Pilot "$Method did not return a usable HTTP response; no retry."
         }
-        Stop-Pilot "$Method did not return a usable HTTP response; no retry."
+        $status = [int]$response.StatusCode
+        $raw = $_.ErrorDetails.Message
+        if ($response -is [Net.HttpWebResponse]) {
+            try {
+                $stream = $response.GetResponseStream()
+                if ($stream) {
+                    $reader = [IO.StreamReader]::new($stream)
+                    try {
+                        $content = $reader.ReadToEnd()
+                        if ($content) { $raw = $content }
+                    } finally { $reader.Dispose() }
+                }
+            } catch {}
+        }
     }
+    $data = $null
+    if ($raw) {
+        try { $data = $raw | ConvertFrom-Json } catch {}
+    }
+    $detail = $data.error.message
+    if ($detail -is [string]) {
+        $secrets = @($Headers['X-Auth-Token'], $data.token)
+        if ($Uri -ceq "$base/login" -and $Body) {
+            $secrets += ($Body | ConvertFrom-Json).password
+        }
+        foreach ($secret in $secrets) {
+            if ($secret -is [string] -and $secret.Length -gt 0) {
+                $detail = $detail.Replace($secret, '[REDACTED]')
+            }
+        }
+        $data.error.message = $detail -replace '[\r\n]+', ' '
+    }
+    return @{ Status = $status; Data = $data }
 }
 
 function Assert-Smoke {
     $result = Invoke-LocalHttp -Method Get -Uri "$base/test"
     if ($result.Status -ne 200 -or $result.Data.database -cne 'LunaNew' -or
         $result.Data.databaseConnected -isnot [bool] -or -not $result.Data.databaseConnected) {
-        Stop-Pilot "/web/test did not confirm databaseConnected=true for LunaNew (HTTP $($result.Status))."
+        Stop-Pilot '/web/test did not confirm databaseConnected=true for LunaNew.' $result
     }
 }
 
@@ -157,16 +191,16 @@ function Restart-MarcTest {
     $ready = $false
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     do {
-        try { Assert-Smoke; $ready = $true } catch { Start-Sleep -Seconds 2 }
+        try { Assert-Smoke; $ready = $true } catch { $lastSmokeError = Safe-Error $_; Start-Sleep -Seconds 2 }
     } until ($ready -or [DateTime]::UtcNow -ge $deadline)
-    if (-not $ready) { Stop-Pilot 'MarcTest failed to reach databaseConnected=true after restart.' }
+    if (-not $ready) { Stop-Pilot "MarcTest failed to reach databaseConnected=true after restart: $lastSmokeError" }
     Write-Result 'MarcTest restarted; /web/test HTTP 200, LunaNew databaseConnected=true.'
 }
 
 function Assert-Flag([bool]$Expected) {
     $result = Invoke-LocalHttp -Method Get -Uri $config -Headers $auth
     if ($result.Status -ne 200 -or $result.Data.writesEnabled -isnot [bool] -or $result.Data.writesEnabled -ne $Expected) {
-        Stop-Pilot "2B config did not verify writesEnabled=$Expected (HTTP $($result.Status))."
+        Stop-Pilot "2B config did not verify writesEnabled=$Expected." $result
     }
     Write-Result "2B config verified writesEnabled=$Expected."
 }
@@ -247,7 +281,7 @@ function Assert-Preflight($Snapshot) {
         Stop-Pilot 'Order completion or absence of the lock probe line could not be verified.'
     }
     if ($LockProbe) {
-        Write-Result "Preflight passed: order $Ordnr; probe line 2147483647 absent. No receipt expected."
+        Write-Result "Preflight passed: order $Ordnr; probe line $probeLijnnr absent. No receipt expected."
     } else {
         $orderState = Get-OrderState $Snapshot
         Write-Result "Preflight passed: $openText open; free stock +$qtyText; EUR total=$($Snapshot['lever.euroBoeking']); order status=$orderState."
@@ -260,11 +294,11 @@ function Get-OrderState($Before) {
 }
 
 function Invoke-LockProbe {
-    $uri = "$base/bestelorder/$Ordnr/lijn/2147483647/ontvangst"
+    $uri = "$base/bestelorder/$Ordnr/lijn/$probeLijnnr/ontvangst"
     $body = '{"aantal":1,"verwachtTeLeveren":1}'
     $control = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
     if ($control.Status -ne 404 -or $control.Data.error.message -cne 'Bestelregel niet gevonden.') {
-        Stop-Pilot 'Unlocked control did not return the exact missing-line 404.'
+        Stop-Pilot 'Unlocked control did not return the exact missing-line 404.' $control
     }
     Write-Result 'Unlocked control: HTTP 404, Bestelregel niet gevonden.'
     $holder = Join-Path $PSScriptRoot '2b-ontvangst-lock.p'
@@ -287,7 +321,7 @@ function Invoke-LockProbe {
         if ($process.HasExited -or $signal.Trim() -cne "LOCKED $Ordnr") { Stop-Pilot 'No active lock holder; no locked POST.' }
         $locked = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
         if ($locked.Status -ne 409 -or $locked.Data.error.message -cne 'Bestelling is in gebruik. Probeer opnieuw.') {
-            Stop-Pilot 'Probe did not return the exact order-lock 409.'
+            Stop-Pilot 'Probe did not return the exact order-lock 409.' $locked
         }
         Write-Result 'Locked probe: HTTP 409, Bestelling is in gebruik. Probeer opnieuw.'
         if (-not $process.WaitForExit(35000) -or $process.ExitCode -ne 0) { Stop-Pilot 'Lock-holder exit was not verified.' }
@@ -299,7 +333,7 @@ function Invoke-LockProbe {
     }
     $released = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
     if ($released.Status -ne 404 -or $released.Data.error.message -cne 'Bestelregel niet gevonden.') {
-        Stop-Pilot 'Post-release control did not return the exact missing-line 404.'
+        Stop-Pilot 'Post-release control did not return the exact missing-line 404.' $released
     }
     Write-Result 'Released control: HTTP 404, Bestelregel niet gevonden.'
 }
@@ -308,7 +342,7 @@ function Assert-Saldo([decimal]$Expected) {
     $saldo = Invoke-LocalHttp -Method Get -Uri $receipt -Headers $auth
     if ($saldo.Status -ne 200 -or $null -eq $saldo.Data.wachtOpVerzending -or [decimal]$saldo.Data.teLeveren -ne $Expected -or
         [decimal]$saldo.Data.ontvangbaar -ne $Expected -or $saldo.Data.wachtOpVerzending -ne 0) {
-        Stop-Pilot "Receipt saldo GET (HTTP $($saldo.Status)) did not match $Expected with no pending shipment."
+        Stop-Pilot "Receipt saldo GET did not match $Expected with no pending shipment." $saldo
     }
 }
 
@@ -405,7 +439,7 @@ try {
         $login = Invoke-LocalHttp -Method Post -Uri "$base/login" -Body $body
         if ($login.Status -ne 200 -or $login.Data.token -isnot [string] -or
             [string]::IsNullOrWhiteSpace($login.Data.token)) {
-            Stop-Pilot "MarcTest login failed (HTTP $($login.Status))."
+            Stop-Pilot 'MarcTest login failed.' $login
         }
         $auth = @{ 'X-Auth-Token' = $login.Data.token; Accept = 'application/json' }
     } finally {
@@ -448,16 +482,16 @@ try {
         if ($result.Status -ne 200 -or [decimal]$result.Data.teLeveren -ne ($VerwachtOpen - $receiptQty) -or $result.Data.aantal -ne $receiptQty -or
             $result.Data.voorraad -ne $receiptQty -or $result.Data.gereserveerd -ne 0 -or
             $result.Data.lijnStempel -cne $lineState -or $result.Data.orderStempel -cne $orderState) {
-            Stop-Pilot 'Receipt did not return the expected booking; do not repeat.'
+            Stop-Pilot 'Receipt did not return the expected booking; do not repeat.' $result
         }
         $stage = 'one identical stale repeat'
         $repeat = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body $payload
         Write-Result "Identical receipt POST returned HTTP $($repeat.Status)."
-        if ($repeat.Status -ne 409) { Stop-Pilot 'Identical POST did not return 409; do not rerun.' }
+        if ($repeat.Status -ne 409) { Stop-Pilot 'Identical POST did not return 409; do not rerun.' $repeat }
         $duplicateMessage = if ($orderState -ceq 'D') { 'Bestelling staat niet open voor ontvangst.' }
             else { 'Bestelregel is afgesloten of het saldo is gewijzigd. Vernieuw de regel.' }
         if ($repeat.Data -and $repeat.Data.error.message -cne $duplicateMessage) {
-            Stop-Pilot 'Identical POST reported a different conflict than the stale balance; do not rerun.'
+            Stop-Pilot 'Identical POST reported a different conflict than the stale balance; do not rerun.' $repeat
         }
     }
 } catch {
@@ -473,7 +507,7 @@ try {
             Assert-Flag $false
             $bad = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body '{}'
             Write-Result "Flag-off invalid-body POST returned HTTP $($bad.Status)."
-            if ($bad.Status -ne 403) { Stop-Pilot 'Flag-off POST did not return 403.' }
+            if ($bad.Status -ne 403) { Stop-Pilot 'Flag-off POST did not return 403.' $bad }
         } catch {
             $failed = $true
             Write-Result "URGENT: writes-off cleanup not verified. Keep MarcTest reserved and restore writes-disabled before release. $(Safe-Error $_)"

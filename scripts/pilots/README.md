@@ -73,7 +73,7 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
   eerst 404, met de tijdelijke orderlock 409, na vrijgave weer 404. Het
   bijhorende ABL-programma `2b-ontvangst-lock.p` neemt kort een exclusieve
   orderlock, doet geen databasewijziging en verlaat de transactie met `UNDO`.
-  Goedkeuring: `APPROVE LOCK <ordnr>/2147483647 NO WRITE`. Gebruik dit
+  Goedkeuring: `APPROVE LOCK <ordnr>/9999999 NO WRITE`. Gebruik dit
   vóór een eventuele sluiting van dezelfde bestelregel.
 
 Een push naar `main` (ook door een merge) start bij een geslaagde compile een

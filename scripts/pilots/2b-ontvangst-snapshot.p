@@ -83,7 +83,7 @@ PUT UNFORMATTED
     "order.andereOpen=" STRING(CAN-FIND(FIRST bOverig WHERE bOverig.ordnr EQ iOrdnr
         AND bOverig.lijnnr NE iLijnnr AND bOverig.stempel NE "D" AND bOverig.aantal NE 0 NO-LOCK), "true/false") SKIP
     "order.probeAbsent=" STRING(NOT CAN-FIND(FIRST bOverig WHERE bOverig.ordnr EQ iOrdnr
-        AND bOverig.lijnnr EQ 2147483647 NO-LOCK), "true/false") SKIP
+        AND bOverig.lijnnr EQ 9999999 NO-LOCK), "true/false") SKIP
     "ordlijn.lijnnr=" bLijn.lijnnr SKIP
     "ordlijn.artnr=" bLijn.artnr SKIP
     "ordlijn.aantal=" DecText(bLijn.aantal) SKIP

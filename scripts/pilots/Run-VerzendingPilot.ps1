@@ -34,7 +34,12 @@ function Write-Result([string]$Message) {
     Add-Content -LiteralPath $log -Value $line -Encoding UTF8
 }
 
-function Stop-Pilot([string]$Message) {
+function Stop-Pilot([string]$Message, [hashtable]$HttpResponse) {
+    if ($null -ne $HttpResponse) {
+        $detail = $HttpResponse.Data.error.message
+        if ($detail -isnot [string] -or [string]::IsNullOrWhiteSpace($detail)) { $detail = '<ontbreekt>' }
+        $Message += " (HTTP $($HttpResponse.Status); error.message: $detail)"
+    }
     $ex = [InvalidOperationException]::new($Message)
     $ex.Data['PilotSafe'] = $true
     throw $ex
@@ -119,25 +124,53 @@ function Invoke-LocalHttp([string]$Method, [string]$Uri, [hashtable]$Headers = @
     }
     try {
         $r = Invoke-WebRequest @request
-        return @{ Status = [int]$r.StatusCode; Data = ($r.Content | ConvertFrom-Json) }
+        $status = [int]$r.StatusCode
+        $raw = $r.Content
     } catch {
-        if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
-            $status = [int]$_.Exception.Response.StatusCode
-            $data = $null
-            if ($_.ErrorDetails.Message) {
-                try { $data = $_.ErrorDetails.Message | ConvertFrom-Json } catch {}
-            }
-            return @{ Status = $status; Data = $data }
+        $response = $_.Exception.Response
+        if (-not $response -or -not $response.StatusCode) {
+            Stop-Pilot "$Method did not return a usable HTTP response; no retry."
         }
-        Stop-Pilot "$Method did not return a usable HTTP response; no retry."
+        $status = [int]$response.StatusCode
+        $raw = $_.ErrorDetails.Message
+        if ($response -is [Net.HttpWebResponse]) {
+            try {
+                $stream = $response.GetResponseStream()
+                if ($stream) {
+                    $reader = [IO.StreamReader]::new($stream)
+                    try {
+                        $content = $reader.ReadToEnd()
+                        if ($content) { $raw = $content }
+                    } finally { $reader.Dispose() }
+                }
+            } catch {}
+        }
     }
+    $data = $null
+    if ($raw) {
+        try { $data = $raw | ConvertFrom-Json } catch {}
+    }
+    $detail = $data.error.message
+    if ($detail -is [string]) {
+        $secrets = @($Headers['X-Auth-Token'], $data.token)
+        if ($Uri -ceq "$base/login" -and $Body) {
+            $secrets += ($Body | ConvertFrom-Json).password
+        }
+        foreach ($secret in $secrets) {
+            if ($secret -is [string] -and $secret.Length -gt 0) {
+                $detail = $detail.Replace($secret, '[REDACTED]')
+            }
+        }
+        $data.error.message = $detail -replace '[\r\n]+', ' '
+    }
+    return @{ Status = $status; Data = $data }
 }
 
 function Assert-Smoke {
     $result = Invoke-LocalHttp -Method Get -Uri "$base/test"
     if ($result.Status -ne 200 -or $result.Data.database -cne 'LunaNew' -or
         $result.Data.databaseConnected -isnot [bool] -or -not $result.Data.databaseConnected) {
-        Stop-Pilot "/web/test did not confirm databaseConnected=true for LunaNew (HTTP $($result.Status))."
+        Stop-Pilot '/web/test did not confirm databaseConnected=true for LunaNew.' $result
     }
 }
 
@@ -150,16 +183,16 @@ function Restart-MarcTest {
     $ready = $false
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     do {
-        try { Assert-Smoke; $ready = $true } catch { Start-Sleep -Seconds 2 }
+        try { Assert-Smoke; $ready = $true } catch { $lastSmokeError = Safe-Error $_; Start-Sleep -Seconds 2 }
     } until ($ready -or [DateTime]::UtcNow -ge $deadline)
-    if (-not $ready) { Stop-Pilot 'MarcTest failed to reach databaseConnected=true after restart.' }
+    if (-not $ready) { Stop-Pilot "MarcTest failed to reach databaseConnected=true after restart: $lastSmokeError" }
     Write-Result 'MarcTest restarted; /web/test HTTP 200, LunaNew databaseConnected=true.'
 }
 
 function Assert-Flag([bool]$Expected) {
     $result = Invoke-LocalHttp -Method Get -Uri $config -Headers $auth
     if ($result.Status -ne 200 -or $result.Data.writesEnabled -isnot [bool] -or $result.Data.writesEnabled -ne $Expected) {
-        Stop-Pilot "2B config did not verify writesEnabled=$Expected (HTTP $($result.Status))."
+        Stop-Pilot "2B config did not verify writesEnabled=$Expected." $result
     }
     Write-Result "2B config verified writesEnabled=$Expected."
 }
@@ -338,7 +371,7 @@ try {
         $body = @{ kode = $kode; password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) } | ConvertTo-Json -Compress
         $login = Invoke-LocalHttp -Method Post -Uri "$base/login" -Body $body
         if ($login.Status -ne 200 -or $login.Data.token -isnot [string] -or [string]::IsNullOrWhiteSpace($login.Data.token)) {
-            Stop-Pilot "MarcTest login failed (HTTP $($login.Status))."
+            Stop-Pilot 'MarcTest login failed.' $login
         }
         $auth = @{ 'X-Auth-Token' = $login.Data.token; Accept = 'application/json' }
     } finally {
@@ -366,7 +399,7 @@ try {
     Write-Result "Shipment POST returned HTTP $($result.Status)."
     if ($result.Status -ne 200 -or [decimal]$result.Data.aantal -ne $Aantal -or
         $result.Data.printVerzending -isnot [bool] -or -not $result.Data.printVerzending) {
-        Stop-Pilot 'Shipment did not return the expected quantity and print flag; do not repeat.'
+        Stop-Pilot 'Shipment did not return the expected quantity and print flag; do not repeat.' $result
     }
     Write-Result "Shipment response: aantal=$qtyText, printVerzending=true."
 
@@ -374,7 +407,7 @@ try {
     $repeat = Invoke-LocalHttp -Method Post -Uri $shipment -Headers $auth -Body $payload
     Write-Result "Identical shipment POST returned HTTP $($repeat.Status)."
     if ($repeat.Status -ne 409 -or ($repeat.Data -and $repeat.Data.error.message -cne 'Verzending bestaat niet meer of hoort bij een andere leverancier.')) {
-        Stop-Pilot 'Identical POST did not return the expected missing-shipment conflict; do not rerun.'
+        Stop-Pilot 'Identical POST did not return the expected missing-shipment conflict; do not rerun.' $repeat
     }
 } catch {
     $failed = $true
@@ -389,7 +422,7 @@ try {
             Assert-Flag $false
             $bad = Invoke-LocalHttp -Method Post -Uri $shipment -Headers $auth -Body '{}'
             Write-Result "Flag-off invalid-body POST returned HTTP $($bad.Status)."
-            if ($bad.Status -ne 403) { Stop-Pilot 'Flag-off POST did not return 403.' }
+            if ($bad.Status -ne 403) { Stop-Pilot 'Flag-off POST did not return 403.' $bad }
         } catch {
             $failed = $true
             Write-Result "URGENT: writes-off cleanup not verified. Keep MarcTest reserved and restore writes-disabled before release. $(Safe-Error $_)"
