@@ -1,9 +1,12 @@
 ﻿#requires -Version 5.1
 [CmdletBinding(DefaultParameterSetName = 'Preflight')]
 param(
-    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Paknr,
+    [Parameter(Mandatory, ParameterSetName = 'Preflight')]
+    [Parameter(Mandatory, ParameterSetName = 'Write')][ValidateRange(1, 2147483647)][int]$Paknr,
     [Parameter(Mandatory, ParameterSetName = 'Write')][switch]$RunApprovedWrite,
-    [Parameter(Mandatory, ParameterSetName = 'Write')][string]$CredentialFile,
+    [Parameter(Mandatory, ParameterSetName = 'CheckDisabled')][switch]$CheckWritesDisabled,
+    [Parameter(Mandatory, ParameterSetName = 'Write')]
+    [Parameter(Mandatory, ParameterSetName = 'CheckDisabled')][string]$CredentialFile,
     [Parameter(Mandatory, ParameterSetName = 'Write')][string]$Approval
 )
 
@@ -100,7 +103,7 @@ function Read-Snapshot {
     }
 }
 
-function Invoke-PilotHttp([string]$Method, [string]$Path, [hashtable]$Headers, [string]$Body) {
+function Invoke-PilotHttp([string]$Method, [string]$Path, [hashtable]$Headers, [string]$Body, [int]$ExpectedErrorStatus = 0) {
     $request = @{ Method = $Method; Uri = "$base/$Path"; Headers = $Headers; UseBasicParsing = $true
         MaximumRedirection = 0; TimeoutSec = 20; DisableKeepAlive = $true }
     if ($PSBoundParameters.ContainsKey('Body')) {
@@ -108,19 +111,27 @@ function Invoke-PilotHttp([string]$Method, [string]$Path, [hashtable]$Headers, [
         $request.Body = [Text.Encoding]::UTF8.GetBytes($Body)
     }
     try {
-        return (Invoke-WebRequest @request).Content | ConvertFrom-Json
+        $response = Invoke-WebRequest @request
     } catch {
+        if ($ExpectedErrorStatus -and $_.Exception.Response -and
+            [int]$_.Exception.Response.StatusCode -eq $ExpectedErrorStatus) { return }
         throw "$Method $Path did not return a usable response. Do not repeat a write."
     }
+    if ($ExpectedErrorStatus) {
+        throw "$Method $Path returned HTTP $($response.StatusCode); expected HTTP $ExpectedErrorStatus."
+    }
+    return $response.Content | ConvertFrom-Json
 }
 
 Assert-TestConfig
-$before = Read-Snapshot
-if ($before.gate -cne 'F01') { throw 'Pakbon is not the supported F01 fixture. Nothing was written.' }
-$expected = "APPROVE 3B-2 F01 PAKBON $Paknr KLANT $($before.klnr) REGELS $($before['lijn.1'])=$($before['rest.1']),$($before['lijn.2'])=$($before['rest.2'])"
-Write-Host "Preflight passed: $expected"
-if (-not $RunApprovedWrite) { return }
-if ($Approval -cne $expected) { throw 'Exact document approval does not match. Nothing was written.' }
+if (-not $CheckWritesDisabled) {
+    $before = Read-Snapshot
+    if ($before.gate -cne 'F01') { throw 'Pakbon is not the supported F01 fixture. Nothing was written.' }
+    $expected = "APPROVE 3B-2 F01 PAKBON $Paknr KLANT $($before.klnr) REGELS $($before['lijn.1'])=$($before['rest.1']),$($before['lijn.2'])=$($before['rest.2'])"
+    Write-Host "Preflight passed: $expected"
+    if (-not $RunApprovedWrite) { return }
+    if ($Approval -cne $expected) { throw 'Exact document approval does not match. Nothing was written.' }
+}
 if (Test-Path -LiteralPath $runnerEnv) { throw 'Unexpected runner-local environment file. Nothing was written.' }
 
 $stamp = Get-DeploymentStamp
@@ -143,6 +154,16 @@ try {
 }
 
 $config = Invoke-PilotHttp -Method Get -Path 'factuur/pakbon/config' -Headers $auth
+if ($CheckWritesDisabled) {
+    if ($config.writesEnabled -isnot [bool] -or $config.writesEnabled) {
+        throw '3B must be disabled on the deployed pilot branch before checking HTTP 403.'
+    }
+    Assert-TestConfig
+    if ((Get-DeploymentStamp) -cne $stamp) { throw 'Deployment changed; no probe was sent.' }
+    Invoke-PilotHttp -Method Post -Path 'factuur/pakbon/factuur' -Headers $auth -Body '{"regels":[]}' -ExpectedErrorStatus 403
+    Write-Host '3B writes disabled: invoice POST without source lines returned HTTP 403.'
+    return
+}
 if ($config.writesEnabled -isnot [bool] -or -not $config.writesEnabled) { throw '3B writes are not enabled; this script never restarts MarcTest.' }
 $recheck = Read-Snapshot
 foreach ($key in $before.Keys) {
@@ -170,4 +191,4 @@ foreach ($i in 1..2) {
 foreach ($key in $before.Keys | Where-Object { $_ -match '^(order\.(status|open|reserv)\.|artikel\.|klant\.)' }) {
     if ($after[$key] -cne $before[$key]) { throw "Unexpected change at $key. Do not repeat." }
 }
-Write-Host "F01 verified: factuur $($result.facnr) V, pakbon $Paknr D, two source lines and betaal row; sampled order/stock fields unchanged."
+Write-Host "F01 verified: factuur $($result.facnr) V, pakbon $Paknr D, two linked P faclijnen with approved quantities, payable balance and customer bellijst; sampled order/stock fields unchanged."

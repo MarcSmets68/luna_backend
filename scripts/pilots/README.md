@@ -57,8 +57,22 @@ na lijnkorting, zonder btw). De uitkomst vervangt de preflight niet.
 ```powershell
 & 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\3b-factuur-kandidaten.p" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
 .\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -Paknr <F01-paknr>
+.\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -CheckWritesDisabled -CredentialFile "<pad-naar-encrypted-PSCredential.xml>"
 .\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -Paknr <F01-paknr> -RunApprovedWrite -CredentialFile "<pad-naar-encrypted-PSCredential.xml>" -Approval "<exacte Preflight passed-tekst na de dubbele punt>"
 ```
+
+Controleer HTTP 403 terwijl de pilotbranch al draait maar de vlag nog **uit**
+staat. Deze controle leest eerst de configuratie en stuurt dan een
+geauthenticeerde factuur-POST zonder bronregels. Ook met de vlag aan kan dit
+payload geen factuur maken: de selectie wordt vóór de transactie geweigerd.
+De controle werkt niet op een build zonder de 3B-route.
+
+Compileer de pilotbranch in een aparte worktree. Gebruik bij een goedgekeurde
+deploy `RestartMarcDev.ps1 -BuildPath <worktree>\build` uit **diezelfde
+worktree**, niet uit de CI-runnercheckout. Bij `-BuildPath` leest het
+deployscript de vlag uit `scripts\luna-env.local` in de MarcTest-workspace,
+naast de gedeployde `build`. Herstel het env-bestand na de proef en zet de
+afgesproken build terug. De pilot zelf compileert, deployt of herstart niets.
 
 De schrijfrun vereist een reeds goedgekeurde deploy met
 `PAKBON_FACTUUR_WRITES_ENABLED=true`; hij herstart of deployt niets. De enige
@@ -67,8 +81,12 @@ faclijnen met `paknr/plijnnr/bonnr/blijnnr`, betaalrij met open saldo,
 bellijst, klant `to-boekhouding=true`, paklijnrestanten 0 en stempel D,
 pakbon D met `facnr` en gekoppelde orderkoppen met `facnr`. De
 afhaallijst wordt afgehandeld indien de installatie dat gebruikt. Geen
-extra stock- of orderregelafboeking; de snapshot controleert een steekproef
-van stock- en orderregelvelden. Herhaal de POST niet na een fout of timeout.
+extra stock- of orderregelafboeking. De postcheck vereist exact twee
+faclijnen van type `P` met de verwachte pakbon, paklijnnummers en
+hoeveelheden, een niet-proforma-bellijst voor dezelfde klant en een
+betaalsaldo gelijk aan het factuurbedrag. Hij controleert ook de orderkoplinks
+en een steekproef van stock- en orderregelvelden. Herhaal de POST niet na een
+fout of timeout.
 
 ## Alleen-lezen kandidaatzoekers
 
