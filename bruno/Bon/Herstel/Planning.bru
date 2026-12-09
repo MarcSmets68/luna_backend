@@ -1,0 +1,33 @@
+meta {
+  name: Planning
+  type: http
+  seq: 9
+}
+
+put {
+  url: {{baseUrl}}/web/bon/{{herstelBonnr}}/herstel/planning
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "herstelDatum": "2027-05-01",
+    "herstelLocatieDatum": null
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.herstelDatum: eq 2027-05-01
+}
+
+docs {
+  Requires an approved writes-enabled test fixture. Updates the planning dates, not the status date.
+}

@@ -1,0 +1,33 @@
+meta {
+  name: Bonnen
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/web/herstel/bonnen?limit=5
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.limit: eq 5
+  res.body.offset: eq 0
+}
+
+tests {
+  test("Default worklist omits repaired dossiers", function () {
+    expect(res.getBody().items.every((item) => item.stempel !== "HERSTELD")).to.equal(true);
+  });
+}
+
+docs {
+  `{"items":[],"limit":5,"offset":0,"hasMore":false}`; default selection excludes HERSTELD.
+}

@@ -18,9 +18,9 @@
                   bestekKosten         -> bestek-kosten
                   stempel              -> stempel   (not writable via PUT - only via the transition endpoints)
                   herstelling          -> herstelling
-                  datum                -> datum
+                  datum                -> datum    (set by status changes)
                   refLev               -> ref-lev
-                  rapnr                -> rapnr
+                  rapnr                -> rapnr    (set by afkeur creation)
                   levnr                -> levnr
                   locatie              -> locatie
                   herstelDatum         -> herstel-datum
@@ -31,7 +31,7 @@
                   prior                -> prior
                   opmTechn             -> opm-techn
     Syntax      : Called from Luna.Web.BonHandler
-                  (/web/bon/{bonnr}/herstel[/diagnose|/bestellen|/hersteld])
+                  (/web/bon/{bonnr}/herstel[/diagnose|/bestellen|/hersteld|/planning|/afkeur])
     Description : Owns all bon_herstel DB access. Every endpoint (except
                   where the check is about stempel itself) 409s if
                   bon.type NE "HERSTELLING". CheckAutoTransitionToInHerstelling
@@ -43,7 +43,9 @@
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
+USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.HerstelBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -124,9 +126,7 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
     END METHOD.
 
     /*------------------------------------------------------------------------------
-        Purpose: Applies every writable (non-stempel) field present in the
-                 body. `stempel` is never touched here - only the
-                 transition methods below change it.
+        Purpose: Applies the editable dossier fields present in the body.
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE VOID ApplyFields( INPUT poBody AS JsonObject, BUFFER pbHerstel FOR bon_herstel ):
 
@@ -140,13 +140,10 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
         IF poBody:Has("bestek":u)               THEN pbHerstel.bestek                  = poBody:GetLogical("bestek":u).
         IF poBody:Has("bestekKosten":u)         THEN pbHerstel.bestek-kosten           = poBody:GetDecimal("bestekKosten":u).
         IF poBody:Has("herstelling":u)          THEN pbHerstel.herstelling             = poBody:GetCharacter("herstelling":u).
-        IF poBody:Has("datum":u)                THEN pbHerstel.datum                   = poBody:GetDate("datum":u).
         IF poBody:Has("refLev":u)               THEN pbHerstel.ref-lev                 = poBody:GetCharacter("refLev":u).
-        IF poBody:Has("rapnr":u)                THEN pbHerstel.rapnr                   = poBody:GetInteger("rapnr":u).
         IF poBody:Has("levnr":u)                THEN pbHerstel.levnr                   = poBody:GetInteger("levnr":u).
         IF poBody:Has("locatie":u)              THEN pbHerstel.locatie                 = poBody:GetCharacter("locatie":u).
-        IF poBody:Has("herstelDatum":u)         THEN pbHerstel.herstel-datum           = poBody:GetDate("herstelDatum":u).
-        IF poBody:Has("herstelLocatieDatum":u)  THEN pbHerstel.herstel-locatie-datum   = poBody:GetDate("herstelLocatieDatum":u).
+        ApplyPlanning(poBody, BUFFER pbHerstel).
         IF poBody:Has("technieker":u)           THEN pbHerstel.technieker              = poBody:GetCharacter("technieker":u).
         IF poBody:Has("maxKosten":u)            THEN pbHerstel.max-kosten              = poBody:GetDecimal("maxKosten":u).
         IF poBody:Has("garantie":u)             THEN pbHerstel.garantie                = poBody:GetLogical("garantie":u).
@@ -175,11 +172,12 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
 
     METHOD PUBLIC HANDLE CreateBonHerstel( INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject ):
 
-        EnsureBonIsHerstelling( piBonnr ).
+        HerstelBE:RequireWrite().
 
         EMPTY TEMP-TABLE ttBonHerstel.
 
         DO TRANSACTION:
+            LockBon(piBonnr, BUFFER bon).
             IF CAN-FIND(FIRST bon_herstel WHERE bon_herstel.bonnr EQ piBonnr) THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bon &1 already has a bon_herstel record":u, piBonnr), 409).
@@ -191,34 +189,151 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
 
             CREATE ttBonHerstel.
             CopyToTt( BUFFER bon_herstel, BUFFER ttBonHerstel ).
+            RELEASE bon_herstel.
+            RELEASE bon.
         END.
 
         RETURN TEMP-TABLE ttBonHerstel:HANDLE.
 
+        CATCH oError AS JsonError:
+            UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
+        END CATCH.
+        CATCH oError AS SysError:
+            HerstelBE:TranslateDuplicate(oError).
+        END CATCH.
     END METHOD.
 
     METHOD PUBLIC HANDLE UpdateBonHerstel( INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject ):
+        RETURN SaveBonHerstel(piBonnr, poBody, FALSE).
+    END METHOD.
 
-        EnsureBonIsHerstelling( piBonnr ).
+    METHOD PUBLIC HANDLE UpdatePlanning(INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject):
+        RETURN SaveBonHerstel(piBonnr, poBody, TRUE).
+    END METHOD.
 
+    METHOD PRIVATE HANDLE SaveBonHerstel(INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject, INPUT plPlanning AS LOGICAL):
+        HerstelBE:RequireWrite().
         EMPTY TEMP-TABLE ttBonHerstel.
 
         DO TRANSACTION:
-            FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-WAIT NO-ERROR.
-            IF LOCKED bon_herstel THEN
-                UNDO, THROW NEW Progress.Lang.AppError("bon_herstel is in gebruik. Probeer opnieuw.":u, 409).
-            IF NOT AVAILABLE bon_herstel THEN
-                UNDO, THROW NEW Progress.Lang.AppError(
-                    SUBSTITUTE("Bon &1 has no bon_herstel record":u, piBonnr), 404).
-
-            ApplyFields( INPUT poBody, BUFFER bon_herstel ).
+            LockBon(piBonnr, BUFFER bon).
+            LockHerstel(piBonnr, BUFFER bon_herstel).
+            IF plPlanning THEN ApplyPlanning(poBody, BUFFER bon_herstel).
+            ELSE ApplyFields(poBody, BUFFER bon_herstel).
 
             CREATE ttBonHerstel.
             CopyToTt( BUFFER bon_herstel, BUFFER ttBonHerstel ).
+            RELEASE bon_herstel.
+            RELEASE bon.
         END.
 
         RETURN TEMP-TABLE ttBonHerstel:HANDLE.
 
+        CATCH oError AS JsonError:
+            UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
+        END CATCH.
+    END METHOD.
+
+    METHOD PRIVATE VOID ApplyPlanning(INPUT poBody AS JsonObject, BUFFER bHerstel FOR bon_herstel):
+        IF poBody:Has("herstelDatum":u) THEN bHerstel.herstel-datum = poBody:GetDate("herstelDatum":u).
+        IF poBody:Has("herstelLocatieDatum":u) THEN bHerstel.herstel-locatie-datum = poBody:GetDate("herstelLocatieDatum":u).
+    END METHOD.
+
+    METHOD PRIVATE VOID LockBon(INPUT piBonnr AS INTEGER, BUFFER bBon FOR bon):
+        FIND bBon WHERE bBon.bonnr EQ piBonnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+        IF LOCKED bBon THEN UNDO, THROW NEW AppError("Bon is in gebruik.":u, 409).
+        IF NOT AVAILABLE bBon THEN UNDO, THROW NEW AppError("Bon niet gevonden.":u, 404).
+        IF bBon.type NE "HERSTELLING":u THEN UNDO, THROW NEW AppError("Bon is geen herstellingsbon.":u, 409).
+    END METHOD.
+
+    METHOD PRIVATE VOID LockHerstel(INPUT piBonnr AS INTEGER, BUFFER bHerstel FOR bon_herstel):
+        FIND bHerstel WHERE bHerstel.bonnr EQ piBonnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+        IF LOCKED bHerstel THEN UNDO, THROW NEW AppError("Bonherstel is in gebruik.":u, 409).
+        IF NOT AVAILABLE bHerstel THEN UNDO, THROW NEW AppError("Bonherstel niet gevonden.":u, 404).
+    END METHOD.
+
+    METHOD PRIVATE JsonObject AfkeurJson(BUFFER bAfkeur FOR afkeur):
+        DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
+        oResult = NEW JsonObject().
+        oResult:Add("rapnr":u, bAfkeur.rapnr).
+        oResult:Add("bonnr":u, bAfkeur.bonnr).
+        oResult:Add("datum":u, bAfkeur.datum).
+        oResult:Add("stempel":u, bAfkeur.stempel).
+        oResult:Add("levnr":u, bAfkeur.levnr).
+        oResult:Add("naam":u, bAfkeur.naam).
+        oResult:Add("netTel":u, bAfkeur.net-tel).
+        oResult:Add("tel":u, bAfkeur.tel).
+        oResult:Add("land":u, bAfkeur.land).
+        oResult:Add("artnr":u, bAfkeur.artnr).
+        oResult:Add("omschr":u, bAfkeur.omschr).
+        oResult:Add("probleem":u, bAfkeur.probleem).
+        oResult:Add("actieOpm":u, bAfkeur.actie-opm).
+        oResult:Add("levDatum":u, bAfkeur.lev-datum).
+        oResult:Add("verzendnota":u, bAfkeur.verzendnota).
+        oResult:Add("klnr":u, bAfkeur.klnr).
+        oResult:Add("opgesteld":u, bAfkeur.opgesteld).
+        oResult:Add("aantal":u, bAfkeur.aantal).
+        oResult:Add("ordnr":u, bAfkeur.ordnr).
+        oResult:Add("lijnnr":u, bAfkeur.lijnnr).
+        RETURN oResult.
+    END METHOD.
+
+    METHOD PUBLIC JsonObject GetAfkeur(INPUT piBonnr AS INTEGER):
+        EnsureBonIsHerstelling(piBonnr).
+        FIND bon_herstel WHERE bon_herstel.bonnr EQ piBonnr NO-LOCK NO-ERROR.
+        IF NOT AVAILABLE bon_herstel OR bon_herstel.rapnr EQ 0 OR bon_herstel.rapnr EQ ? THEN
+            UNDO, THROW NEW AppError("Geen gekoppeld afkeurrapport gevonden.":u, 404).
+        FIND afkeur WHERE afkeur.rapnr EQ bon_herstel.rapnr AND afkeur.bonnr EQ piBonnr NO-LOCK NO-ERROR.
+        IF NOT AVAILABLE afkeur THEN UNDO, THROW NEW AppError("Geen gekoppeld afkeurrapport gevonden.":u, 404).
+        RETURN AfkeurJson(BUFFER afkeur).
+    END METHOD.
+
+    METHOD PUBLIC JsonObject CreateAfkeur(INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject, INPUT pcUser AS CHARACTER):
+        DEFINE BUFFER bLast FOR afkeur.
+        DEFINE BUFFER bLever FOR lever.
+        DEFINE VARIABLE iNext AS INTEGER NO-UNDO.
+        DEFINE VARIABLE dAantal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
+        HerstelBE:RequireWrite().
+        dAantal = IF poBody:Has("aantal":u) THEN poBody:GetDecimal("aantal":u) ELSE 1.
+        IF dAantal EQ ? OR dAantal LE 0 THEN UNDO, THROW NEW AppError("Een positief aantal is verplicht.":u, 400).
+        DO TRANSACTION:
+            LockBon(piBonnr, BUFFER bon).
+            LockHerstel(piBonnr, BUFFER bon_herstel).
+            IF bon_herstel.rapnr NE ? AND bon_herstel.rapnr NE 0 THEN
+                UNDO, THROW NEW AppError("Er is al een afkeurrapport gekoppeld.":u, 409).
+            IF bon_herstel.levnr EQ ? OR bon_herstel.levnr LE 0 THEN
+                UNDO, THROW NEW AppError("Selecteer eerst een leverancier op het herstelbon.":u, 400).
+            FIND bLever WHERE bLever.levnr EQ bon_herstel.levnr NO-LOCK NO-ERROR.
+            FIND LAST bLast NO-LOCK USE-INDEX afkeur-x1 NO-ERROR.
+            iNext = IF AVAILABLE bLast THEN bLast.rapnr + 1 ELSE 1.
+            CREATE afkeur.
+            ASSIGN afkeur.rapnr = iNext afkeur.bonnr = piBonnr afkeur.datum = TODAY afkeur.stempel = "O":u
+                   afkeur.levnr = bon_herstel.levnr afkeur.artnr = bon_herstel.artnr afkeur.omschr = bon_herstel.omschr
+                   afkeur.probleem = bon_herstel.probleem afkeur.verzendnota = bon_herstel.ref-lev
+                   afkeur.lev-datum = (IF bon_herstel.lev-dat EQ ? THEN "":u ELSE STRING(bon_herstel.lev-dat, "99/99/9999":u))
+                   afkeur.klnr = bon.klnr afkeur.opgesteld = pcUser afkeur.aantal = dAantal
+                   afkeur.ordnr = bon_herstel.ordnr.
+            IF AVAILABLE bLever THEN
+                ASSIGN afkeur.naam = bLever.naam afkeur.net-tel = bLever.net-tel
+                       afkeur.tel = bLever.tel afkeur.land = bLever.land.
+            IF poBody:Has("probleem":u) THEN afkeur.probleem = poBody:GetCharacter("probleem":u).
+            IF poBody:Has("actieOpm":u) THEN afkeur.actie-opm = poBody:GetCharacter("actieOpm":u).
+            IF poBody:Has("lijnnr":u) THEN afkeur.lijnnr = poBody:GetInteger("lijnnr":u).
+            bon_herstel.rapnr = iNext.
+            oResult = AfkeurJson(BUFFER afkeur).
+            RELEASE afkeur.
+            RELEASE bon_herstel.
+            RELEASE bon.
+        END.
+        RETURN oResult.
+
+        CATCH oError AS JsonError:
+            UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
+        END CATCH.
+        CATCH oError AS SysError:
+            HerstelBE:TranslateDuplicate(oError).
+        END CATCH.
     END METHOD.
 
     /*------------------------------------------------------------------------------
@@ -231,27 +346,25 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
         INPUT pcFromStempel AS CHARACTER,
         INPUT pcToStempel   AS CHARACTER ):
 
-        EnsureBonIsHerstelling( piBonnr ).
+        HerstelBE:RequireWrite().
 
         EMPTY TEMP-TABLE ttBonHerstel.
 
         DO TRANSACTION:
-            FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-WAIT NO-ERROR.
-            IF LOCKED bon_herstel THEN
-                UNDO, THROW NEW Progress.Lang.AppError("bon_herstel is in gebruik. Probeer opnieuw.":u, 409).
-            IF NOT AVAILABLE bon_herstel THEN
-                UNDO, THROW NEW Progress.Lang.AppError(
-                    SUBSTITUTE("Bon &1 has no bon_herstel record":u, piBonnr), 404).
+            LockBon(piBonnr, BUFFER bon).
+            LockHerstel(piBonnr, BUFFER bon_herstel).
 
             IF bon_herstel.stempel NE pcFromStempel THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bon &1 bon_herstel has stempel '&2' and cannot transition to '&3' (must be '&4')":u,
                         piBonnr, bon_herstel.stempel, pcToStempel, pcFromStempel), 409).
 
-            bon_herstel.stempel = pcToStempel.
+            ASSIGN bon_herstel.stempel = pcToStempel bon_herstel.datum = TODAY.
 
             CREATE ttBonHerstel.
             CopyToTt( BUFFER bon_herstel, BUFFER ttBonHerstel ).
+            RELEASE bon_herstel.
+            RELEASE bon.
         END.
 
         RETURN TEMP-TABLE ttBonHerstel:HANDLE.
@@ -270,35 +383,35 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
         RETURN Transition( piBonnr, "IN HERSTELLING":u, "HERSTELD":u ).
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: If bon.type EQ "HERSTELLING" AND bon_herstel.stempel EQ
-                 "OND.BESTELD" AND every bonlijn of this bon has gereserv
-                 EQ te-leveren, auto-transitions bon_herstel.stempel to
-                 "IN HERSTELLING". Public so BonLijnReserveringBE can call
-                 it within the same transaction as a reservation change.
-                 No-op (silently returns) if any precondition isn't met -
-                 this is a best-effort auto-transition, not a hard
-                 validation gate.
-    ------------------------------------------------------------------------------*/
     METHOD PUBLIC VOID CheckAutoTransitionToInHerstelling( INPUT piBonnr AS INTEGER ):
 
         DEFINE BUFFER bfBon      FOR bon.
-        DEFINE BUFFER bfBonlijn  FOR bonlijn.
+        DEFINE BUFFER bHerstel   FOR bon_herstel.
 
+        IF NOT HerstelBE:IsWritesEnabled() THEN RETURN.
         FIND FIRST bfBon NO-LOCK WHERE bfBon.bonnr EQ piBonnr NO-ERROR.
         IF NOT AVAILABLE bfBon OR bfBon.type NE "HERSTELLING":u THEN RETURN.
 
-        FIND FIRST bon_herstel EXCLUSIVE-LOCK WHERE bon_herstel.bonnr EQ piBonnr NO-WAIT NO-ERROR.
-        IF LOCKED bon_herstel THEN
-            UNDO, THROW NEW Progress.Lang.AppError("bon_herstel is in gebruik. Probeer opnieuw.":u, 409).
-        IF NOT AVAILABLE bon_herstel OR bon_herstel.stempel NE "OND.BESTELD":u THEN RETURN.
-
-        FOR EACH bfBonlijn NO-LOCK WHERE bfBonlijn.bonnr EQ piBonnr:
-            IF bfBonlijn.gereserv NE bfBonlijn.te-leveren THEN RETURN.
+        DO TRANSACTION:
+            FIND bHerstel WHERE bHerstel.bonnr EQ piBonnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bHerstel THEN UNDO, THROW NEW AppError("Bonherstel is in gebruik. Probeer opnieuw.":u, 409).
+            IF AVAILABLE bHerstel AND bHerstel.stempel EQ "OND.BESTELD":u AND FullyReserved(piBonnr) THEN
+                ASSIGN bHerstel.stempel = "IN HERSTELLING":u bHerstel.datum = TODAY.
+            RELEASE bHerstel.
         END.
+    END METHOD.
 
-        bon_herstel.stempel = "IN HERSTELLING":u.
-
+    METHOD PUBLIC STATIC LOGICAL FullyReserved(INPUT piBonnr AS INTEGER):
+        DEFINE BUFFER bLijn FOR bonlijn.
+        DEFINE VARIABLE lMaterial AS LOGICAL NO-UNDO.
+        FOR EACH bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
+            AND NOT bLijn.kolomtitel AND NOT bLijn.infolijn AND NOT bLijn.subtotaal
+            AND bLijn.artnr NE ? AND TRIM(bLijn.artnr) NE "":u
+            AND bLijn.te-leveren NE ? AND bLijn.te-leveren GT 0:
+            IF bLijn.gereserv EQ ? OR bLijn.gereserv LT bLijn.te-leveren THEN RETURN FALSE.
+            lMaterial = TRUE.
+        END.
+        RETURN lMaterial.
     END METHOD.
 
 END CLASS.

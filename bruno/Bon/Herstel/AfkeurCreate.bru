@@ -1,0 +1,33 @@
+meta {
+  name: AfkeurCreate
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/web/bon/{{herstelBonnr}}/herstel/afkeur
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "aantal": 1,
+    "actieOpm": "Goedgekeurde testfixture"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.stempel: eq O
+}
+
+docs {
+  Run separately with an approved enabled fixture with levnr and no existing afkeur link; returns the newly linked afkeur object.
+}

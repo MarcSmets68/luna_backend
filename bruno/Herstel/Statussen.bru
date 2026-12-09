@@ -1,0 +1,32 @@
+meta {
+  name: Statussen
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/herstel/statussen
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+}
+
+tests {
+  test("Master data is ordered by volgnr", function () {
+    const items = res.getBody().items;
+    expect(items.every((item, index) => index === 0 || item.volgnr >= items[index - 1].volgnr)).to.equal(true);
+  });
+}
+
+docs {
+  `{"items":[{"stempel":"ONTVANGST","volgnr":1,"controletijd":0,"swVast":false,"swMagazijn":true,"swTerPlaatse":false}],"limit":1,"offset":0,"hasMore":false}`
+}

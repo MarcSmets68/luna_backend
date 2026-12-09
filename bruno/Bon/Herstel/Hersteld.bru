@@ -1,0 +1,30 @@
+meta {
+  name: Hersteld
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/web/bon/{{herstelBonnr}}/herstel/hersteld
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+  Content-Type: application/json
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 200
+  res.body.stempel: eq HERSTELD
+}
+
+docs {
+  Requires an enabled, approved test fixture in IN HERSTELLING. Returns the dossier with status HERSTELD and today’s status date.
+}

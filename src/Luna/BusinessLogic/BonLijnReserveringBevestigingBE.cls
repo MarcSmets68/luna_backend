@@ -27,10 +27,7 @@
                      confirmed/pending split, per design doc section 1), so there
                      is nothing to move there on confirm. Do NOT "fix" this
                      by calling BonBE:ApplyBomReservationDelta here.
-                  5. CheckAutoTransitionToInHerstelling is NOT called here -
-                     confirming never changes bonlijn.gereserv (only WHERE
-                     that amount is accounted for on artikel), so it cannot
-                     change that check's outcome.
+                  5. Re-evaluate a herstellingsbon's status after confirmation.
                   Known, accepted limitation (design doc section 2.1): calling
                   this twice on the same line silently double-increments
                   artikel.gereserveerd by the full bonlijn.gereserv amount
@@ -51,6 +48,7 @@
 
 USING Progress.Lang.*.
 USING Luna.BusinessLogic.BonLijnBE.
+USING Luna.BusinessLogic.BonHerstelBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -125,6 +123,8 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBevestigingBE:
                         artikel.gereserveerd = artikel.gereserveerd + dAmount
                         .
                 RELEASE artikel.
+                IF bon.type EQ "HERSTELLING":u THEN
+                    NEW BonHerstelBE():CheckAutoTransitionToInHerstelling(piBonnr).
             END.
         END.
 

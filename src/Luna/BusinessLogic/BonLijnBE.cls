@@ -452,17 +452,6 @@ CLASS Luna.BusinessLogic.BonLijnBE:
                EnsureBonExists above - reused as-is, no new lookup. */
             NEW Luna.BusinessLogic.BonLijnAutoReserveringBE():ReserveerBijCreate( BUFFER bonlijn, BUFFER bon ).
 
-            /* bon-auto-reservering design doc §5 (Open Question 10) -
-               today CheckAutoTransitionToInHerstelling only fired from
-               the manual reservering endpoint, so a HERSTELLING order
-               whose only line gets fully auto-reserved purely via this
-               create path could never auto-transition to
-               "IN HERSTELLING". Reuses the existing, already-tested
-               method verbatim, still inside this same transaction, right
-               after the auto-reserve hook above - no change to
-               BonHerstelBE itself. Best-effort/silent, same as the
-               manual-reserve path - observable only via a subsequent
-               GET .../herstel. */
             IF bon.type EQ "HERSTELLING":u THEN
                 NEW BonHerstelBE():CheckAutoTransitionToInHerstelling( piBonnr ).
 
