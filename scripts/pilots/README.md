@@ -97,7 +97,9 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
   één aanvraag voor 20 tegen saldo 19 en vereist `400 Geleverd aantal is te
   groot!`, een ongewijzigde snapshot en een 403 nadat schrijven weer uitstaat.
   Goedkeuring: `APPROVE OVERRECEIPT 2169084/5000 20 OF 19 NO WRITE`.
-  Voer de schrijfmodus niet uit tegen de oude build: die kan wel boeken.
+  De schrijfmodus stopt vóór de herstart als de fouttekst niet terug te
+  vinden is in de uitgerolde `BestelOntvangstBE.r`. Voer de schrijfmodus
+  niet uit tegen de oude build: die kan wel boeken.
 
 Een push naar `main` (ook door een merge) start bij een geslaagde compile een
 deploy en herstart van MarcTest, ook als alleen deze map wijzigt. Stem de

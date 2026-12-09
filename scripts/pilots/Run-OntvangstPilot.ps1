@@ -21,6 +21,7 @@ $restart = Join-Path $scripts 'RestartMarcDev.ps1'
 $loader = Join-Path $scripts 'Load-LunaEnv.ps1'
 $envFile = Join-Path $backend 'scripts\luna-env.local'
 $properties = Join-Path $instance 'conf\openedge.properties'
+$receiptRCode = Join-Path $backend 'build\Luna\BusinessLogic\BestelOntvangstBE.r'
 $abl = Join-Path $PSScriptRoot '2b-ontvangst-snapshot.p'
 $ablExe = 'C:\Progress\OpenEdge\bin\_progres.exe'
 $log = Join-Path $PSScriptRoot ('OntvangstPilot-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
@@ -123,9 +124,18 @@ function Get-DeploymentStamp {
     $files = @($properties, $restart, $loader, $envFile,
         (Join-Path $backend 'build\Luna\Web\TestHandler.r'),
         (Join-Path $backend 'build\Luna\Web\BestelorderHandler.r'),
-        (Join-Path $backend 'build\Luna\BusinessLogic\BestelOntvangstBE.r'),
+        $receiptRCode,
         (Join-Path $backend 'build\Luna\BusinessLogic\OntvangstPickBE.r'))
     return ((Get-FileHash -LiteralPath $files -Algorithm SHA256 | ForEach-Object { $_.Hash }) -join ':')
+}
+
+function Assert-OverReceiptGuard {
+    $message = 'Geleverd aantal is te groot!'
+    $bytes = [IO.File]::ReadAllBytes($receiptRCode)
+    if ([Text.Encoding]::ASCII.GetString($bytes).IndexOf($message, [StringComparison]::Ordinal) -lt 0 -and
+        [Text.Encoding]::Unicode.GetString($bytes).IndexOf($message, [StringComparison]::Ordinal) -lt 0) {
+        Stop-Pilot 'Deployed BestelOntvangstBE r-code does not expose the over-receipt guard marker; no restart or probe POST.'
+    }
 }
 
 function Invoke-LocalHttp([string]$Method, [string]$Uri, [hashtable]$Headers = @{}, [string]$Body) {
@@ -425,6 +435,10 @@ try {
     }
     if (-not [string]::Equals($Approval, $expectedApproval, [StringComparison]::Ordinal)) {
         Stop-Pilot 'No exact approval entered.'
+    }
+    if ($OverReceiptProbe) {
+        $stage = 'verify deployed over-receipt guard'
+        Assert-OverReceiptGuard
     }
     $stage = 'local Luna login'
     if ($PSBoundParameters.ContainsKey('CredentialFile')) {
