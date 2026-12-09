@@ -92,17 +92,15 @@ CLASS Luna.BusinessLogic.InventarisBE:
         FIND bScan WHERE bScan.artnr EQ pcCode NO-LOCK NO-ERROR.
         IF AVAILABLE bScan THEN RETURN bScan.artnr.
 
-        iDash = INDEX(pcCode, "-":u).
-        IF iDash EQ 0 THEN DO:
-            FIND FIRST bScan WHERE bScan.barcode EQ pcCode NO-LOCK NO-ERROR.
-            IF AVAILABLE bScan THEN DO:
-                FIND FIRST bOther WHERE bOther.barcode EQ pcCode AND bOther.artnr NE bScan.artnr NO-LOCK NO-ERROR.
-                IF AVAILABLE bOther THEN
-                    UNDO, THROW NEW AppError("Barcode hoort bij meerdere artikelen. Gebruik het artikelnummer.":u, 409).
-                RETURN bScan.artnr.
-            END.
+        FIND FIRST bScan WHERE bScan.barcode EQ pcCode NO-LOCK NO-ERROR.
+        IF AVAILABLE bScan THEN DO:
+            FIND FIRST bOther WHERE bOther.barcode EQ pcCode AND bOther.artnr NE bScan.artnr NO-LOCK NO-ERROR.
+            IF AVAILABLE bOther THEN
+                UNDO, THROW NEW AppError("Barcode hoort bij meerdere artikelen. Gebruik het artikelnummer.":u, 409).
+            RETURN bScan.artnr.
         END.
 
+        iDash = INDEX(pcCode, "-":u).
         cNumber = IF iDash EQ 0 THEN pcCode ELSE SUBSTRING(pcCode, 1, iDash - 1).
         IF cNumber EQ "":u OR TRIM(cNumber, "0123456789":u) NE "":u THEN
             UNDO, THROW NEW AppError("Geen artikel gevonden voor deze scan.":u, 404).
