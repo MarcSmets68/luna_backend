@@ -1,0 +1,26 @@
+meta {
+  name: List
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/web/project
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Projectoverzicht met maximaal 25 rijen.
+
+  `{"items":[{"projectnr":1,"klnr":42,"naam":"Fixture","u-ref":"Dossier","datum":"2026-12-09","stempel":"O","fase":"Ontwerp"}],"page":1,"hasMore":false}`
+}

@@ -1,0 +1,30 @@
+meta {
+  name: CreateFixture
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/web/plaatsing
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kop":{"klnr":{{fixtureKlnr}},"datum":"2020-01-02","plaatsing":"Gratis","ladres":"Testwerf 1","factuur":true},"notities":[{"opm":"Notitie A"},{"opm":"Notitie B"}]}
+}
+
+assert {
+  res.status: eq 201
+  res.body.kop.contact: eq 2020-01-02
+}
+
+docs {
+  Alleen geïsoleerde test, na akkoord. F05: nieuwe `kop.planr`, notities 1000/2000 op vandaag. Een onbekende contactdatum krijgt de kopdatum (niet de notitiedatum). Geen bon-/factuurkoppeling.
+  F08 (alleen geïsoleerde test): houd het hoogste plaatsingsnummer gelockt vanuit een tweede sessie; verwacht 409 en geen nieuwe kop of notities.
+}

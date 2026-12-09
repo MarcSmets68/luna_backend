@@ -33,6 +33,14 @@ try {
     Assert-Equal ($encoding.GetString($update.Original)) $original 'retain original for backup'
     Assert-Equal ($encoding.GetString([IO.File]::ReadAllBytes($config))) $original 'compute without touching disk'
 
+    $projectRoute = 'Luna.Web.ProjectPlaatsingHandler: /project'
+    $projectUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true `
+        -Route '/project' -HandlerClass 'Luna.Web.ProjectPlaatsingHandler' -DetailProbe '/1' -SourceBytes $update.Updated
+    $expectedProject = $registered.Replace('handler5=Luna.Web.DefaultHandler',
+        "handler5=$projectRoute`r`nhandler6=Luna.Web.DefaultHandler")
+    Assert-Equal ($encoding.GetString($projectUpdate.Updated)) $expectedProject 'compose project and NPP mappings before the catch-all'
+    Assert-Equal ($encoding.GetString([IO.File]::ReadAllBytes($config))) $original 'combined mapping does not write the input file'
+
     [IO.File]::WriteAllBytes($config, $update.Updated)
     Assert-Equal (Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true) $null 'idempotent'
     $update = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $false
@@ -74,6 +82,24 @@ try {
     [IO.File]::WriteAllBytes($config, $encoding.GetBytes($noCatchAll + "handler2=Luna.Web.DefaultHandler: /*`nhandler3=$route`n"))
     Assert-Throws { Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true } 'shadowed by handler2'
     Write-Output 'MarcTest NPP mapping tests passed.'
+
+    $mapping = Join-Path $PSScriptRoot 'Set-MarcTestProjectPlaatsingMapping.ps1'
+    [IO.File]::WriteAllBytes($config, $encoding.GetBytes($original))
+    & $mapping -PropertiesPath $config
+    & $mapping -PropertiesPath $config -Apply -WhatIf
+    Assert-Equal ($encoding.GetString([IO.File]::ReadAllBytes($config))) $original 'plural mappings preview and WhatIf are read-only'
+    Assert-Equal (@(Get-ChildItem -Path "$config.bak.*").Count) 0 'no preview backup'
+    & $mapping -PropertiesPath $config -Apply
+    $expected = $original.Replace('handler4=Luna.Web.DefaultHandler',
+        "handler4=Luna.Web.ProjectPlaatsingHandler: /projecten`r`nhandler5=Luna.Web.PlaatsingHandler: /plaatsingen`r`nhandler6=Luna.Web.DefaultHandler")
+    Assert-Equal ($encoding.GetString([IO.File]::ReadAllBytes($config))) $expected 'both plural routes before the catch-all with untouched bytes'
+    $backups = @(Get-ChildItem -Path "$config.bak.*")
+    Assert-Equal $backups.Count 1 'one timestamped backup'
+    Assert-Equal ($encoding.GetString([IO.File]::ReadAllBytes($backups[0].FullName))) $original 'backup matches original bytes'
+    & $mapping -PropertiesPath $config -Apply
+    Assert-Equal (@(Get-ChildItem -Path "$config.bak.*").Count) 1 'reapplying is idempotent'
+    Write-Output 'MarcTest project and placement mapping tests passed.'
 } finally {
     Remove-Item -LiteralPath $config -Force
+    Get-ChildItem -Path "$config.bak.*" | Remove-Item -Force
 }

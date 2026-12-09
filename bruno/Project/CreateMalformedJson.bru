@@ -1,0 +1,36 @@
+meta {
+  name: CreateMalformedJson
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/web/project
+  body: text
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:text {
+  {"kop":}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("malformed JSON returns the standard error envelope", function () {
+    expect(res.body.error.code).to.equal("400");
+    expect(res.body.error.message).to.be.a("string").and.not.empty;
+  });
+}
+
+docs {
+  Met writes aan en geldige auth: ongeldige JSON wordt geweigerd vóór de BE wordt aangeroepen. Geen dossiers aangemaakt.
+}

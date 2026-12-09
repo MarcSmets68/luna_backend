@@ -119,6 +119,14 @@ if ($BuildPath) {
         . "$PSScriptRoot\MarcTestUitvoeringMapping.ps1"
         $hasUitvoeringHandler = Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\NPPUitvoeringHandler.r') -PathType Leaf
         $propertiesUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $propertiesPath -HasHandler $hasUitvoeringHandler
+        $hasProjectHandler = Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\ProjectPlaatsingHandler.r') -PathType Leaf
+        $sourceBytes = if ($null -ne $propertiesUpdate) { $propertiesUpdate.Updated }
+        $projectUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $propertiesPath -HasHandler $hasProjectHandler `
+            -Route '/project' -HandlerClass 'Luna.Web.ProjectPlaatsingHandler' -DetailProbe '/1' -SourceBytes $sourceBytes
+        if ($null -ne $projectUpdate) {
+            if ($null -ne $propertiesUpdate) { $projectUpdate.Original = $propertiesUpdate.Original }
+            $propertiesUpdate = $projectUpdate
+        }
     }
 }
 

@@ -1,0 +1,28 @@
+meta {
+  name: UpdateFixture
+  type: http
+  seq: 15
+}
+
+put {
+  url: {{baseUrl}}/web/plaatsing/{{planr}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kop":{"opm":"SWF PIECE4 F05 update"},"version":"{{plaatsingVersion}}","notities":[]}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Alleen geïsoleerde test, na akkoord. Lege notities zijn verwijderd; `kop.contact` daalt niet. Zelfde token opnieuw sturen geeft `409`.
+}

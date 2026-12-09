@@ -1,0 +1,24 @@
+meta {
+  name: Dossier
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/web/plaatsing/{{planr}}/dossier
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  `{"kop":{"planr":1,"klnr":42,"project":"TEST","contact":"2026-12-09"},"notities":[{"lijnnr":1000,"datum":"2026-12-09","id":"TEST","opm":"Gebeld"}],"version":"..."}`
+}

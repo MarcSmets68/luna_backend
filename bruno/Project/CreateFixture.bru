@@ -1,0 +1,29 @@
+meta {
+  name: CreateFixture
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/web/project
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kop":{"klnr":{{fixtureKlnr}},"timing":true,"u-ref":"SWF PIECE4 F01"},"contacten":[{"naam":"Testcontact A"},{"naam":"Testcontact B"}],"uren":[{"opm":"Studie","aantal_uren":1},{"opm":"Projectleiding","aantal_uren":2}]}
+}
+
+assert {
+  res.status: eq 201
+}
+
+docs {
+  Alleen geïsoleerde test, na akkoord. F01: `kop.stempel=O`, `kop.fase=Ontwerp`, beide kindsets hebben `lijnnr` 1 en 2; huidig token in `version`.
+  F08 (alleen geïsoleerde test): houd het hoogste projectnummer gelockt vanuit een tweede sessie; verwacht 409 en geen nieuwe kop of kinderen. Bij gelijktijdige V12-invoer blijft de unieke index de laatste controle.
+}

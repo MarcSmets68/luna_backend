@@ -1,0 +1,26 @@
+meta {
+  name: Get
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/web/project/{{projectnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  F01/F08: gebruik het geladen token voor volgende wijzigingen.
+
+  `{"kop":{"projectnr":1,"klnr":42,"stempel":"O","fase":"Ontwerp"},"contacten":[],"uren":[],"version":"..."}`
+}
