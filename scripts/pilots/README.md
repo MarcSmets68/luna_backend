@@ -104,6 +104,33 @@ betaalsaldo gelijk aan het factuurbedrag. Hij controleert ook de orderkoplinks
 en een steekproef van stock- en orderregelvelden. Herhaal de POST niet na een
 fout of timeout.
 
+## 4-1 en 4-5: project en plaatsing
+
+Alleen door de eigenaar op LH-BART tegen LunaNew **TEST 4500**, met de
+uitgerolde deel-4-code op MarcTest, in een aparte pilot-worktree zonder eigen
+`luna-env.local`. Reserveer MarcTest: geen parallelle pilots, V12-invoer of
+merges/deploys. De pilot deployt niets. De standaardmodus doet alleen de
+configuratie-, GET- en ABL-snapshotcontroles. De beoogde synthetische BE-klant
+is **999900** met exacte naam **SWF PIECE4 TEST**, niet geblokkeerd. Deze
+fixture is niet aangemaakt of op 4500 geverifieerd; de pilot stopt zonder
+write als ze ontbreekt of afwijkt.
+
+```powershell
+.\scripts\pilots\Run-ProjectPlaatsingPilot.ps1 -Klnr 999900
+.\scripts\pilots\Run-ProjectPlaatsingPilot.ps1 -Klnr 999900 -RunApprovedWrite -CredentialFile "$HOME\.luna-pilot-cred.xml" -Approval 'APPROVE CREATE PROJECT AND PLAATSING FOR 999900'
+```
+
+Het goedgekeurde pad logt lokaal in, controleert de uitgeschakelde beginsituatie
+en start de bestaande build tijdelijk met de vlag aan. Het maakt één project
+met referentie `SWF PIECE4 F01` (contacten 1/2; uurregels 1/2) en één gratis
+plaatsing (`SWF Testwerf 1`, Facturatie ok; notities 1000/2000) voor die klant.
+De eigen V12-reeksen wijzen de nieuwe nummers toe en de pilot drukt de
+werkelijk aangemaakte nummers af. Geen wijziging van bestaande dossiers,
+bonnen, facturen, voorraad, mail, shares of print. Beide saves zijn afzonderlijke
+transacties: na uitval tussen de twee kan het project al bestaan. Niet opnieuw
+starten zonder controle. De afsluitstap herstart dezelfde build met writes uit
+en verwacht HTTP 403 op beide POST- en PUT-routes.
+
 ## Alleen-lezen kandidaatzoekers
 
 Voer deze ABL-programma's alleen uit met een verbinding naar LunaNew op

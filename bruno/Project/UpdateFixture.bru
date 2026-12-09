@@ -1,0 +1,28 @@
+meta {
+  name: UpdateFixture
+  type: http
+  seq: 10
+}
+
+put {
+  url: {{baseUrl}}/web/project/{{projectnr}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kop":{"opm":"SWF PIECE4 F01 update"},"version":"{{projectVersion}}","contacten":[]}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Alleen geïsoleerde test, na akkoord. Lege contacten zijn verwijderd, niet-meegestuurde uren blijven, token verandert. Zelfde token opnieuw sturen geeft `409`.
+}

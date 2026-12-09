@@ -33,6 +33,14 @@ try {
     Assert-Equal ($encoding.GetString($update.Original)) $original 'retain original for backup'
     Assert-Equal ($encoding.GetString([IO.File]::ReadAllBytes($config))) $original 'compute without touching disk'
 
+    $projectRoute = 'Luna.Web.ProjectPlaatsingHandler: /project'
+    $projectUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true `
+        -Route '/project' -HandlerClass 'Luna.Web.ProjectPlaatsingHandler' -DetailProbe '/1' -SourceBytes $update.Updated
+    $expectedProject = $registered.Replace('handler5=Luna.Web.DefaultHandler',
+        "handler5=$projectRoute`r`nhandler6=Luna.Web.DefaultHandler")
+    Assert-Equal ($encoding.GetString($projectUpdate.Updated)) $expectedProject 'compose project and NPP mappings before the catch-all'
+    Assert-Equal ($encoding.GetString([IO.File]::ReadAllBytes($config))) $original 'combined mapping does not write the input file'
+
     [IO.File]::WriteAllBytes($config, $update.Updated)
     Assert-Equal (Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $true) $null 'idempotent'
     $update = Get-MarcTestUitvoeringConfig -PropertiesPath $config -HasHandler $false

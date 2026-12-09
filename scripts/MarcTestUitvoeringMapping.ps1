@@ -1,14 +1,16 @@
 function Get-MarcTestUitvoeringConfig {
     param(
         [Parameter(Mandatory)][string]$PropertiesPath,
-        [Parameter(Mandatory)][bool]$HasHandler
+        [Parameter(Mandatory)][bool]$HasHandler,
+        [string]$Route = '/npp/taken',
+        [string]$HandlerClass = 'Luna.Web.NPPUitvoeringHandler',
+        [string]$DetailProbe = '/zagen/1/0/1',
+        [byte[]]$SourceBytes
     )
 
-    $route = '/npp/taken'
-    $handlerClass = 'Luna.Web.NPPUitvoeringHandler'
     # Round-trip the original bytes, including a UTF-8 BOM and legacy characters.
     $encoding = [Text.Encoding]::GetEncoding(28591)
-    $original = [IO.File]::ReadAllBytes($PropertiesPath)
+    $original = if ($SourceBytes.Length -gt 0) { $SourceBytes } else { [IO.File]::ReadAllBytes($PropertiesPath) }
     $source = $encoding.GetString($original)
     if ($source.Contains([char]0)) { throw 'Expected a byte-oriented openedge.properties file.' }
     $lines = [Collections.Generic.List[string]]::new()
@@ -53,7 +55,7 @@ function Get-MarcTestUitvoeringConfig {
         if ($_.Class -eq $handlerClass) { return $false }
         $pattern = $_.Route -creplace '\{[A-Za-z_][\w-]*:\s*([^{}]+)\}', '(?:$1)'
         $pattern = $pattern -creplace '\{[A-Za-z_][\w-]*\}', '[^/]+'
-        $route -cmatch "^(?:$pattern)" -or "$route/zagen/1/0/1" -cmatch "^(?:$pattern)"
+        $route -cmatch "^(?:$pattern)" -or "$route$DetailProbe" -cmatch "^(?:$pattern)"
     } | Sort-Object Number)
 
     if ($existing.Count -eq 1) {

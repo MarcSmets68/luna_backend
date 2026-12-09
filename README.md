@@ -17,7 +17,8 @@ Backend/
 │       │   ├── BestelorderHandler.cls Read + 2A inkoopbeheer writes for `order` (`/web/bestelorder[/{ordnr}]`) and nested `ordlijn` (`.../{ordnr}/lijn[/{lijnnr}[/leverdatum]]`), writes gated behind `BESTELORDER_WRITES_ENABLED` (default OFF)
 │       │   ├── DevUsersHandler.cls    DEV/DEBUG ONLY - read-only flat list of `gebruiker` (GET /web/dev-users), Password never returned - do not extend/wire into auth
 │       │   ├── LeverancierHandler.cls CRUD for `lever` (GET/POST/PUT/DELETE /web/leverancier[/{levnr}])
-│       │   ├── PlaatsingHandler.cls   Read-only for `plaatsing` (GET /web/plaatsing[/{planr}]) - see Luna.BusinessLogic.PlaatsingBE
+│       │   ├── PlaatsingHandler.cls   Plaatsing list/detail and dossier reads/writes
+│       │   ├── ProjectPlaatsingHandler.cls  Project list/detail and shared dossier routing
 │       │   ├── LoginHandler.cls       Auth-MVP login (POST /web/login) - see "Auth-MVP (login/logout)" section below
 │       │   ├── LogoutHandler.cls      Auth-MVP logout (POST /web/logout, X-Auth-Token header) - see "Auth-MVP (login/logout)" section below
 │       │   ├── AiSearchHandler.cls    AI-powered natural-language search (POST /web/ai-search) - see "AI Search" section below
@@ -645,6 +646,19 @@ GET without `mode` remains a paged list; `artnr` is a prefix filter in
 that form. A nonempty `mode` requires `artnr` and must be one of the three
 values above; otherwise the endpoint returns 400. Existing path forms
 remain unchanged.
+
+## Project en plaatsing (deel 4)
+
+Projecten: `GET /web/project[/{projectnr}]`. Plaatsingsdossiers en
+contactnotities: `GET /web/plaatsing/{planr}/dossier`; de bestaande
+plaatsingslijst en -detail blijven beschikbaar. Voor beide: `GET .../config`,
+`POST` op de collectie en versiegebonden `PUT` op het dossier. Writes staan
+standaard uit (`PROJECT_PLAATSING_WRITES_ENABLED=false`).
+
+MarcTest registreert `Luna.Web.ProjectPlaatsingHandler: /project`; de bestaande
+`Luna.Web.PlaatsingHandler: /plaatsing` blijft staan. Zie
+[deel 4: velden, gedrag en uitstel](docs/modules/project-plaatsing.md) en
+[de testpilot](scripts/pilots/README.md#4-1-en-4-5-project-en-plaatsing).
 
 ## Klant CRUD (`/web/klant`)
 Full CRUD over a curated core subset of the `klant` (customer) table (~50

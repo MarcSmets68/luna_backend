@@ -1,12 +1,12 @@
 /*------------------------------------------------------------------------
     File        : PlaatsingHandler.cls
-    Purpose     : WebHandler exposing read-only access to the "plaatsing"
+    Purpose     : WebHandler exposing list and detail reads for the "plaatsing"
                   table (on-site installation appointments), see
                   Luna.BusinessLogic.PlaatsingBE for the field map.
     Syntax      : GET /web/plaatsing                 - list (paged/filtered: klnr, planr, naam, page, pageSize)
                   GET /web/plaatsing/{planr}         - get one
-    Description : Thin WebHandler only - routing, request parsing and response
-                  formatting. All DB access lives in PlaatsingBE.
+    Description : Base handler serves dossier/config and gated POST/PUT.
+                  All DB access lives in the Business Entities.
     Author(s)   : Devin
     Created     : 2026-10-14
   ----------------------------------------------------------------------*/
@@ -14,7 +14,6 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
@@ -24,7 +23,7 @@ USING Luna.BusinessLogic.AuthGuard.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.PlaatsingHandler INHERITS WebHandler:
+CLASS Luna.Web.PlaatsingHandler INHERITS Luna.Web.ProjectPlaatsingHandler:
 
     DEFINE PRIVATE VARIABLE cMountPoint AS CHARACTER NO-UNDO INITIAL "/plaatsing":u.
 
@@ -111,11 +110,14 @@ CLASS Luna.Web.PlaatsingHandler INHERITS WebHandler:
         DEFINE VARIABLE iPageSize  AS INTEGER     NO-UNDO.
         DEFINE VARIABLE lHasMore   AS LOGICAL     NO-UNDO.
 
+        cRemainder = GetPathRemainder(poRequest).
+        IF cRemainder EQ "config":u OR cRemainder MATCHES "*/dossier":u THEN
+            RETURN SUPER:HandleGet(poRequest).
+
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
 
         oService   = NEW PlaatsingBE().
-        cRemainder = GetPathRemainder(poRequest).
 
         IF cRemainder NE "":u THEN
         DO:

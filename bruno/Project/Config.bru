@@ -1,0 +1,24 @@
+meta {
+  name: Config
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/web/project/config
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  `{"writesEnabled":false,"geenTimingDefault":true,"klantContactEnabled":false}`
+}
