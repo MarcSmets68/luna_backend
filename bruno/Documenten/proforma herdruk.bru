@@ -1,0 +1,25 @@
+meta {
+  name: proforma herdruk
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/proforma/{{proformaNummer}}/herdruk
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.mediaType: eq application/pdf
+}
+
+docs {
+  `{"mediaType":"application/pdf","bestandsnaam":"proforma-123.pdf","base64":"JVBERi0xLjQK…"}`
+}

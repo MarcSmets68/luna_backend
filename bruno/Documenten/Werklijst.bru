@@ -1,0 +1,24 @@
+meta {
+  name: Werklijst
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/werklijst?soort=offerte&limit=10
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"items":[{"soort":"offerte","nummer":123,"versie":1,"code":"OFF","stempel":"O"}],"hasMore":false}`
+}

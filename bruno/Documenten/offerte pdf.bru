@@ -1,0 +1,25 @@
+meta {
+  name: offerte pdf
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/offerte/{{offerteNummer}}/pdf?versie={{offerteVersie}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.mediaType: eq application/pdf
+}
+
+docs {
+  `{"mediaType":"application/pdf","bestandsnaam":"offerte-123.pdf","base64":"JVBERi0xLjQK…"}`
+}

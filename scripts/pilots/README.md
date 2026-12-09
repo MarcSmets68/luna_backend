@@ -1,5 +1,57 @@
 # 2B-pilots — ontvangst, pick en artikelverzending
 
+## 7: Documenten alleen lezen
+
+1. Plan een exclusief MarcTest-venster (geen parallelle deploy of V12-test).
+   Maak een aparte worktree van de backend-branch op LH-BART, buiten
+   `C:\actions-runner` en zonder `scripts\luna-env.local`. Controleer
+   `AppServer.SessMgr.MarcTest` in `C:\OpenEdge\MarcOepas\conf\openedge.properties`:
+   uitsluitend LunaNew op `lhdc01:4500`. Stop bij afwijking.
+2. Draai `powershell.exe -NoProfile -File .\scripts\compile.ps1` vanuit de
+   worktree. Test de PDF-renderer daarna zonder DB:
+
+   ```powershell
+   $env:PROPATH = "$PWD\build"
+   & 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\7-documenten-pdf-test.p" -cpinternal UTF-8 -cpstream UTF-8
+   Remove-Item Env:PROPATH
+   ```
+
+   Verwacht `DOCUMENTEN_PDF_TEST_OK`.
+3. Maak buiten git een byte-identieke back-up van `openedge.properties`.
+   Laat de LH-BART-operator onder `[MarcTest.ROOT.WEB]` de eerstvolgende
+   vrije mapping aanbrengen, met behoud van encoding en CRLF:
+   `handler38=Luna.Web.DocumentenHandler: /documenten` als 38 nog vrij is.
+   Laat 36 en 37 staan. Deploy vanuit de worktree met
+   `.\scripts\RestartMarcDev.ps1 -BuildPath "$PWD\build"`. De pilot zelf
+   wijzigt de configuratie niet; hij controleert mapping, DB, PID en
+   r-code-hashes.
+4. Kies bestaande, afgeschermde testdocumenten voor alle negen types;
+   kies waar mogelijk O, een ongevalideerde pakbon en een klant met
+   onbetaalde betaalregels. Gebruik V12 Scherm **niet**. Vul de sleutels
+   hieronder in; aflevernota gebruikt `levering.bonnr`, aanmaning
+   `klant.klnr`, offerte gebruikt beide sleutels.
+
+   ```powershell
+   .\scripts\pilots\Run-DocumentenReadOnlyPilot.ps1 `
+     -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml' `
+     -Offnr <offnr> -Versie <versie> -Bonnr <bonnr> -Paknr <paknr> `
+     -ProformaNr <proforma-facnr> -Facnr <facnr> -Ordnr <ordnr> `
+     -AflevernotaNr <levering-bonnr> -AanmaningKlnr <klnr> -AfkeurRapnr <rapnr> `
+     -OutputDirectory 'C:\Users\Marc\luna-documenten-bewijs'
+   ```
+
+5. Verwacht negen PDF's en een leeg `diff.txt` tussen `before.txt` en
+   `after.txt` (25 tabellen, geselecteerde documenten en gekoppelde
+   regels/klanten/leveranciers/artikelen; geen integrale DB-checksum).
+   Login maakt een sessie **vóór** de eerste snapshot. Open de PDF's in een
+   viewer en controleer daadwerkelijk de inhoud, en toon de frontend tegen
+   deze PASOE. Publiceer geen echte klant- of betaalgegevens. Verifieer
+   de GET-contracten via Bruno met dezelfde fixtures. Bij een onverwacht
+   verschil, compilefout of ontbrekende route: stop; wijzig geen fixtures.
+6. Na bewijs: herstel de vorige mapping in overleg met de operator en
+   deploy de afgesproken build terug vanuit de aparte main-worktree;
+   controleer opnieuw `/web/test`.
+
 Gebruik deze bestanden alleen op LH-BART met LunaNew **testpoort 4500**. Start
 de PowerShell-pilots zonder `-RunApprovedWrite` voor de alleen-lezen preflight.
 Elke pilot zoekt zijn ABL-snapshot naast het script via `$PSScriptRoot` en

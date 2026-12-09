@@ -1,0 +1,200 @@
+﻿#requires -Version 5.1
+[CmdletBinding(DefaultParameterSetName = 'Read')]
+param(
+    [Parameter(Mandatory, ParameterSetName = 'Read')][string]$CredentialFile,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Offnr,
+    [Parameter(Mandatory)][ValidateRange(0, 2147483647)][int]$Versie,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Bonnr,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Paknr,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$ProformaNr,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Facnr,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Ordnr,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$AflevernotaNr,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$AanmaningKlnr,
+    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$AfkeurRapnr,
+    [Parameter(Mandatory)][string]$OutputDirectory
+)
+$ErrorActionPreference = 'Stop'
+$instance = 'C:\OpenEdge\MarcOepas'
+$properties = Join-Path $instance 'conf\openedge.properties'
+$abl = Join-Path $PSScriptRoot '2b-documenten-snapshot.p'
+if ($env:COMPUTERNAME -ine 'LH-BART') { throw 'Run only on LH-BART.' }
+if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\luna-env.local')) {
+    throw 'Run from a dedicated worktree without scripts\luna-env.local.'
+}
+if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new local evidence directory outside git.' }
+$headers = @{ Accept = 'application/json' }
+
+function Get-TestStamp {
+    $section = ''
+    $starts = @()
+    $paths = @()
+    $mappings = @()
+    foreach ($line in Get-Content -LiteralPath $properties) {
+        if ($line -match '^\s*\[([^\]]+)\]\s*$') { $section = $Matches[1] }
+        elseif ($section -eq 'AppServer.SessMgr.MarcTest' -and $line -match '^\s*agentStartupParam\s*=\s*(.*)$') { $starts += $Matches[1] }
+        elseif ($section -eq 'AppServer.Agent.MarcTest' -and $line -match '^\s*PROPATH\s*=\s*(.*)$') { $paths += $Matches[1] }
+        elseif ($section -eq 'MarcTest.ROOT.WEB' -and $line -match '^\s*handler\d+\s*=\s*Luna\.Web\.DocumentenHandler:\s*/documenten\s*$') { $mappings += $line }
+    }
+    if ($mappings.Count -ne 1) { throw 'Expected one DocumentenHandler mapping in MarcTest.' }
+    if ($starts.Count -ne 1 -or $paths.Count -ne 1 -or $starts[0] -match '\\\s*$') { throw 'Unexpected MarcTest configuration.' }
+    $options = @([regex]::Matches($starts[0], '"[^"]*"|[^\s"]+') | ForEach-Object { $_.Value.Trim('"') })
+    foreach ($pair in @(@{ Key = '-db'; Value = 'LunaNew' }, @{ Key = '-H'; Value = 'lhdc01' }, @{ Key = '-S'; Value = '4500' })) {
+        $i = [array]::IndexOf($options, $pair.Key)
+        if ($i -lt 0 -or $i + 1 -ge $options.Count -or @($options -ieq $pair.Key).Count -ne 1 -or $options[$i + 1] -ne $pair.Value) {
+            throw 'MarcTest is not pinned to LunaNew test 4500.'
+        }
+    }
+    if ($options -cmatch '^-(?:S\d|db\S|pf\S|H\S)' -or $options -contains '3500') { throw 'Unexpected connection options.' }
+    $pf = [array]::IndexOf($options, '-pf')
+    if ($pf -ge 0) {
+        $localPf = Join-Path $instance 'conf\openedge.pf'
+        $localVariable = '$' + '{catalina.base}/conf/openedge.pf'
+        if ($pf + 1 -ge $options.Count -or @($options -ieq '-pf').Count -ne 1 -or
+            @($localVariable, $localPf.Replace('\', '/')) -notcontains $options[$pf + 1].Replace('\', '/')) {
+            throw 'Unexpected MarcTest parameter file.'
+        }
+        $parameters = (Get-Content -LiteralPath $localPf | Where-Object { $_ -notmatch '^\s*#' }) -join ' '
+        if ($parameters -cmatch '(?:^|[\s"])-(?:S|H|db|pf)' -or $parameters -match '(?:^|\s)3500(?:\s|$)') {
+            throw 'Unexpected database options in openedge.pf.'
+        }
+    }
+    $listener = @(Get-NetTCPConnection -LocalPort 8080 -State Listen | Select-Object -ExpandProperty OwningProcess -Unique)
+    if ($listener.Count -ne 1) { throw 'Expected one MarcTest listener.' }
+    $build = ($paths[0] -split ',')[0].Trim().Trim('"')
+    $files = @($properties, (Join-Path $build 'Luna\Web\DocumentenHandler.r'),
+        (Join-Path $build 'Luna\BusinessLogic\DocumentenBE.r'),
+        (Join-Path $build 'Luna\BusinessLogic\DocumentenPdf.r'),
+        (Join-Path $build 'Luna\BusinessLogic\AuthGuard.r'),
+        (Join-Path $build 'Luna\BusinessLogic\AuthBE.r'))
+    $hashes = (Get-FileHash -LiteralPath $files -Algorithm SHA256 | Select-Object -ExpandProperty Hash) -join ':'
+    "$($listener[0]):$hashes"
+}
+
+function Read-Local([string]$Path) {
+    $opts = @{ Uri = "http://127.0.0.1:8080/web/$Path"; Method = 'Get'; Headers = $headers
+        UseBasicParsing = $true; TimeoutSec = 30; MaximumRedirection = 0 }
+    $response = Invoke-WebRequest @opts
+    if ($response.StatusCode -ne 200 -or $response.Headers['Content-Type'] -notmatch 'application/json') {
+        throw "GET $Path did not produce JSON HTTP 200."
+    }
+    [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
+}
+
+function Read-Snapshot {
+    $process = [Diagnostics.Process]::new()
+    $fixtureKeys = @($Offnr, $Versie, $Bonnr, $Paknr, $ProformaNr, $Facnr, $Ordnr, $AflevernotaNr, $AanmaningKlnr, $AfkeurRapnr) -join ','
+    try {
+        $process.StartInfo.FileName = 'C:\Progress\OpenEdge\bin\_progres.exe'
+        $process.StartInfo.Arguments = '-b -p "{0}" -param {1} -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8' -f $abl, $fixtureKeys
+        $process.StartInfo.EnvironmentVariables['DLC'] = 'C:\Progress\OpenEdge'
+        $process.StartInfo.UseShellExecute = $false
+        $process.StartInfo.CreateNoWindow = $true
+        $process.StartInfo.RedirectStandardOutput = $true
+        $process.StartInfo.RedirectStandardError = $true
+        $process.StartInfo.StandardOutputEncoding = [Text.Encoding]::UTF8
+        if (-not $process.Start()) { throw 'Could not start the read-only ABL check.' }
+        $out = $process.StandardOutput.ReadToEndAsync()
+        $err = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(90000)) {
+            if (-not $process.HasExited) { $process.Kill() }
+            throw 'Read-only ABL check timed out; no retry.'
+        }
+        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($out, $err), 2000)) {
+            throw 'Read-only ABL check output did not close.'
+        }
+        $lines = @($out.Result -split '\r?\n')
+        $metrics = @($lines -cmatch '^[a-z_]+=\d+\|[a-zA-Z0-9+/=]*$')
+        if ($process.ExitCode -ne 0 -or $err.Result.Trim() -or @($lines -ceq 'DOCUMENTEN_SNAPSHOT_OK').Count -ne 1 -or
+            $metrics.Count -ne 25 -or @($metrics | ForEach-Object { ($_ -split '=')[0] } | Sort-Object -Unique).Count -ne 25) {
+            throw "Read-only ABL snapshot failed; no retry. $($err.Result.Trim()) $($lines -join ' ')"
+        }
+        $metrics
+    } finally {
+        $process.Dispose()
+    }
+}
+
+$stamp = Get-TestStamp
+$ready = $false
+for ($i = 0; $i -lt 20; $i++) {
+    $smoke = Read-Local 'test' | ConvertFrom-Json
+    if ($smoke.database -cne 'LunaNew' -or $smoke.databaseConnected -isnot [bool]) { throw 'Unexpected /web/test response.' }
+    if ($smoke.databaseConnected) { $ready = $true; break }
+    Start-Sleep -Seconds 2
+}
+if (-not $ready) { throw 'MarcTest did not confirm LunaNew connected.' }
+$credential = Import-Clixml -LiteralPath $CredentialFile
+if ($credential -isnot [PSCredential]) { throw 'Expected a DPAPI-encrypted PSCredential.' }
+try {
+    $loginJson = @{ kode = $credential.UserName; password = $credential.GetNetworkCredential().Password } | ConvertTo-Json -Compress
+    $opts = @{ Uri = 'http://127.0.0.1:8080/web/login'; Method = 'Post'; ContentType = 'application/json; charset=utf-8'
+        Body = [Text.Encoding]::UTF8.GetBytes($loginJson); UseBasicParsing = $true; TimeoutSec = 20; MaximumRedirection = 0 }
+    $login = Invoke-RestMethod @opts
+    if ([string]::IsNullOrWhiteSpace($login.token)) { throw 'Login did not produce a token.' }
+    $headers['X-Auth-Token'] = $login.token
+} catch {
+    throw 'MarcTest login failed.'
+} finally {
+    Remove-Variable -Name credential, loginJson, login, opts -ErrorAction SilentlyContinue
+}
+
+$encoding = [Text.UTF8Encoding]::new($false)
+$outDir = (New-Item -Path $OutputDirectory -ItemType Directory).FullName
+$docs = [ordered]@{ offerte = $Offnr; orderbevestiging = $Bonnr; verzendnota = $Paknr; proforma = $ProformaNr
+    factuur = $Facnr; leveranciersbestelling = $Ordnr; aflevernota = $AflevernotaNr
+    aanmaning = $AanmaningKlnr; afkeurrapport = $AfkeurRapnr }
+$before = @(Read-Snapshot)
+[IO.File]::WriteAllLines((Join-Path $outDir 'before.txt'), [string[]]$before, $encoding)
+if ((Get-TestStamp) -cne $stamp) { throw 'Deployment changed before the HTTP probes.' }
+try {
+    foreach ($soort in @('offerte', 'orderbevestiging', 'verzendnota', 'factuur', 'leveranciersbestelling')) {
+        $list = Read-Local "documenten/werklijst?soort=$soort"
+        foreach ($item in ($list | ConvertFrom-Json).items) {
+            if ($item.stempel -cne 'O' -or $item.soort -cne $soort) { throw 'Invalid worklist item.' }
+        }
+        [IO.File]::WriteAllText((Join-Path $outDir "werklijst-$soort.json"), $list, $encoding)
+    }
+
+    foreach ($soort in $docs.Keys) {
+        $nummer = $docs[$soort]
+        $query = if ($soort -eq 'offerte') { "?versie=$Versie" } else { '' }
+        $path = "documenten/$soort/$nummer"
+        $preview = Read-Local "$path/preview$query"
+        $data = $preview | ConvertFrom-Json
+        if ($data.soort -cne $soort -or $data.nummer -ne $nummer -or
+            ($soort -eq 'offerte' -and $data.versie -ne $Versie) -or
+            [string]::IsNullOrWhiteSpace($data.titel) -or @($data.regels).Count -eq 0) {
+            throw "$soort did not return the selected, non-empty document."
+        }
+        [IO.File]::WriteAllText((Join-Path $outDir "$soort-preview.json"), $preview, $encoding)
+        $pdf = Read-Local "$path/pdf$query" | ConvertFrom-Json
+        $reprint = Read-Local "$path/herdruk$query" | ConvertFrom-Json
+        if ($pdf.mediaType -cne 'application/pdf' -or $pdf.base64 -cne $reprint.base64 -or
+            $pdf.bestandsnaam -cne $reprint.bestandsnaam -or (Read-Local "$path/preview$query") -cne $preview) {
+            throw "$soort output is not stable for the same input."
+        }
+        $bytes = [Convert]::FromBase64String($pdf.base64)
+        $pdfText = [Text.Encoding]::ASCII.GetString($bytes)
+        if (-not $pdfText.StartsWith('%PDF-1.4') -or $pdfText -notmatch 'startxref\n(\d+)\n%%EOF\n$' -or
+            $pdfText.Substring([int]$Matches[1], 4) -cne 'xref') {
+            throw "$soort PDF failed its header, trailer or byte-offset check."
+        }
+        [IO.File]::WriteAllBytes((Join-Path $outDir "$soort.pdf"), $bytes)
+        Write-Host ("{0}: preview, PDF and reprint returned 200; repeated preview and PDF bytes are identical." -f $soort)
+    }
+    $hidden = Read-Local "documenten/offerte/$Offnr/preview?versie=$Versie&merk=nomaled&taal=fr&prijs=zonder" | ConvertFrom-Json
+    if ($hidden.metPrijs -ne $false -or $hidden.taal -cne 'fr' -or $hidden.merk -cne 'nomaled' -or
+        $hidden.PSObject.Properties['bedragen'] -or @($hidden.regels | Where-Object { $_.PSObject.Properties['prijs'] -or $_.PSObject.Properties['bedrag'] }).Count) {
+        throw 'Price-hidden layout leaked structured pricing or did not apply requested options.'
+    }
+} finally {
+    $after = @(Read-Snapshot)
+    [IO.File]::WriteAllLines((Join-Path $outDir 'after.txt'), [string[]]$after, $encoding)
+    $diff = @(Compare-Object -ReferenceObject $before -DifferenceObject $after -CaseSensitive)
+    [IO.File]::WriteAllLines((Join-Path $outDir 'diff.txt'), [string[]]@($diff | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }), $encoding)
+    if ($diff.Count -ne 0) { throw "DB snapshots differ; inspect diff.txt in the evidence directory." }
+    if ((Get-TestStamp) -cne $stamp) { throw 'Deployment or listener changed during the pilot.' }
+}
+[IO.File]::WriteAllText((Join-Path $outDir 'deployment.txt'), $stamp, $encoding)
+Write-Host 'MarcTest/LunaNew 4500: nine generated PDFs; zero changes across 25 scoped table snapshots.'

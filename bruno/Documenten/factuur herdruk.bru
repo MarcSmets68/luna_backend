@@ -1,0 +1,25 @@
+meta {
+  name: factuur herdruk
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/factuur/{{factuurNummer}}/herdruk
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.mediaType: eq application/pdf
+}
+
+docs {
+  `{"mediaType":"application/pdf","bestandsnaam":"factuur-123.pdf","base64":"JVBERi0xLjQK…"}`
+}

@@ -1,0 +1,25 @@
+meta {
+  name: leveranciersbestelling herdruk
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/leveranciersbestelling/{{leveranciersbestellingNummer}}/herdruk
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.mediaType: eq application/pdf
+}
+
+docs {
+  `{"mediaType":"application/pdf","bestandsnaam":"leveranciersbestelling-123.pdf","base64":"JVBERi0xLjQK…"}`
+}

@@ -112,21 +112,28 @@ CLASS Luna.BusinessLogic.AuthGuard:
     METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest ):
         DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
-        RETURN CheckToken(poRequest, FALSE, OUTPUT cKode, OUTPUT iNiveau).
+        RETURN CheckToken(poRequest, FALSE, TRUE, OUTPUT cKode, OUTPUT iNiveau).
     END METHOD.
 
     METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest, OUTPUT pcKode AS CHARACTER ):
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
-        RETURN CheckToken(poRequest, TRUE, OUTPUT pcKode, OUTPUT iNiveau).
+        RETURN CheckToken(poRequest, TRUE, TRUE, OUTPUT pcKode, OUTPUT iNiveau).
     END METHOD.
 
     METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest,
         OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER ):
-        RETURN CheckToken(poRequest, TRUE, OUTPUT pcKode, OUTPUT piNiveau).
+        RETURN CheckToken(poRequest, TRUE, TRUE, OUTPUT pcKode, OUTPUT piNiveau).
+    END METHOD.
+
+    METHOD PUBLIC STATIC LOGICAL CheckReadOnly( INPUT poRequest AS IWebRequest ):
+        DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
+        RETURN CheckToken(poRequest, TRUE, FALSE, OUTPUT cKode, OUTPUT iNiveau).
     END METHOD.
 
     METHOD PRIVATE STATIC LOGICAL CheckToken( INPUT poRequest AS IWebRequest,
-        INPUT plRequireToken AS LOGICAL, OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER ):
+        INPUT plRequireToken AS LOGICAL, INPUT plPruneExpired AS LOGICAL,
+        OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER ):
         DEFINE VARIABLE cToken  AS CHARACTER NO-UNDO.
         DEFINE VARIABLE lValid  AS LOGICAL   NO-UNDO INITIAL FALSE.
         DEFINE VARIABLE cReason AS CHARACTER NO-UNDO.
@@ -142,7 +149,7 @@ CLASS Luna.BusinessLogic.AuthGuard:
         ELSE
         DO ON ERROR UNDO, LEAVE:
             oAuthBE = NEW AuthBE().
-            lValid  = oAuthBE:ValidateToken(cToken, OUTPUT pcKode, OUTPUT piNiveau).
+            lValid  = oAuthBE:ValidateToken(cToken, plPruneExpired, OUTPUT pcKode, OUTPUT piNiveau).
             CATCH oError AS Progress.Lang.Error:
                 lValid = FALSE.
             END CATCH.
