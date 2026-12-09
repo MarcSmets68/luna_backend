@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $instance = 'C:\OpenEdge\MarcOepas'
 $backend = 'C:\LunaWEB - Workspace\luna_backend'
-$scripts = Join-Path $backend 'scripts'
+$scripts = Join-Path $PSScriptRoot '..'
 $restart = Join-Path $scripts 'RestartMarcDev.ps1'
 $loader = Join-Path $scripts 'Load-LunaEnv.ps1'
 $envFile = Join-Path $backend 'scripts\luna-env.local'
@@ -99,7 +99,10 @@ function Assert-TestConfig {
 
 function Assert-PersistentConfig {
     if (-not (Test-Path -LiteralPath $restart -PathType Leaf) -or -not (Test-Path -LiteralPath $loader -PathType Leaf)) {
-        Stop-Pilot 'Install RestartMarcDev.ps1 and Load-LunaEnv.ps1 from trusted main in the deployed workspace scripts directory; no restart.'
+        Stop-Pilot 'RestartMarcDev.ps1 and Load-LunaEnv.ps1 must be present in this pilot worktree; no restart.'
+    }
+    if (Test-Path -LiteralPath (Join-Path $scripts 'luna-env.local')) {
+        Stop-Pilot 'The pilot worktree must not contain scripts\luna-env.local; no restart.'
     }
     if (Select-String -LiteralPath $envFile -Pattern '^\s*ONTVANGST_PICK_WRITES_ENABLED\s*=\s*true\s*$' -Quiet) {
         Stop-Pilot 'The normal luna-env.local enables 2B writes; restore it to off before this pilot.'
