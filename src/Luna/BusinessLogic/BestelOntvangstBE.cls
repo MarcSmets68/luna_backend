@@ -119,6 +119,8 @@ CLASS Luna.BusinessLogic.BestelOntvangstBE:
             dWacht = WachtOpVerzending(piOrdnr, piLijnnr).
             IF dWacht EQ ? OR (dWacht GT 0 AND dAantal GT bLijn.te-leveren - dWacht) THEN
                 UNDO, THROW NEW AppError("Een deel van deze regel wacht nog op artikelverzending.":u, 409).
+            IF dAantal GT bLijn.te-leveren THEN
+                UNDO, THROW NEW AppError("Geleverd aantal is te groot!":u, 400).
 
             ASSIGN dVoor = bLijn.te-leveren
                 dAftrek = MINIMUM(dAantal, dVoor)

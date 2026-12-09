@@ -1,0 +1,35 @@
+meta {
+  name: 2B Ontvangst Te Groot
+  type: http
+  seq: 27
+}
+
+post {
+  url: {{baseUrl}}/web/bestelorder/{{overontvangstOrdnr}}/lijn/{{overontvangstLijnnr}}/ontvangst
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {
+    "aantal": 11,
+    "verwachtTeLeveren": 10
+  }
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.message: eq Geleverd aantal is te groot!
+  res.body.error.code: eq 400
+}
+
+docs {
+  Alleen op een geïsoleerde testfixture met 2B schrijftoegang, een open bestelregel
+  met saldo 10 en geen openstaande verzending. Niet uitvoeren tegen een bestaande
+  bestelling: een ongepatchte server kan deze ontvangst daadwerkelijk boeken.
+}

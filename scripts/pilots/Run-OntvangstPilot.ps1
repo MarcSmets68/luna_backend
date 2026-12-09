@@ -9,17 +9,19 @@ param(
     [string]$Approval,
     [switch]$SluitRegel,
     [string]$SluitArtikel,
-    [switch]$LockProbe
+    [switch]$LockProbe,
+    [switch]$OverReceiptProbe
 )
 
 $ErrorActionPreference = 'Stop'
 $instance = 'C:\OpenEdge\MarcOepas'
 $backend = 'C:\LunaWEB - Workspace\luna_backend'
-$scripts = 'C:\actions-runner\_work\luna_backend\luna_backend\scripts'
+$scripts = Join-Path $PSScriptRoot '..'
 $restart = Join-Path $scripts 'RestartMarcDev.ps1'
 $loader = Join-Path $scripts 'Load-LunaEnv.ps1'
 $envFile = Join-Path $backend 'scripts\luna-env.local'
 $properties = Join-Path $instance 'conf\openedge.properties'
+$receiptRCode = Join-Path $backend 'build\Luna\BusinessLogic\BestelOntvangstBE.r'
 $abl = Join-Path $PSScriptRoot '2b-ontvangst-snapshot.p'
 $ablExe = 'C:\Progress\OpenEdge\bin\_progres.exe'
 $log = Join-Path $PSScriptRoot ('OntvangstPilot-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
@@ -28,10 +30,12 @@ $receipt = "$base/bestelorder/$Ordnr/lijn/$Lijnnr/ontvangst"
 $config = "$base/bestelorder/ontvangst-pick-config"
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $openText = $VerwachtOpen.ToString('0.##########', $culture)
-$receiptQty = if ($SluitRegel) { $VerwachtOpen } else { [decimal]1 }
+$receiptQty = if ($OverReceiptProbe) { [decimal]20 } elseif ($SluitRegel) { $VerwachtOpen } else { [decimal]1 }
 $qtyText = $receiptQty.ToString('0.##########', $culture)
 $payload = '{"aantal":' + $qtyText + ',"verwachtTeLeveren":' + $openText + '}'
-$expectedApproval = if ($LockProbe) { "APPROVE LOCK $Ordnr/2147483647 NO WRITE" }
+$probeLijnnr = 9999999
+$expectedApproval = if ($LockProbe) { "APPROVE LOCK $Ordnr/$probeLijnnr NO WRITE" }
+    elseif ($OverReceiptProbe) { 'APPROVE OVERRECEIPT 2169084/5000 20 OF 19 NO WRITE' }
     elseif ($SluitRegel) { "APPROVE CLOSE $Ordnr/$Lijnnr [$SluitArtikel] $qtyText OF $openText" }
     else { "APPROVE $Ordnr/$Lijnnr 1 OF $openText" }
 
@@ -41,7 +45,12 @@ function Write-Result([string]$Message) {
     Add-Content -LiteralPath $log -Value $line -Encoding UTF8
 }
 
-function Stop-Pilot([string]$Message) {
+function Stop-Pilot([string]$Message, [hashtable]$HttpResponse) {
+    if ($null -ne $HttpResponse) {
+        $detail = $HttpResponse.Data.error.message
+        if ($detail -isnot [string] -or [string]::IsNullOrWhiteSpace($detail)) { $detail = '<ontbreekt>' }
+        $Message += " (HTTP $($HttpResponse.Status); error.message: $detail)"
+    }
     $ex = [InvalidOperationException]::new($Message)
     $ex.Data['PilotSafe'] = $true
     throw $ex
@@ -100,8 +109,11 @@ function Assert-TestConfig {
 }
 
 function Assert-PersistentConfig {
+    if (-not (Test-Path -LiteralPath $restart -PathType Leaf) -or -not (Test-Path -LiteralPath $loader -PathType Leaf)) {
+        Stop-Pilot 'RestartMarcDev.ps1 and Load-LunaEnv.ps1 must be present in this pilot worktree; no restart.'
+    }
     if (Test-Path -LiteralPath (Join-Path $scripts 'luna-env.local')) {
-        Stop-Pilot 'Unexpected luna-env.local in the runner checkout; do not restart.'
+        Stop-Pilot 'The pilot worktree must not contain scripts\luna-env.local; no restart.'
     }
     if (Select-String -LiteralPath $envFile -Pattern '^\s*ONTVANGST_PICK_WRITES_ENABLED\s*=\s*true\s*$' -Quiet) {
         Stop-Pilot 'The normal luna-env.local enables 2B writes; restore it to off before this pilot.'
@@ -112,9 +124,18 @@ function Get-DeploymentStamp {
     $files = @($properties, $restart, $loader, $envFile,
         (Join-Path $backend 'build\Luna\Web\TestHandler.r'),
         (Join-Path $backend 'build\Luna\Web\BestelorderHandler.r'),
-        (Join-Path $backend 'build\Luna\BusinessLogic\BestelOntvangstBE.r'),
+        $receiptRCode,
         (Join-Path $backend 'build\Luna\BusinessLogic\OntvangstPickBE.r'))
     return ((Get-FileHash -LiteralPath $files -Algorithm SHA256 | ForEach-Object { $_.Hash }) -join ':')
+}
+
+function Assert-OverReceiptGuard {
+    $message = 'Geleverd aantal is te groot!'
+    $bytes = [IO.File]::ReadAllBytes($receiptRCode)
+    if ([Text.Encoding]::ASCII.GetString($bytes).IndexOf($message, [StringComparison]::Ordinal) -lt 0 -and
+        [Text.Encoding]::Unicode.GetString($bytes).IndexOf($message, [StringComparison]::Ordinal) -lt 0) {
+        Stop-Pilot 'Deployed BestelOntvangstBE r-code does not expose the over-receipt guard marker; no restart or probe POST.'
+    }
 }
 
 function Invoke-LocalHttp([string]$Method, [string]$Uri, [hashtable]$Headers = @{}, [string]$Body) {
@@ -126,25 +147,53 @@ function Invoke-LocalHttp([string]$Method, [string]$Uri, [hashtable]$Headers = @
     }
     try {
         $r = Invoke-WebRequest @request
-        return @{ Status = [int]$r.StatusCode; Data = ($r.Content | ConvertFrom-Json) }
+        $status = [int]$r.StatusCode
+        $raw = $r.Content
     } catch {
-        if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
-            $status = [int]$_.Exception.Response.StatusCode
-            $data = $null
-            if ($_.ErrorDetails.Message) {
-                try { $data = $_.ErrorDetails.Message | ConvertFrom-Json } catch {}
-            }
-            return @{ Status = $status; Data = $data }
+        $response = $_.Exception.Response
+        if (-not $response -or -not $response.StatusCode) {
+            Stop-Pilot "$Method did not return a usable HTTP response; no retry."
         }
-        Stop-Pilot "$Method did not return a usable HTTP response; no retry."
+        $status = [int]$response.StatusCode
+        $raw = $_.ErrorDetails.Message
+        if ($response -is [Net.HttpWebResponse]) {
+            try {
+                $stream = $response.GetResponseStream()
+                if ($stream) {
+                    $reader = [IO.StreamReader]::new($stream)
+                    try {
+                        $content = $reader.ReadToEnd()
+                        if ($content) { $raw = $content }
+                    } finally { $reader.Dispose() }
+                }
+            } catch {}
+        }
     }
+    $data = $null
+    if ($raw) {
+        try { $data = $raw | ConvertFrom-Json } catch {}
+    }
+    $detail = $data.error.message
+    if ($detail -is [string]) {
+        $secrets = @($Headers['X-Auth-Token'], $data.token)
+        if ($Uri -ceq "$base/login" -and $Body) {
+            $secrets += ($Body | ConvertFrom-Json).password
+        }
+        foreach ($secret in $secrets) {
+            if ($secret -is [string] -and $secret.Length -gt 0) {
+                $detail = $detail.Replace($secret, '[REDACTED]')
+            }
+        }
+        $data.error.message = $detail -replace '[\r\n]+', ' '
+    }
+    return @{ Status = $status; Data = $data }
 }
 
 function Assert-Smoke {
     $result = Invoke-LocalHttp -Method Get -Uri "$base/test"
     if ($result.Status -ne 200 -or $result.Data.database -cne 'LunaNew' -or
         $result.Data.databaseConnected -isnot [bool] -or -not $result.Data.databaseConnected) {
-        Stop-Pilot "/web/test did not confirm databaseConnected=true for LunaNew (HTTP $($result.Status))."
+        Stop-Pilot '/web/test did not confirm databaseConnected=true for LunaNew.' $result
     }
 }
 
@@ -157,16 +206,16 @@ function Restart-MarcTest {
     $ready = $false
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     do {
-        try { Assert-Smoke; $ready = $true } catch { Start-Sleep -Seconds 2 }
+        try { Assert-Smoke; $ready = $true } catch { $lastSmokeError = Safe-Error $_; Start-Sleep -Seconds 2 }
     } until ($ready -or [DateTime]::UtcNow -ge $deadline)
-    if (-not $ready) { Stop-Pilot 'MarcTest failed to reach databaseConnected=true after restart.' }
+    if (-not $ready) { Stop-Pilot "MarcTest failed to reach databaseConnected=true after restart: $lastSmokeError" }
     Write-Result 'MarcTest restarted; /web/test HTTP 200, LunaNew databaseConnected=true.'
 }
 
 function Assert-Flag([bool]$Expected) {
     $result = Invoke-LocalHttp -Method Get -Uri $config -Headers $auth
     if ($result.Status -ne 200 -or $result.Data.writesEnabled -isnot [bool] -or $result.Data.writesEnabled -ne $Expected) {
-        Stop-Pilot "2B config did not verify writesEnabled=$Expected (HTTP $($result.Status))."
+        Stop-Pilot "2B config did not verify writesEnabled=$Expected." $result
     }
     Write-Result "2B config verified writesEnabled=$Expected."
 }
@@ -247,7 +296,9 @@ function Assert-Preflight($Snapshot) {
         Stop-Pilot 'Order completion or absence of the lock probe line could not be verified.'
     }
     if ($LockProbe) {
-        Write-Result "Preflight passed: order $Ordnr; probe line 2147483647 absent. No receipt expected."
+        Write-Result "Preflight passed: order $Ordnr; probe line $probeLijnnr absent. No receipt expected."
+    } elseif ($OverReceiptProbe) {
+        Write-Result "Preflight passed: $Ordnr/$Lijnnr; $openText open; expect HTTP 400 for $qtyText and no receipt."
     } else {
         $orderState = Get-OrderState $Snapshot
         Write-Result "Preflight passed: $openText open; free stock +$qtyText; EUR total=$($Snapshot['lever.euroBoeking']); order status=$orderState."
@@ -260,11 +311,11 @@ function Get-OrderState($Before) {
 }
 
 function Invoke-LockProbe {
-    $uri = "$base/bestelorder/$Ordnr/lijn/2147483647/ontvangst"
+    $uri = "$base/bestelorder/$Ordnr/lijn/$probeLijnnr/ontvangst"
     $body = '{"aantal":1,"verwachtTeLeveren":1}'
     $control = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
     if ($control.Status -ne 404 -or $control.Data.error.message -cne 'Bestelregel niet gevonden.') {
-        Stop-Pilot 'Unlocked control did not return the exact missing-line 404.'
+        Stop-Pilot 'Unlocked control did not return the exact missing-line 404.' $control
     }
     Write-Result 'Unlocked control: HTTP 404, Bestelregel niet gevonden.'
     $holder = Join-Path $PSScriptRoot '2b-ontvangst-lock.p'
@@ -287,7 +338,7 @@ function Invoke-LockProbe {
         if ($process.HasExited -or $signal.Trim() -cne "LOCKED $Ordnr") { Stop-Pilot 'No active lock holder; no locked POST.' }
         $locked = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
         if ($locked.Status -ne 409 -or $locked.Data.error.message -cne 'Bestelling is in gebruik. Probeer opnieuw.') {
-            Stop-Pilot 'Probe did not return the exact order-lock 409.'
+            Stop-Pilot 'Probe did not return the exact order-lock 409.' $locked
         }
         Write-Result 'Locked probe: HTTP 409, Bestelling is in gebruik. Probeer opnieuw.'
         if (-not $process.WaitForExit(35000) -or $process.ExitCode -ne 0) { Stop-Pilot 'Lock-holder exit was not verified.' }
@@ -299,7 +350,7 @@ function Invoke-LockProbe {
     }
     $released = Invoke-LocalHttp -Method Post -Uri $uri -Headers $auth -Body $body
     if ($released.Status -ne 404 -or $released.Data.error.message -cne 'Bestelregel niet gevonden.') {
-        Stop-Pilot 'Post-release control did not return the exact missing-line 404.'
+        Stop-Pilot 'Post-release control did not return the exact missing-line 404.' $released
     }
     Write-Result 'Released control: HTTP 404, Bestelregel niet gevonden.'
 }
@@ -308,7 +359,7 @@ function Assert-Saldo([decimal]$Expected) {
     $saldo = Invoke-LocalHttp -Method Get -Uri $receipt -Headers $auth
     if ($saldo.Status -ne 200 -or $null -eq $saldo.Data.wachtOpVerzending -or [decimal]$saldo.Data.teLeveren -ne $Expected -or
         [decimal]$saldo.Data.ontvangbaar -ne $Expected -or $saldo.Data.wachtOpVerzending -ne 0) {
-        Stop-Pilot "Receipt saldo GET (HTTP $($saldo.Status)) did not match $Expected with no pending shipment."
+        Stop-Pilot "Receipt saldo GET did not match $Expected with no pending shipment." $saldo
     }
 }
 
@@ -352,6 +403,9 @@ $sent = $false
 $probeStarted = $false
 $failed = $false
 try {
+    if ($OverReceiptProbe -and ($Ordnr -ne 2169084 -or $Lijnnr -ne 5000 -or $VerwachtOpen -ne 19 -or $SluitRegel -or $LockProbe)) {
+        Stop-Pilot 'Over-receipt probe is pinned to 2169084/5000, 20 of 19, in its own mode.'
+    }
     if (($SluitRegel -and $LockProbe) -or $VerwachtOpen -le 0 -or
         (-not ($SluitRegel -or $LockProbe) -and $VerwachtOpen -le 1) -or
         [decimal]::Parse($openText, $culture) -ne $VerwachtOpen) {
@@ -382,6 +436,10 @@ try {
     if (-not [string]::Equals($Approval, $expectedApproval, [StringComparison]::Ordinal)) {
         Stop-Pilot 'No exact approval entered.'
     }
+    if ($OverReceiptProbe) {
+        $stage = 'verify deployed over-receipt guard'
+        Assert-OverReceiptGuard
+    }
     $stage = 'local Luna login'
     if ($PSBoundParameters.ContainsKey('CredentialFile')) {
         try {
@@ -405,7 +463,7 @@ try {
         $login = Invoke-LocalHttp -Method Post -Uri "$base/login" -Body $body
         if ($login.Status -ne 200 -or $login.Data.token -isnot [string] -or
             [string]::IsNullOrWhiteSpace($login.Data.token)) {
-            Stop-Pilot "MarcTest login failed (HTTP $($login.Status))."
+            Stop-Pilot 'MarcTest login failed.' $login
         }
         $auth = @{ 'X-Auth-Token' = $login.Data.token; Accept = 'application/json' }
     } finally {
@@ -438,6 +496,14 @@ try {
         $stage = 'order lock probe'
         $probeStarted = $true
         Invoke-LockProbe
+    } elseif ($OverReceiptProbe) {
+        $stage = 'over-receipt probe'
+        $probeStarted = $true
+        $result = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body $payload
+        if ($result.Status -ne 400 -or $result.Data.error.message -cne 'Geleverd aantal is te groot!') {
+            Stop-Pilot 'Over-receipt did not return the exact rejection; it may have booked. Do not rerun.' $result
+        }
+        Write-Result 'Over-receipt POST returned HTTP 400: Geleverd aantal is te groot!'
     } else {
         $stage = 'one approved receipt'
         $sent = $true
@@ -448,16 +514,16 @@ try {
         if ($result.Status -ne 200 -or [decimal]$result.Data.teLeveren -ne ($VerwachtOpen - $receiptQty) -or $result.Data.aantal -ne $receiptQty -or
             $result.Data.voorraad -ne $receiptQty -or $result.Data.gereserveerd -ne 0 -or
             $result.Data.lijnStempel -cne $lineState -or $result.Data.orderStempel -cne $orderState) {
-            Stop-Pilot 'Receipt did not return the expected booking; do not repeat.'
+            Stop-Pilot 'Receipt did not return the expected booking; do not repeat.' $result
         }
         $stage = 'one identical stale repeat'
         $repeat = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body $payload
         Write-Result "Identical receipt POST returned HTTP $($repeat.Status)."
-        if ($repeat.Status -ne 409) { Stop-Pilot 'Identical POST did not return 409; do not rerun.' }
+        if ($repeat.Status -ne 409) { Stop-Pilot 'Identical POST did not return 409; do not rerun.' $repeat }
         $duplicateMessage = if ($orderState -ceq 'D') { 'Bestelling staat niet open voor ontvangst.' }
             else { 'Bestelregel is afgesloten of het saldo is gewijzigd. Vernieuw de regel.' }
         if ($repeat.Data -and $repeat.Data.error.message -cne $duplicateMessage) {
-            Stop-Pilot 'Identical POST reported a different conflict than the stale balance; do not rerun.'
+            Stop-Pilot 'Identical POST reported a different conflict than the stale balance; do not rerun.' $repeat
         }
     }
 } catch {
@@ -473,7 +539,7 @@ try {
             Assert-Flag $false
             $bad = Invoke-LocalHttp -Method Post -Uri $receipt -Headers $auth -Body '{}'
             Write-Result "Flag-off invalid-body POST returned HTTP $($bad.Status)."
-            if ($bad.Status -ne 403) { Stop-Pilot 'Flag-off POST did not return 403.' }
+            if ($bad.Status -ne 403) { Stop-Pilot 'Flag-off POST did not return 403.' $bad }
         } catch {
             $failed = $true
             Write-Result "URGENT: writes-off cleanup not verified. Keep MarcTest reserved and restore writes-disabled before release. $(Safe-Error $_)"
@@ -489,15 +555,18 @@ try {
         }
     }
     if ($probeStarted) {
+        $probeName = if ($OverReceiptProbe) { 'Over-receipt probe' } else { 'Lock probe' }
         try {
             $after = Read-Snapshot 'AFTER'
             foreach ($key in (@($before.Keys) + @($after.Keys) | Sort-Object -Unique)) {
-                if ($before[$key] -cne $after[$key]) { Stop-Pilot "Unexpected lock-probe change at $key." }
+                if ($before.ContainsKey($key) -ne $after.ContainsKey($key) -or $before[$key] -cne $after[$key]) {
+                    Stop-Pilot "$probeName changed the snapshot at $key. Do not rerun."
+                }
             }
-            Write-Result 'Lock probe left the snapshot unchanged.'
+            Write-Result "$probeName left the snapshot unchanged."
         } catch {
             $failed = $true
-            Write-Result "STOP [after lock probe]: $(Safe-Error $_)"
+            Write-Result "STOP [after $probeName]: $(Safe-Error $_)"
         }
     }
     Remove-Variable -Name auth -ErrorAction SilentlyContinue
