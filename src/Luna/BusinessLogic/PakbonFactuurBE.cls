@@ -990,6 +990,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE BUFFER bBon FOR bon.
         DEFINE BUFFER bBel FOR bellijst.
         DEFINE BUFFER bVs FOR voorschot.
+        DEFINE BUFFER bVsScan FOR voorschot.
         DEFINE BUFFER bSys FOR syspara.
         DEFINE VARIABLE iProf AS INTEGER NO-UNDO.
         DEFINE VARIABLE iDoc AS INTEGER NO-UNDO.
@@ -1049,8 +1050,9 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
                     UNDO, THROW NEW AppError("Orderkoppeling gewijzigd of in gebruik.":u, 409).
                 ASSIGN bBon.facnr = iDoc bBon.swProforma = FALSE.
             END.
-            FOR EACH bVs NO-LOCK WHERE bVs.klnr EQ bProf.klnr AND bVs.swProforma AND bVs.facnr EQ iProf BY bVs.lijnnr:
-                FIND CURRENT bVs EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            FOR EACH bVsScan NO-LOCK WHERE bVsScan.klnr EQ bProf.klnr
+                AND bVsScan.swProforma AND bVsScan.facnr EQ iProf BY bVsScan.lijnnr:
+                FIND bVs WHERE ROWID(bVs) EQ ROWID(bVsScan) EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF NOT AVAILABLE bVs OR NOT bVs.swProforma OR bVs.facnr NE iProf THEN
                     UNDO, THROW NEW AppError("Voorschot gewijzigd of in gebruik.":u, 409).
                 ASSIGN bVs.swProforma = FALSE bVs.facnr = iDoc.
