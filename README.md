@@ -969,8 +969,12 @@ installatie. Selecties met verschillende munten worden afgewezen (400);
 de prijzen worden niet omgerekend. Een uit een O-order ontstane, 2B-gevalideerde pakbon die stempel O
 behield, bereikt 3B vandaag niet. 2B is niet gewijzigd.
 
-De gedeelde V12-reeks voor factuur en creditnota blijft gelden bij opslaan
-en omzetting. Er is geen reservering van nummers, gapvrijheid, replaygarantie
+Marc heeft beslist dat facturen en creditnota's tijdens de co-existentie de
+gedeelde V12-reeks behouden bij opslaan en omzetting.
+Op beslissing van Marc wordt betalingsannulering geweigerd als gewone
+contante betaalregels (niet-VS) de factuur vereffenen.
+
+Er is geen reservering van nummers, gapvrijheid, replaygarantie
 of aparte originele-factuurreferentie. Bij annuleren wordt alleen ondubbelzinnige
 bronhistorie hersteld; na meerdere consumpties of plaatsing/aflevernota kan
 handmatige V12-controle nodig zijn. Een nog niet toegewezen gewoon voorschot
@@ -979,7 +983,7 @@ de factuur of proforma. Deelverwerking met zo'n voorschot vereist toewijzing
 in V12. Fiscale voorschotten/lichtstudies worden
 niet als gewone VS-verrekening geboekt. Structuurregels, Sikta/LED,
 plaatsing en legacy-opvolgingsvarianten vereisen pariteitscontrole op 4500.
-Formaat/finaliteit en de aparte nummerreeksen wachten op Marc; Peppol en
+Formaat/finaliteit wacht nog op Marc; Peppol en
 boekhoudpakket/dagboek/importbevestiging vallen buiten 3B.
 
 Uitgesteld zonder schemawijziging: DB-02 tekenset; DB-03 duurzame
