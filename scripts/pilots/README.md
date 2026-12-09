@@ -24,6 +24,10 @@ preflight terecht stoppen. Gebruik `-RunApprovedWrite` pas na een geslaagde
 preflight en Marcs expliciete goedkeuring van de exacte regel of pakbon,
 hoeveelheid en effecten. Geef de gevraagde `APPROVE`-tekst exact op.
 Houd MarcTest vrij van andere pilots en deployments tijdens de schrijfproef.
+De pilots gebruiken `RestartMarcDev.ps1` en `Load-LunaEnv.ps1` uit
+`C:\LunaWEB - Workspace\luna_backend\scripts`, niet uit de CI-checkout.
+CI installeert alleen de gecompileerde build. Zorg daarom dat beide scripts
+in de werkruimte uit vertrouwde `main` komen voordat je de pilot uitvoert.
 De pilot controleert de identieke herhaling (409) en verifieert daarna dat
 schrijven weer uitstaat (403).
 
