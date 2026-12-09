@@ -1,0 +1,30 @@
+meta {
+  name: BeheerKopieUit
+  type: http
+  seq: 44
+}
+
+post {
+  url: {{baseUrl}}/web/artikelbeheer/kopie
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"artnr":"ZTEST-ARTIKELBEHEER-KOPIE","bronArtnr":"SNP.SL150-24VF-1","revision":"ongeldig","velden":{}}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  Expected 403 and {"error":{"code":403,"message":"Artikelbeheer is alleen-lezen."}}.
+  A valid copy requires the current revision from BeheerDetail and returns the new detail with status 201. This deliberately stale revision can never create a copy.
+}

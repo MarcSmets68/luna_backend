@@ -1,0 +1,26 @@
+meta {
+  name: BeheerOntbreekt
+  type: http
+  seq: 42
+}
+
+get {
+  url: {{baseUrl}}/web/artikelbeheer?artnr=ZTEST-ARTIKELBEHEER-NOT-FOUND%25
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 404
+  res.body.error.code: eq 404
+}
+
+docs {
+  Read-only exact-key lookup for an intentionally absent SKU with a percent sign.
+  Expected 404 and {"error":{"code":404,"message":"Artikel niet gevonden."}}.
+}

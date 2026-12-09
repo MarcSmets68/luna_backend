@@ -1,0 +1,30 @@
+meta {
+  name: BeheerWijzigUit
+  type: http
+  seq: 45
+}
+
+put {
+  url: {{baseUrl}}/web/artikelbeheer?artnr=SNP.SL150-24VF-1
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"revision":"ongeldig","velden":{"merk":"test"}}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  Expected 403 and {"error":{"code":403,"message":"Artikelbeheer is alleen-lezen."}}.
+  A valid edit requires the current revision from BeheerDetail and returns the updated detail with status 200. This deliberately stale revision can never save.
+}
