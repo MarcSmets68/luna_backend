@@ -54,6 +54,28 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
 | `2b-verzending-rij.p` | De enige bestaande verzendregel diagnosticeren en de verwachte effecten tonen. |
 | `2b-verzending-bron.p` | Mogelijke artikel-/bestelregelparen voor één eenheid tonen; maakt geen verzendregel aan. |
 
+## Aanvullende 2B-proeven
+
+- **Bestelregel sluiten:** zoek regels met precies één open stuk via
+  `2b-ontvangst-gewoon.p -param sluiten,5000`. Gebruik de ontvangstpilot met
+  `-SluitRegel -SluitArtikel '<artnr>' -VerwachtOpen <open>` op de gekozen
+  bestelregel. De volledige open hoeveelheid wordt geboekt. Verwacht regel
+  `D`, en order `D` als er geen andere open regel meetelt, anders `B`.
+  Goedkeuring: `APPROVE CLOSE <ordnr>/<lijnnr> [<artnr>] <open> OF <open>`.
+- **Gereserveerde pick:** zoek via `2b-pick-kandidaten.p -param reservatie,2000000`.
+  Gebruik `Run-PickPilot.ps1 -Paknr <paknr> -ReservedTarget
+  'paklijnnr|bonnr|bonlijnnr|klnr|artnr'`. Er mag precies één boekbare regel
+  zijn, met één effectief gereserveerd stuk en zonder bijkomende tekstsluitingen.
+  Goedkeuring: `APPROVE RESERVED <paknr> <ReservedTarget> 1`.
+- **Orderlock:** voer de ontvangstpilot op een nog open bestelregel uit met
+  `-LockProbe`, niet met `-SluitRegel`. Na preflight en goedkeuring stuurt
+  de pilot dezelfde aanvraag naar een niet-bestaande lijn van die order:
+  eerst 404, met de tijdelijke orderlock 409, na vrijgave weer 404. Het
+  bijhorende ABL-programma `2b-ontvangst-lock.p` neemt kort een exclusieve
+  orderlock, doet geen databasewijziging en verlaat de transactie met `UNDO`.
+  Goedkeuring: `APPROVE LOCK <ordnr>/2147483647 NO WRITE`. Gebruik dit
+  vóór een eventuele sluiting van dezelfde bestelregel.
+
 Een push naar `main` (ook door een merge) start bij een geslaagde compile een
 deploy en herstart van MarcTest, ook als alleen deze map wijzigt. Stem de
 merge af met wie MarcTest gebruikt.

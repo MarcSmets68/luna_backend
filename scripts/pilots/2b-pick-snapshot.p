@@ -25,6 +25,7 @@ DEFINE VARIABLE dTotaal AS DECIMAL NO-UNDO.
 DEFINE VARIABLE lSkip AS LOGICAL NO-UNDO.
 DEFINE VARIABLE lOpen AS LOGICAL NO-UNDO.
 DEFINE VARIABLE lComplete AS LOGICAL NO-UNDO INITIAL TRUE.
+DEFINE VARIABLE iOpenText AS INTEGER NO-UNDO.
 DEFINE VARIABLE lBijlage AS LOGICAL NO-UNDO.
 DEFINE VARIABLE cArt AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cWerkbon AS CHARACTER NO-UNDO.
@@ -47,6 +48,7 @@ FIND FIRST bSys NO-LOCK NO-ERROR.
 IF AVAILABLE bSys THEN ASSIGN lBijlage = bSys.swBijlage EQ TRUE cWerkbon = bSys.artnr-WBmontage.
 
 PUT UNFORMATTED
+    "today=" ISO-DATE(TODAY) SKIP
     "pak.nr=" bPak.paknr SKIP
     "pak.klnr=" bPak.klnr SKIP
     "pak.facnr=" bPak.facnr SKIP
@@ -100,6 +102,7 @@ PUT UNFORMATTED
     "target.open=" DecText(bBonLijn.te-leveren) SKIP
     "target.gereserv=" DecText(bBonLijn.gereserv) SKIP
     "target.effectief=" DecText(bBonLijn.effectief-gereserv) SKIP
+    "target.swEffectief=" BoolText(bBonLijn.swEffectief) SKIP
     "target.afgehaald=" DecText(bBonLijn.afgehaald) SKIP
     "target.status=" bBonLijn.stempel SKIP
     "target.kolomtitel=" BoolText(bBonLijn.kolomtitel) SKIP
@@ -120,7 +123,6 @@ PUT UNFORMATTED
     "klant.besteld=" DecText(bKlant.besteld) SKIP
     "gate.klantDeltaBasis=" DecText(dTotaal) SKIP.
 
-/* SluitStructuur preview: the pilot requires target.open=0, so booking leaves all article balances unchanged. */
 FOR EACH bBonLijn NO-LOCK WHERE bBonLijn.bonnr EQ iBonnr BY bBonLijn.lijnnr:
     cPrefix = "bonlijn." + TRIM(STRING(bBonLijn.lijnnr)).
     PUT UNFORMATTED cPrefix "=" bBonLijn.artnr "|" DecText(bBonLijn.te-leveren) "|"
@@ -129,6 +131,7 @@ FOR EACH bBonLijn NO-LOCK WHERE bBonLijn.bonnr EQ iBonnr BY bBonLijn.lijnnr:
         cPrefix ".status=" bBonLijn.stempel SKIP
         cPrefix ".afgehaald=" DecText(bBonLijn.afgehaald) SKIP.
     IF bBonLijn.stempel EQ "D" OR bBonLijn.lijnnr EQ iBonLijnnr THEN NEXT.
+    IF bBonLijn.kolomtitel OR bBonLijn.infolijn THEN iOpenText = iOpenText + 1.
     IF NOT bBonLijn.kolomtitel AND NOT bBonLijn.infolijn THEN lComplete = FALSE.
     IF NOT (bBonLijn.kolomtitel OR (bBonLijn.infolijn AND NOT bBonLijn.swLed
         AND (cWerkbon EQ "" OR bBonLijn.artnr NE cWerkbon))) THEN NEXT.
@@ -159,7 +162,8 @@ FOR EACH bBonLijn NO-LOCK WHERE bBonLijn.bonnr EQ iBonnr BY bBonLijn.lijnnr:
     END.
     IF NOT lOpen THEN iClosures = iClosures + 1.
 END.
-PUT UNFORMATTED "gate.structureClosures=" iClosures SKIP "gate.expectedComplete=" BoolText(lComplete) SKIP.
+PUT UNFORMATTED "gate.structureClosures=" iClosures SKIP "gate.expectedComplete=" BoolText(lComplete) SKIP
+    "gate.openText=" iOpenText SKIP.
 
 FOR EACH bLog NO-LOCK WHERE bLog.artnr EQ cArt USE-INDEX artlog-x1 BY bLog.lijnnr DESCENDING:
     IF iLogs EQ 0 THEN iLast = bLog.lijnnr.

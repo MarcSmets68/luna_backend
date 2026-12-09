@@ -1,5 +1,6 @@
 DEFINE BUFFER bOrder FOR order.
 DEFINE BUFFER bLijn FOR ordlijn.
+DEFINE BUFFER bOverig FOR ordlijn.
 DEFINE BUFFER bArt FOR artikel.
 DEFINE BUFFER bLog FOR artlog.
 DEFINE BUFFER bLever FOR lever.
@@ -13,6 +14,8 @@ DEFINE VARIABLE lExterneStock AS LOGICAL NO-UNDO.
 DEFINE VARIABLE cAlu AS CHARACTER NO-UNDO.
 DEFINE VARIABLE dWacht AS DECIMAL NO-UNDO.
 DEFINE VARIABLE dEuro AS DECIMAL NO-UNDO.
+DEFINE VARIABLE dBoeking AS DECIMAL NO-UNDO.
+DEFINE VARIABLE dAantal AS DECIMAL NO-UNDO INITIAL 1.
 DEFINE VARIABLE iVerz AS INTEGER NO-UNDO.
 DEFINE VARIABLE iLogs AS INTEGER NO-UNDO.
 DEFINE VARIABLE iLast AS INTEGER NO-UNDO.
@@ -24,11 +27,15 @@ FUNCTION DecText RETURNS CHARACTER (INPUT dValue AS DECIMAL):
 END FUNCTION.
 
 SESSION:NUMERIC-FORMAT = "AMERICAN".
-IF NUM-ENTRIES(SESSION:PARAMETER) NE 2 THEN RETURN.
+IF NUM-ENTRIES(SESSION:PARAMETER) LT 2 OR NUM-ENTRIES(SESSION:PARAMETER) GT 3 THEN RETURN.
 ASSIGN iOrdnr = INTEGER(ENTRY(1, SESSION:PARAMETER))
        iLijnnr = INTEGER(ENTRY(2, SESSION:PARAMETER)) NO-ERROR.
 IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iOrdnr EQ ? OR iLijnnr EQ ?
     OR iOrdnr LE 0 OR iLijnnr LE 0 THEN RETURN.
+IF NUM-ENTRIES(SESSION:PARAMETER) EQ 3 THEN DO:
+    dAantal = DECIMAL(ENTRY(3, SESSION:PARAMETER)) NO-ERROR.
+    IF ERROR-STATUS:NUM-MESSAGES GT 0 OR dAantal EQ ? OR dAantal LE 0 THEN RETURN.
+END.
 
 FIND FIRST bOrder NO-LOCK WHERE bOrder.ordnr EQ iOrdnr USE-INDEX order-x1 NO-ERROR.
 FIND FIRST bLijn NO-LOCK WHERE bLijn.ordnr EQ iOrdnr AND bLijn.lijnnr EQ iLijnnr
@@ -56,10 +63,11 @@ FOR EACH bVerz NO-LOCK WHERE bVerz.ordnr EQ bLijn.ordnr AND bVerz.olijnnr EQ bLi
     ASSIGN iVerz = iVerz + 1 dWacht = dWacht + bVerz.aantal.
 END.
 
-/* BestelOntvangstBE:Ontvang / OntvangstPickBE:NaarEuro, for exactly one unit. */
 dEuro = bLijn.vprijs * (1 - bLijn.korting / 100).
+dBoeking = dAantal * bLijn.vprijs * (1 - bLijn.korting / 100).
 FIND FIRST bMunt NO-LOCK WHERE bMunt.kode EQ bOrder.munt NO-ERROR.
-IF AVAILABLE bMunt THEN dEuro = ROUND(dEuro * bMunt.koers, bMunt.afrond).
+IF AVAILABLE bMunt THEN ASSIGN dEuro = ROUND(dEuro * bMunt.koers, bMunt.afrond)
+    dBoeking = ROUND(dBoeking * bMunt.koers, bMunt.afrond).
 
 PUT UNFORMATTED
     "today=" ISO-DATE(TODAY) SKIP
@@ -72,6 +80,10 @@ PUT UNFORMATTED
     "order.levadresGevonden=" STRING(lAdresGevonden, "true/false") SKIP
     "order.externAdres=" STRING(lExternAdres, "true/false") SKIP
     "order.doc=" "ORD" STRING(bOrder.ordnr, "999,9999") SKIP
+    "order.andereOpen=" STRING(CAN-FIND(FIRST bOverig WHERE bOverig.ordnr EQ iOrdnr
+        AND bOverig.lijnnr NE iLijnnr AND bOverig.stempel NE "D" AND bOverig.aantal NE 0 NO-LOCK), "true/false") SKIP
+    "order.probeAbsent=" STRING(NOT CAN-FIND(FIRST bOverig WHERE bOverig.ordnr EQ iOrdnr
+        AND bOverig.lijnnr EQ 2147483647 NO-LOCK), "true/false") SKIP
     "ordlijn.lijnnr=" bLijn.lijnnr SKIP
     "ordlijn.artnr=" bLijn.artnr SKIP
     "ordlijn.aantal=" DecText(bLijn.aantal) SKIP
@@ -97,6 +109,7 @@ PUT UNFORMATTED
     "lever.naam=" bLever.naam SKIP
     "lever.omzhuibj=" DecText(bLever.omzhuibj) SKIP
     "lever.euroEenheid=" DecText(dEuro) SKIP
+    "lever.euroBoeking=" DecText(dBoeking) SKIP
     "sys.swExterneStock=" STRING(lExterneStock, "true/false") SKIP
     "verzending.rows=" iVerz SKIP
     "verzending.wacht=" DecText(dWacht) SKIP.
