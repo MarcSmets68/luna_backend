@@ -100,9 +100,21 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS WebHandler:
         END CATCH.
     END METHOD.
 
+    METHOD PRIVATE JsonObject GetJsonBody(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oEntity AS Progress.Lang.Object NO-UNDO.
+        oEntity = poRequest:Entity.
+        IF NOT VALID-OBJECT(oEntity) OR NOT TYPE-OF(oEntity, JsonObject) THEN
+            UNDO, THROW NEW AppError("Geef een JSON-object op.":u, 400).
+        RETURN CAST(oEntity, JsonObject).
+
+        CATCH oError AS Progress.Lang.Error:
+            IF TYPE-OF(oError, AppError) THEN UNDO, THROW oError.
+            UNDO, THROW NEW AppError("Ongeldige JSON in het verzoek.":u, 400).
+        END CATCH.
+    END METHOD.
+
     METHOD PRIVATE INTEGER SaveDossier(INPUT poRequest AS IWebRequest, INPUT plCreate AS LOGICAL):
         DEFINE VARIABLE oService AS ProjectPlaatsingBE NO-UNDO.
-        DEFINE VARIABLE oEntity AS Progress.Lang.Object NO-UNDO.
         DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cRest AS CHARACTER NO-UNDO.
@@ -119,10 +131,7 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS WebHandler:
             iNr = NumberValue(cRest, 0).
             IF iNr EQ 0 THEN UNDO, THROW NEW AppError("Dossiernummer ontbreekt.":u, 400).
         END.
-        oEntity = poRequest:Entity.
-        IF NOT VALID-OBJECT(oEntity) OR NOT TYPE-OF(oEntity, JsonObject) THEN
-            UNDO, THROW NEW AppError("Geef een JSON-object op.":u, 400).
-        oBody = CAST(oEntity, JsonObject).
+        oBody = GetJsonBody(poRequest).
         oService = NEW ProjectPlaatsingBE().
         iStatus = (IF plCreate THEN 201 ELSE 200).
         IF IsProject(poRequest) THEN Respond(iStatus, oService:SaveProject(iNr, oBody, cUser)).
