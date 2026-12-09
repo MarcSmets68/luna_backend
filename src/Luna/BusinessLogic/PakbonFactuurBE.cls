@@ -710,7 +710,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         IF lAfgehaald OR bFac.aflevdat NE ? THEN DateerBons(bFac.facnr, TODAY).
     END METHOD.
 
-    METHOD PRIVATE INTEGER Aflevernota(BUFFER bFac FOR factuur):
+    METHOD PRIVATE JsonObject Aflevernota(BUFFER bFac FOR factuur):
         DEFINE BUFFER bSys FOR syspara.
         DEFINE BUFFER bLev FOR levering.
         DEFINE BUFFER bLevLijn FOR leverlijn.
@@ -719,6 +719,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE BUFFER bBel FOR bellijst.
         DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
         DEFINE VARIABLE cMagazijn AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE oNota AS JsonObject NO-UNDO.
 
         FIND FIRST bSys NO-LOCK NO-ERROR.
         IF NOT AVAILABLE bSys OR NOT bSys.swAflevernota OR bFac.aflevdat NE ? OR bFac.stempel EQ "O":u THEN
@@ -733,8 +734,12 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         cMagazijn = IF AVAILABLE bBon THEN bBon.magazijn ELSE bFac.magazijn.
         CREATE bLev.
         ASSIGN bLev.bonnr = iNummer bLev.stempel = "V":u bLev.datum = TODAY bLev.klnr = bFac.klnr
-            bLev.naam = bFac.naam bLev.naam1 = bFac.naam1 bLev.adres = bFac.adres bLev.postnr = bFac.postnr
-            bLev.stad = bFac.stad bLev.vrtgw = bFac.vrtgw bLev.taal = bFac.taal bLev.bwijze = ""
+            bLev.naam = IF bFac.lnaam NE "" AND bFac.lnaam NE ? THEN bFac.lnaam ELSE bFac.naam
+            bLev.naam1 = IF bFac.lnaam NE "" AND bFac.lnaam NE ? THEN bFac.lnaam1 ELSE bFac.naam1
+            bLev.adres = IF bFac.ladres NE "" AND bFac.ladres NE ? THEN bFac.ladres ELSE bFac.adres
+            bLev.postnr = IF bFac.lpostnr NE "" AND bFac.lpostnr NE ? THEN bFac.lpostnr ELSE bFac.postnr
+            bLev.stad = IF bFac.lstad NE "" AND bFac.lstad NE ? THEN bFac.lstad ELSE bFac.stad
+            bLev.vrtgw = bFac.vrtgw bLev.taal = bFac.taal bLev.bwijze = ""
             bLev.cheque-naam = "" bLev.referentie = "" bLev.opm = "".
         VALIDATE bLev.
         CREATE bLevLijn.
@@ -751,7 +756,15 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
                     bBel.bel-datum3 = IF bBel.bel-datum3 EQ ? THEN TODAY ELSE bBel.bel-datum3
                     bBel.aanm-datum1 = IF bFac.vervaldat LE TODAY THEN TODAY + 14 ELSE bFac.vervaldat.
         END.
-        RETURN iNummer.
+        oNota = NEW JsonObject().
+        oNota:Add("nummer":u, bLev.bonnr).
+        oNota:Add("datum":u, bLev.datum).
+        oNota:Add("naam":u, bLev.naam).
+        oNota:Add("naam1":u, bLev.naam1).
+        oNota:Add("adres":u, bLev.adres).
+        oNota:Add("postnr":u, bLev.postnr).
+        oNota:Add("stad":u, bLev.stad).
+        RETURN oNota.
     END METHOD.
 
     METHOD PRIVATE VOID AnnuleerBetaling(BUFFER bFac FOR factuur):
@@ -812,7 +825,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE BUFFER bFac FOR factuur.
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE cStatus AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE iNota AS INTEGER NO-UNDO.
+        DEFINE VARIABLE oNota AS JsonObject NO-UNDO.
 
         RequireWritesEnabled().
         DO TRANSACTION:
@@ -823,7 +836,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
                     Verwerk(BUFFER bFac).
                 END.
                 WHEN "betalen":u THEN RegistreerBetaling(BUFFER bFac, poBody).
-                WHEN "aflevernota":u THEN iNota = Aflevernota(BUFFER bFac).
+                WHEN "aflevernota":u THEN oNota = Aflevernota(BUFFER bFac).
                 WHEN "annuleer-betaling":u THEN AnnuleerBetaling(BUFFER bFac).
                 WHEN "annuleer-verwerking":u THEN MaakOpen(BUFFER bFac).
                 WHEN "verwijderen":u THEN Verwijder(BUFFER bFac).
@@ -832,7 +845,10 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             cStatus = IF AVAILABLE bFac THEN bFac.stempel ELSE "":u.
         END.
         oResult = Resultaat(piFacnr, cStatus, FALSE).
-        IF iNota GT 0 THEN oResult:Add("leveringnr":u, iNota).
+        IF VALID-OBJECT(oNota) THEN DO:
+            oResult:Add("leveringnr":u, oNota:GetInteger("nummer":u)).
+            oResult:Add("aflevernota":u, oNota).
+        END.
         RETURN oResult.
 
         CATCH oJsonError AS Progress.Json.JsonError:
