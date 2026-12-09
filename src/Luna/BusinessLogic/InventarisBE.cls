@@ -329,7 +329,7 @@ CLASS Luna.BusinessLogic.InventarisBE:
         IF oLines:Length EQ 0 OR oLines:Length GT 500 THEN
             UNDO, THROW NEW AppError("Geef 1 tot 500 telregels op.":u, 400).
         oErrors = NEW JsonArray().
-        DO i = 1 TO oLines:Length:
+        DO i = 1 TO oLines:Length ON ERROR UNDO, THROW:
             oLine = oLines:GetJsonObject(i).
             dAantal = Quantity(oLine).
             IF oLine:Has("scan":u) THEN DO:
