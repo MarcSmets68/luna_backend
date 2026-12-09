@@ -1,0 +1,58 @@
+meta {
+  name: PreviewLeveranciersformaat
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/web/leveranciersprijslijst/preview
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"levnr":{{prijslijstLevnr}},"voorzetsel":"{{prijslijstVoorzetsel}}","csv":" {{prijslijstSku}}-KORT ;Accéssoire;1625,02 ;\r\n{{prijslijstSku}}-NUL;Vite;6,00 ;;0;;0012345678901;; https://example.com/Product/AbC?variant=XL \r\n{{prijslijstSku}}-EAN;Lamp;8,5;;;;8,01268e+12\r\n"}
+}
+
+assert {
+  res.status: eq 200
+  res.body.fouten: eq 1
+  res.body.kanBevestigen: eq false
+}
+
+tests {
+  test("Leest korte CRLF-rijen, leidt alleen lege kost af en weigert beschadigde EAN", function() {
+    const rows = res.getBody().items;
+    const derived = rows.find(row => row.regel === 1);
+    const zero = rows.find(row => row.regel === 2);
+    const badBarcode = rows.find(row => row.regel === 3);
+
+    expect(derived.actie).to.equal("create");
+    expect(derived.artnr).to.match(/-KORT$/);
+    expect(derived.bron).to.include({ vprijs: 1625.02, aprijs: null, barcode: "", verpakking: null });
+    const discount = Number(bru.getVar("prijslijstKorting"));
+    expect(discount).to.be.within(0, 100);
+    expect(derived.na.aprijs).to.be.closeTo(Math.round(1625.02 * (1 - discount / 100) * 100) / 100, 0.000001);
+    expect(zero.actie).to.equal("create");
+    expect(zero.bron).to.include({ vprijs: 6, aprijs: 0, barcode: "0012345678901" });
+    expect(zero.na.aprijs).to.equal(0);
+    expect(badBarcode.actie).to.equal("error");
+    expect(badBarcode.fout).to.include("wetenschappelijke notatie");
+    expect(badBarcode.na).not.to.have.property("barcode");
+  });
+
+  test("Behoudt hoofdletters in het URL-pad en querywaarden", function() {
+    const row = res.getBody().items.find(row => row.regel === 2);
+    expect(row.bron.url).to.equal("https://example.com/Product/AbC?variant=XL");
+    expect(row.na.url).to.equal(row.bron.url);
+  });
+}
+
+docs {
+  Gebruik een geverifieerde leverancier/prefix met de bijbehorende prijslijstKorting (0–100) en ongebruikte test-SKU's. Dit is een alleen-lezen test.
+}

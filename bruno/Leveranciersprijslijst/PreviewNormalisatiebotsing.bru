@@ -1,0 +1,30 @@
+meta {
+  name: PreviewNormalisatiebotsing
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/web/leveranciersprijslijst/preview
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"levnr":{{prijslijstLevnr}},"voorzetsel":"{{prijslijstVoorzetsel}}","csv":"DUP_5_7;Test;15,50;;;;;;;;\nDUP-5-7;Test;15,50;;0;;;;;;\n"}
+}
+
+assert {
+  res.status: eq 200
+  res.body.fouten: eq 2
+  res.body.kanBevestigen: eq false
+}
+
+docs {
+  Controleert botsing van underscore en koppelteken op beide bronregels, zonder DB-write.
+}

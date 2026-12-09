@@ -1,0 +1,29 @@
+meta {
+  name: CommitWritesUit
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/web/leveranciersprijslijst/commit
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.message: eq Importschrijven staat uit.
+}
+
+docs {
+  {"error":{"code":"403","message":"Importschrijven staat uit."}}
+}

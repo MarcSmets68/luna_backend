@@ -1,0 +1,40 @@
+meta {
+  name: Preview
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/web/leveranciersprijslijst/preview
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"levnr":{{prijslijstLevnr}},"voorzetsel":"{{prijslijstVoorzetsel}}","csv":"{{prijslijstSku}};Testartikel;15,50;;0;;0012345678901;5;;;\n"}
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.fouten: eq 0
+}
+
+tests {
+  test("Bevestig het droge resultaat en behoud expliciete nulkost", function() {
+    expect(res.getBody().items).to.have.lengthOf(1);
+    expect(res.getBody().items[0].actie).to.equal("create");
+    expect(res.getBody().items[0].bron.aprijs).to.equal(0);
+    expect(res.getBody().items[0].na.aprijs).to.equal(0);
+    expect(res.getBody().previewToken).to.be.a("string");
+  });
+}
+
+docs {
+  Gebruik een echte 4500-leverancier/prefixcombinatie en een ongebruikte leveranciers-SKU. Werkt met schrijven uit; bronkost 0 blijft nul. Voorbeeld: {"previewToken":"...","items":[{"regel":1,"actie":"create","bron":{"aprijs":0},"na":{"aprijs":0}}],"fouten":0,"wijzigingen":1,"geselecteerd":1,"maxCommitRegels":50,"kanBevestigen":true}
+}

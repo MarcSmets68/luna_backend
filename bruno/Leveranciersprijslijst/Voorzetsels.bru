@@ -1,0 +1,25 @@
+meta {
+  name: Voorzetsels
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/leveranciersprijslijst/voorzetsels
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+}
+
+docs {
+  {"items":[{"levnr":272,"voorzetsel":"ABC.","naam":"Voorbeeld","omschrijving":"Voorbeeldprefix"}],"nextAfter":""}
+}
