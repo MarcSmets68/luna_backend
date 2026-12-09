@@ -732,8 +732,8 @@ van Marc's akkoord vóór schrijfuitrol. Zie de
 
 ## Leveranciersprijslijst (deel 5-7)
 
-MarcTest-mapping onder `[MarcTest.ROOT.WEB]`, met een vrij handlernummer:
-`handlerN=Luna.Web.LeveranciersprijslijstHandler: /leveranciersprijslijst`.
+MarcTest-mapping onder `[MarcTest.ROOT.WEB]` (laat `handler36` voor `/herstel` staan):
+`handler37=Luna.Web.LeveranciersprijslijstHandler: /leveranciersprijslijst`.
 Alle routes vereisen een geldige sessie. Bevestigen vereist niveau 9 en
 `LEVERANCIERSPRIJSLIJST_WRITES_ENABLED=true`; standaard staat schrijven uit.
 
