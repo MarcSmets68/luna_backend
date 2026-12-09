@@ -593,7 +593,9 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
             IF poBody:Has("notities":u) THEN
                 dLast = Saveplaatsinglijn(iNr, poBody:GetJsonArray("notities":u),
                     oState:GetJsonArray("notities":u), pcUser).
-            IF dLast NE ? AND (bHeader.contact EQ ? OR bHeader.contact LT dLast) THEN
+            ELSE IF bHeader.contact NE ? THEN
+                dLast = LatestNoteDate(oState:GetJsonArray("notities":u)).
+            IF dLast NE ? AND bHeader.contact NE ? AND bHeader.contact LT dLast THEN
                 bHeader.contact = dLast.
             IF bHeader.contact EQ ? THEN bHeader.contact = bHeader.datum.
 
@@ -612,6 +614,20 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
                 UNDO, THROW NEW AppError("Nummer is inmiddels in gebruik. Vernieuw het dossier.":u, 409).
             UNDO, THROW oDbError.
         END CATCH.
+    END METHOD.
+
+    METHOD PRIVATE DATE LatestNoteDate(INPUT poRows AS JsonArray):
+        DEFINE VARIABLE i AS INTEGER NO-UNDO.
+        DEFINE VARIABLE oRow AS JsonObject NO-UNDO.
+        DEFINE VARIABLE dDatum AS DATE NO-UNDO.
+        DEFINE VARIABLE dLast AS DATE NO-UNDO.
+        DO i = 1 TO poRows:Length:
+            oRow = poRows:GetJsonObject(i).
+            IF oRow:IsNull("datum":u) THEN NEXT.
+            dDatum = oRow:GetDate("datum":u).
+            IF dLast EQ ? OR dLast LT dDatum THEN dLast = dDatum.
+        END.
+        RETURN dLast.
     END METHOD.
 
     METHOD PRIVATE JsonArray Readplaatsinglijn(INPUT piNr AS INTEGER, INPUT plLock AS LOGICAL):

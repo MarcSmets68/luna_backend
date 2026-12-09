@@ -16,13 +16,14 @@ headers {
 }
 
 body:json {
-  {"kop":{"klnr":{{fixtureKlnr}},"plaatsing":"Gratis","ladres":"Testwerf 1","factuur":true},"notities":[{"opm":"Notitie A"},{"opm":"Notitie B"}]}
+  {"kop":{"klnr":{{fixtureKlnr}},"datum":"2020-01-02","plaatsing":"Gratis","ladres":"Testwerf 1","factuur":true},"notities":[{"opm":"Notitie A"},{"opm":"Notitie B"}]}
 }
 
 assert {
   res.status: eq 201
+  res.body.kop.contact: eq 2020-01-02
 }
 
 docs {
-  Alleen geïsoleerde test, na akkoord. F05: nieuwe `kop.planr`, notities 1000/2000, `kop.contact` vandaag, geen bon-/factuurkoppeling.
+  Alleen geïsoleerde test, na akkoord. F05: nieuwe `kop.planr`, notities 1000/2000 op vandaag. Een onbekende contactdatum krijgt de kopdatum (niet de notitiedatum). Geen bon-/factuurkoppeling.
 }
