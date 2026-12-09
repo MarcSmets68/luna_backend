@@ -43,9 +43,7 @@ jobs:
     if: >-
       ${{ !cancelled() &&
           ((github.event_name == 'push' && needs.compile.result == 'success') ||
-           (github.event_name == 'workflow_dispatch' &&
-            (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
-             github.ref == format('refs/heads/{0}', inputs.branch)))) }}
+           (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
     runs-on: [self-hosted, pasoe-windows]
     timeout-minutes: 30
     concurrency:
@@ -101,7 +99,7 @@ jobs:
         shell: powershell
         env:
           BRUNO_REQUESTS: ${{ inputs.requests }}
-          LUNA_CI_AUTH_TOKEN: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && secrets.LUNA_CI_AUTH_TOKEN || '' }}
+          LUNA_CI_AUTH_TOKEN: ${{ secrets.LUNA_CI_AUTH_TOKEN }}
         run: ./scripts/Invoke-PasoeReadOnlyChecks.ps1 -CollectionPath ./candidate/bruno -Requests $env:BRUNO_REQUESTS -ReportPath ./pasoe-get-results.json
 
       - name: Upload read-only check results
