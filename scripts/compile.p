@@ -3,7 +3,7 @@
     Purpose     : CLI compile-all for the Luna backend. Walks Backend/src
                   recursively and compiles every .cls / .p / .w it finds
                   into Backend/build, preserving the package structure.
-    Usage       : _progres -b -p compile.p -param "<srcDir>;<buildDir>"
+    Usage       : _progres -b -p compile.p -param "<srcDir>;<buildDir>[;<checkOnlyFile>]"
   ----------------------------------------------------------------------*/
 
 DEFINE VARIABLE cSrcDir     AS CHARACTER NO-UNDO.
@@ -13,6 +13,7 @@ DEFINE VARIABLE iNumErrors  AS INTEGER   NO-UNDO INITIAL 0.
 
 DEFINE VARIABLE cSaveDir AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cNetLib  AS CHARACTER NO-UNDO.
+DEFINE VARIABLE cCheckFile AS CHARACTER NO-UNDO.
 
 /* OE 12.8+ ships the HTTP/WebHandler library as OpenEdge.Net.apl;
    OE 12.2 still ships it as OpenEdge.Net.pl. Pick whichever exists. */
@@ -76,5 +77,19 @@ PROCEDURE compileDir:
 END PROCEDURE.
 
 RUN compileDir(cSrcDir).
+
+IF NUM-ENTRIES(SESSION:PARAMETER, ";") GE 3 THEN DO:
+    cCheckFile = ENTRY(3, SESSION:PARAMETER, ";").
+    iNumFiles = iNumFiles + 1.
+    MESSAGE "Compiling (check only):" cCheckFile.
+    COMPILE VALUE(cCheckFile) SAVE = FALSE NO-ERROR.
+    IF ERROR-STATUS:ERROR OR COMPILER:NUM-MESSAGES > 0 THEN DO:
+        iNumErrors = iNumErrors + 1.
+        IF ERROR-STATUS:ERROR THEN
+            MESSAGE "  ERROR compiling" cCheckFile ":" ERROR-STATUS:GET-MESSAGE(1).
+        IF COMPILER:NUM-MESSAGES > 0 THEN
+            MESSAGE "  ERROR compiling" cCheckFile ":" COMPILER:GET-MESSAGE(COMPILER:NUM-MESSAGES).
+    END.
+END.
 
 MESSAGE SUBSTITUTE("Compiled &1 file(s), &2 error(s).", iNumFiles, iNumErrors).

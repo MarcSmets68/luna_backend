@@ -49,7 +49,13 @@ Het script verwacht een gevalideerde pakbon V/B met twee gewone regels
 factuur, proforma of voorschot. Het retourneert de exacte goedkeuringstekst.
 Er is geen vooraf geïdentificeerd echt pakbonnummer in deze wijziging.
 
+Zoek desgewenst eerst maximaal vijf kandidaten op LH-BART. De zoeker bekijkt
+de 250 recentste mogelijke pakbonkoppen, controleert de F01-regels en sorteert
+de twee-regelkandidaten op geschat nettobedrag in EUR (hoeveelheid × stukprijs
+na lijnkorting, zonder btw). De uitkomst vervangt de preflight niet.
+
 ```powershell
+& 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\3b-factuur-kandidaten.p" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
 .\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -Paknr <F01-paknr>
 .\scripts\pilots\Run-FactuurUitPakbonPilot.ps1 -Paknr <F01-paknr> -RunApprovedWrite -CredentialFile "<pad-naar-encrypted-PSCredential.xml>" -Approval "<exacte Preflight passed-tekst na de dubbele punt>"
 ```
@@ -72,6 +78,7 @@ testpoort 4500. Ze bieden geen toestemming om een kandidaat te verwerken.
 | Bestand | Doel |
 |---|---|
 | `2b-kandidaten.p` | Eerste verkenning van recente ontvangst- en pickkandidaten. |
+| `3b-factuur-kandidaten.p` | Maximaal vijf gewone F01-pakbonnen voor de 3B-2-preflight zoeken. |
 | `2b-ontvangst-gewoon.p` | Gewone ontvangstregels zonder bijkomende voorraadroute zoeken. |
 | `2b-pick-kandidaten.p` | Nog niet gevalideerde pakbonnen met boekbare regels zoeken. |
 | `2b-verzending-kandidaten.p` | Bestaande verzendregels voor de gewone voorraadvariant zoeken. |
