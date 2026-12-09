@@ -344,10 +344,10 @@ CLASS Luna.BusinessLogic.InventarisBE:
                 ASSIGN ttCount.artnr = bArticle.artnr ttCount.omschr = bArticle.omschr-n.
             END.
             ttCount.aantal = ttCount.aantal + dAantal.
-            CATCH oError AS AppError:
+            CATCH oRowError AS AppError:
                 oRow = NEW JsonObject().
                 oRow:Add("regel":u, i).
-                oRow:Add("message":u, oError:GetMessage(1)).
+                oRow:Add("message":u, oRowError:GetMessage(1)).
                 oErrors:Add(oRow).
             END CATCH.
         END.
