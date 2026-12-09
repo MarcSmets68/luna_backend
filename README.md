@@ -291,7 +291,7 @@ required.
   for whoever next touches Lakproductie or does a full clean-build
   verification.
 
-- `handler34=Luna.Web.InventarisHandler: /inventaris` — maps
+- `handler35=Luna.Web.InventarisHandler: /inventaris` — maps
   `/web/inventaris` for inventory counts, comparison, lists and stock correction.
   After merge, add this line under `[MarcTest.ROOT.WEB]` in
   `openedge.properties`, preserving CRLF. Writes remain off by default.
@@ -341,8 +341,10 @@ gh workflow run ci.yml -R MarcSmets68/luna_backend --ref main \
 CI runs the selected bodyless GETs on localhost, without executing the
 collection's scripts or write requests. It checks the declared status
 assertion (200 by default); the `pasoe-get-results` artifact contains statuses
-and top-level array counts, not response data. If auth is enforced, set the
-`LUNA_CI_AUTH_TOKEN` Actions secret to a valid test token. Run the full Bruno
+and top-level array counts, not response data. For a GET declaring
+`X-Auth-Token`, CI uses the existing `LUNA_CI_AUTH_TOKEN` if available.
+Without a token, a structured Luna 401 can satisfy an expected 200 as an
+auth/reachability check only. An empty 200 does not pass. Run the full Bruno
 contract separately for its JavaScript assertions. The selected branch stays
 deployed until another deployment; MarcTest is shared with manual testers.
 
@@ -671,7 +673,7 @@ MarcTest-aliassen `/web/projecten` en `/web/plaatsingen` gebruikt de eigenaar
 ## Inventaris en voorraadcorrectie (deel 5)
 
 MarcTest gebruikt de hierboven beschreven mapping
-`handler34=Luna.Web.InventarisHandler: /inventaris`.
+`handler35=Luna.Web.InventarisHandler: /inventaris`.
 Alle routes vereisen een geldige sessie. Writes staan standaard uit
 (`INVENTARIS_WRITES_ENABLED=false`).
 

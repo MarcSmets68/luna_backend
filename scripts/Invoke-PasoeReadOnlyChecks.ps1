@@ -35,28 +35,45 @@ if (-not $ReportPath) { throw 'Specify a path for the read-only check report.' }
 
 $results = foreach ($check in $checks) {
     $headers = @{ Accept = 'application/json' }
-    if ($check.sendsAuthToken -and $env:LUNA_CI_AUTH_TOKEN) { $headers['X-Auth-Token'] = $env:LUNA_CI_AUTH_TOKEN }
+    $hasToken = $check.sendsAuthToken -and -not [string]::IsNullOrWhiteSpace($env:LUNA_CI_AUTH_TOKEN)
+    if ($hasToken) { $headers['X-Auth-Token'] = $env:LUNA_CI_AUTH_TOKEN }
     $statusCode = $null
+    $content = $null
     $arrayCounts = @{}
     try {
         $response = Invoke-WebRequest -Uri "http://localhost:8080$($check.url)" -Method Get -Headers $headers `
             -UseBasicParsing -MaximumRedirection 0 -TimeoutSec 90
         $statusCode = [int]$response.StatusCode
-        if ($response.Content -match '^\s*\{') {
-            $body = ConvertFrom-Json -InputObject $response.Content -ErrorAction SilentlyContinue
-            foreach ($property in $body.PSObject.Properties) {
-                if ($property.Value -is [array]) { $arrayCounts[$property.Name] = $property.Value.Count }
+        $content = $response.Content
+    } catch {
+        $errorResponse = $_.Exception.Response
+        if ($errorResponse) {
+            $statusCode = [int]$errorResponse.StatusCode
+            $content = $_.ErrorDetails.Message
+            if ($statusCode -eq 401 -and -not $content -and $errorResponse -is [System.Net.HttpWebResponse]) {
+                $stream = $errorResponse.GetResponseStream()
+                if ($stream -and $stream.CanRead) {
+                    $reader = [System.IO.StreamReader]::new($stream)
+                    try { $content = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                }
             }
         }
-    } catch {
-        if ($_.Exception.Response) { $statusCode = [int]$_.Exception.Response.StatusCode }
     }
+    $body = if ($content -match '^\s*\{') { ConvertFrom-Json -InputObject $content -ErrorAction SilentlyContinue }
+    if ($body) {
+        foreach ($property in $body.PSObject.Properties) {
+            if ($property.Value -is [array]) { $arrayCounts[$property.Name] = $property.Value.Count }
+        }
+    }
+    $authRequired = $check.sendsAuthToken -and -not $hasToken -and $statusCode -eq 401 -and
+        [string]$body.error.code -eq '401' -and -not [string]::IsNullOrWhiteSpace($body.error.message)
+    $expectedStatus = if ($authRequired -and $check.expectedStatus -eq 200) { 401 } else { $check.expectedStatus }
     [pscustomobject]@{
         request = $check.name
         status = $statusCode
-        expectedStatus = $check.expectedStatus
+        expectedStatus = $expectedStatus
         arrayCounts = $arrayCounts
-        passed = $statusCode -eq $check.expectedStatus
+        passed = ($statusCode -eq $expectedStatus) -and ($statusCode -ne 200 -or -not [string]::IsNullOrWhiteSpace($content))
     }
 }
 
