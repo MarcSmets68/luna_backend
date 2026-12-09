@@ -178,4 +178,14 @@ CLASS Luna.Web.HerstelHandler INHERITS WebHandler:
         RETURN Dispatch(poRequest, "DELETE":u).
     END METHOD.
 
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod(INPUT poRequest AS IWebRequest):
+        Failure(405, "Deze methode is niet toegestaan.":u).
+        RETURN 0.
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotImplemented(INPUT poRequest AS IWebRequest):
+        Failure(501, "Deze methode is niet geïmplementeerd.":u).
+        RETURN 0.
+    END METHOD.
+
 END CLASS.

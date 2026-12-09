@@ -198,8 +198,8 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
         CATCH oError AS JsonError:
             UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
         END CATCH.
-        CATCH oError AS SysError:
-            HerstelBE:TranslateDuplicate(oError).
+        CATCH oSysError AS SysError:
+            HerstelBE:TranslateDuplicate(oSysError).
         END CATCH.
     END METHOD.
 
@@ -331,8 +331,8 @@ CLASS Luna.BusinessLogic.BonHerstelBE:
         CATCH oError AS JsonError:
             UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
         END CATCH.
-        CATCH oError AS SysError:
-            HerstelBE:TranslateDuplicate(oError).
+        CATCH oSysError AS SysError:
+            HerstelBE:TranslateDuplicate(oSysError).
         END CATCH.
     END METHOD.
 
