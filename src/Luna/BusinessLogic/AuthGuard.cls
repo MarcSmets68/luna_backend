@@ -117,7 +117,7 @@ CLASS Luna.BusinessLogic.AuthGuard:
 
     METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest, OUTPUT pcKode AS CHARACTER ):
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
-        RETURN Check(poRequest, OUTPUT pcKode, OUTPUT iNiveau).
+        RETURN CheckToken(poRequest, TRUE, OUTPUT pcKode, OUTPUT iNiveau).
     END METHOD.
 
     METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest,
