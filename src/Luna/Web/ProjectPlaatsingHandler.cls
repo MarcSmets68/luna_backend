@@ -142,4 +142,14 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS WebHandler:
     METHOD OVERRIDE PROTECTED INTEGER HandlePut(INPUT poRequest AS IWebRequest):
         RETURN SaveDossier(poRequest, FALSE).
     END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod(INPUT poRequest AS IWebRequest):
+        Failure(NEW AppError("Deze methode is niet toegestaan.":u, 405)).
+        RETURN 0.
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotImplemented(INPUT poRequest AS IWebRequest):
+        Failure(NEW AppError("Deze methode is niet geïmplementeerd.":u, 501)).
+        RETURN 0.
+    END METHOD.
 END CLASS.

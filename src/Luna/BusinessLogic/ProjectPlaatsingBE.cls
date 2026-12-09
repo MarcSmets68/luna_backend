@@ -130,7 +130,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
     METHOD PRIVATE CHARACTER VersionOf(INPUT poState AS JsonObject):
         DEFINE VARIABLE lcState AS LONGCHAR NO-UNDO.
         poState:Write(lcState).
-        RETURN HEX-ENCODE(SHA1-DIGEST(lcState)).
+        RETURN STRING(HEX-ENCODE(SHA1-DIGEST(lcState))).
     END METHOD.
 
     METHOD PRIVATE VOID CheckVersion(INPUT poState AS JsonObject, INPUT poBody AS JsonObject):
@@ -581,7 +581,8 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
             ApplyFields(BUFFER bHeader:HANDLE, oHead, cPlaatsing + ",":u + cWerf).
             IF bHeader.datum EQ ? THEN
                 UNDO, THROW NEW AppError("Vul een dossierdatum in.":u, 400).
-            IF bHeader.plaatsing EQ ? OR LOOKUP(bHeader.plaatsing, "Gratis,Aan uurloon":u) EQ 0 THEN
+            IF (piNr EQ 0 OR oHead:Has("plaatsing":u))
+            AND (bHeader.plaatsing EQ ? OR LOOKUP(bHeader.plaatsing, "Gratis,Aan uurloon":u) EQ 0) THEN
                 UNDO, THROW NEW AppError("Kies Gratis of Aan uurloon.":u, 400).
             IF oHead:Has("project":u) AND bHeader.project NE "":u AND bHeader.project NE ? THEN DO:
                 FIND bVrtgw WHERE bVrtgw.kode EQ bHeader.project NO-LOCK NO-ERROR.
