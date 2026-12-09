@@ -16,7 +16,7 @@ headers {
 }
 
 body:json {
-  {"levnr":{{prijslijstLevnr}},"voorzetsel":"{{prijslijstVoorzetsel}}","csv":" {{prijslijstSku}}-KORT ;Accéssoire;1625,02 ;\r\n{{prijslijstSku}}-NUL;Vite;6,00 ;;0;;0012345678901\r\n{{prijslijstSku}}-EAN;Lamp;8,5;;;;8,01268e+12\r\n"}
+  {"levnr":{{prijslijstLevnr}},"voorzetsel":"{{prijslijstVoorzetsel}}","csv":" {{prijslijstSku}}-KORT ;Accéssoire;1625,02 ;\r\n{{prijslijstSku}}-NUL;Vite;6,00 ;;0;;0012345678901;; https://example.com/Product/AbC?variant=XL \r\n{{prijslijstSku}}-EAN;Lamp;8,5;;;;8,01268e+12\r\n"}
 }
 
 assert {
@@ -44,6 +44,12 @@ tests {
     expect(badBarcode.actie).to.equal("error");
     expect(badBarcode.fout).to.include("wetenschappelijke notatie");
     expect(badBarcode.na).not.to.have.property("barcode");
+  });
+
+  test("Behoudt hoofdletters in het URL-pad en querywaarden", function() {
+    const row = res.getBody().items.find(row => row.regel === 2);
+    expect(row.bron.url).to.equal("https://example.com/Product/AbC?variant=XL");
+    expect(row.na.url).to.equal(row.bron.url);
   });
 }
 

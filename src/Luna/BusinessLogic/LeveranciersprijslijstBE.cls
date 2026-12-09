@@ -165,7 +165,6 @@ CLASS Luna.BusinessLogic.LeveranciersprijslijstBE:
             IF LOOKUP(STRING(i), "2,6,10,11":u) GT 0 THEN
                 bRow.parts[i] = LOWER(Normalize(bRow.parts[i])).
         END.
-        bRow.parts[9] = LOWER(bRow.parts[9]).
         IF INDEX(CAPS(bRow.parts[7]), "E+":u) GT 0 THEN
             UNDO, THROW NEW AppError("Barcode staat in wetenschappelijke notatie. Gebruik de oorspronkelijke barcode als tekst.":u, 400).
         IF LENGTH(bRow.parts[2]) GT 150 OR LENGTH(bRow.parts[6]) GT 150
