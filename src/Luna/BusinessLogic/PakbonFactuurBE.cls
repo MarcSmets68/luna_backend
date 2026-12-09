@@ -237,7 +237,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         RETURN IF AVAILABLE bFactuur THEN bFactuur.facnr + 1 ELSE 1.
     END METHOD.
 
-    METHOD PRIVATE VOID BouwRegels(INPUT piKlnr AS INTEGER, BUFFER bSys FOR syspara):
+    METHOD PRIVATE VOID BouwRegels(INPUT piKlnr AS INTEGER, INPUT pcKlantMunt AS CHARACTER, BUFFER bSys FOR syspara):
         DEFINE BUFFER bPak FOR pakbon.
         DEFINE BUFFER bLijn FOR paklijn.
         DEFINE BUFFER bBonLijn FOR bonlijn.
@@ -250,6 +250,8 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE VARIABLE iGroep AS INTEGER NO-UNDO.
         DEFINE VARIABLE iRegel AS INTEGER NO-UNDO.
         DEFINE VARIABLE lArtikel AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE cMunt AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cPakMunt AS CHARACTER NO-UNDO.
 
         FOR EACH ttBron BREAK BY ttBron.paknr BY ttBron.plijnnr:
             IF FIRST-OF(ttBron.paknr) THEN DO:
@@ -258,6 +260,12 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
                     UNDO, THROW NEW AppError("Pakbon is in gebruik.":u, 409).
                 IF NOT AVAILABLE bPak OR bPak.klnr NE piKlnr OR NOT IsSelecteerbaar(BUFFER bPak, BUFFER bSys) THEN
                     UNDO, THROW NEW AppError("Pakbon kan niet meer worden geselecteerd voor deze klant.":u, 409).
+                cPakMunt = IF bPak.munt EQ "" THEN pcKlantMunt ELSE bPak.munt.
+                IF cPakMunt EQ ? OR TRIM(cPakMunt) EQ "" THEN
+                    UNDO, THROW NEW AppError("De munt van de pakbon ontbreekt.":u, 400).
+                IF cMunt EQ "" THEN cMunt = cPakMunt.
+                ELSE IF cMunt NE cPakMunt THEN
+                    UNDO, THROW NEW AppError("Selecteer alleen pakbonnen met dezelfde munt.":u, 400).
             END.
             FIND bLijn WHERE bLijn.paknr EQ ttBron.paknr AND bLijn.lijnnr EQ ttBron.plijnnr
                 EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
@@ -517,7 +525,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             IF plProforma AND NOT bSys.swProforma THEN
                 UNDO, THROW NEW AppError("Proforma is niet actief voor deze installatie.":u, 409).
             CREATE ttKop.
-            BouwRegels(iKlnr, BUFFER bSys).
+            BouwRegels(iKlnr, bKlant.munt, BUFFER bSys).
             FIND FIRST ttBron.
             FIND bPak WHERE bPak.paknr EQ ttBron.paknr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF NOT AVAILABLE bPak THEN

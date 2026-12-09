@@ -965,7 +965,8 @@ Zie de [Bruno-requests](bruno/Factuur) voor de payloads.
 vereisen een geldige sessietoken, ook als `AUTH_ENFORCE=false`. Geselecteerde
 restanten worden onder lock herlezen (409 bij wijziging). Alleen gevalideerde
 pakbonnen met stempel V/B komen in aanmerking, met de V12-afhaalregel per
-installatie. Een uit een O-order ontstane, 2B-gevalideerde pakbon die stempel O
+installatie. Selecties met verschillende munten worden afgewezen (400);
+de prijzen worden niet omgerekend. Een uit een O-order ontstane, 2B-gevalideerde pakbon die stempel O
 behield, bereikt 3B vandaag niet. 2B is niet gewijzigd.
 
 De gedeelde V12-reeks voor factuur en creditnota blijft gelden bij opslaan
