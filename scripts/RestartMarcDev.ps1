@@ -2,7 +2,9 @@ param(
     [string]$InstancePath = 'C:\OpenEdge\MarcOepas',
     [string]$AblApp = 'MarcTest',
     [ValidateRange(1, 65535)][int]$HttpPort = 8080,
-    [string]$BuildPath
+    [string]$BuildPath,
+    [string]$EnvFile,
+    [ValidateSet('true', 'false')][string]$ProjectPlaatsingWritesEnabled
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +86,9 @@ function Start-Pasoe {
     }
 }
 
-$envFile = Join-Path $PSScriptRoot 'luna-env.local'
+$hasProjectOverride = $PSBoundParameters.ContainsKey('ProjectPlaatsingWritesEnabled')
+$priorProjectFlag = $env:PROJECT_PLAATSING_WRITES_ENABLED
+if (-not $EnvFile) { $EnvFile = Join-Path $PSScriptRoot 'luna-env.local' }
 if ($BuildPath) {
     if (-not (Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\TestHandler.r') -PathType Leaf)) {
         throw "Compiled backend not found at $BuildPath."
@@ -111,7 +115,7 @@ if ($BuildPath) {
     if (-not (Test-Path -LiteralPath (Join-Path $backend 'src\Luna\Web\TestHandler.cls') -PathType Leaf)) {
         throw "Configured PASOE build directory is not in a Luna backend checkout: $target"
     }
-    $envFile = Join-Path $backend 'scripts\luna-env.local'
+    if (-not $PSBoundParameters.ContainsKey('EnvFile')) { $EnvFile = Join-Path $backend 'scripts\luna-env.local' }
     $staged = "$target-ci-$([guid]::NewGuid())"
     $previous = "$staged-previous"
     $propertiesUpdate = $null
@@ -133,8 +137,11 @@ if ($BuildPath) {
 try {
     if ($BuildPath) { Copy-Item -LiteralPath $BuildPath -Destination $staged -Recurse }
     $env:DLC = 'C:\Progress\OpenEdge'
-    . "$PSScriptRoot\Load-LunaEnv.ps1" -EnvFile $envFile
-    Stop-Pasoe
+    . "$PSScriptRoot\Load-LunaEnv.ps1" -EnvFile $EnvFile
+    if ($hasProjectOverride) {
+        $env:PROJECT_PLAATSING_WRITES_ENABLED = $ProjectPlaatsingWritesEnabled
+    }
+    Stop-Pasoe -AfterStartAttempt:$hasProjectOverride
 
     if (-not $BuildPath) {
         Start-Pasoe
@@ -190,6 +197,9 @@ try {
         Remove-Item -LiteralPath $previous -Recurse -Force
     }
 } finally {
+    if ($hasProjectOverride) {
+        $env:PROJECT_PLAATSING_WRITES_ENABLED = $priorProjectFlag
+    }
     if ($BuildPath -and (Test-Path -LiteralPath $staged)) {
         Remove-Item -LiteralPath $staged -Recurse -Force
     }
