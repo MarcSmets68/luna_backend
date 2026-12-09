@@ -1,4 +1,4 @@
-﻿DEFINE BUFFER bBon FOR bon.
+DEFINE BUFFER bBon FOR bon.
 DEFINE BUFFER bHerstel FOR bon_herstel.
 DEFINE BUFFER bAfkeur FOR afkeur.
 DEFINE TEMP-TABLE ttGroup NO-UNDO
