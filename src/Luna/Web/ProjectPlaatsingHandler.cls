@@ -17,7 +17,13 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS WebHandler:
     END METHOD.
 
     METHOD PRIVATE CHARACTER Remainder(INPUT poRequest AS IWebRequest):
-        RETURN TRIM(SUBSTRING(poRequest:PathInfo, IF IsProject(poRequest) THEN 9 ELSE 11), "/":u).
+        DEFINE VARIABLE cPath AS CHARACTER NO-UNDO.
+        cPath = poRequest:PathInfo.
+        IF cPath EQ "/projecten":u OR cPath BEGINS "/projecten/":u THEN
+            RETURN TRIM(SUBSTRING(cPath, 12), "/":u).
+        IF cPath EQ "/plaatsingen":u OR cPath BEGINS "/plaatsingen/":u THEN
+            RETURN TRIM(SUBSTRING(cPath, 14), "/":u).
+        RETURN TRIM(SUBSTRING(cPath, IF IsProject(poRequest) THEN 9 ELSE 11), "/":u).
     END METHOD.
 
     METHOD PRIVATE INTEGER NumberValue(INPUT pcValue AS CHARACTER, INPUT piDefault AS INTEGER):
@@ -59,6 +65,10 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS WebHandler:
     END METHOD.
 
     METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+        RETURN HandleDossierGet(poRequest).
+    END METHOD.
+
+    METHOD PROTECTED INTEGER HandleDossierGet(INPUT poRequest AS IWebRequest):
         DEFINE VARIABLE oService AS ProjectPlaatsingBE NO-UNDO.
         DEFINE VARIABLE cRest AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNr AS INTEGER NO-UNDO.
@@ -90,7 +100,7 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS WebHandler:
         END CATCH.
     END METHOD.
 
-    METHOD PRIVATE INTEGER Save(INPUT poRequest AS IWebRequest, INPUT plCreate AS LOGICAL):
+    METHOD PRIVATE INTEGER SaveDossier(INPUT poRequest AS IWebRequest, INPUT plCreate AS LOGICAL):
         DEFINE VARIABLE oService AS ProjectPlaatsingBE NO-UNDO.
         DEFINE VARIABLE oEntity AS Progress.Lang.Object NO-UNDO.
         DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
@@ -126,10 +136,10 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS WebHandler:
     END METHOD.
 
     METHOD OVERRIDE PROTECTED INTEGER HandlePost(INPUT poRequest AS IWebRequest):
-        RETURN Save(poRequest, TRUE).
+        RETURN SaveDossier(poRequest, TRUE).
     END METHOD.
 
     METHOD OVERRIDE PROTECTED INTEGER HandlePut(INPUT poRequest AS IWebRequest):
-        RETURN Save(poRequest, FALSE).
+        RETURN SaveDossier(poRequest, FALSE).
     END METHOD.
 END CLASS.

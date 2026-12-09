@@ -38,6 +38,7 @@ PROCEDURE compileDir:
     DEFINE VARIABLE cFullPath AS CHARACTER NO-UNDO.
     DEFINE VARIABLE cAttr     AS CHARACTER NO-UNDO.
     DEFINE VARIABLE cExt      AS CHARACTER NO-UNDO.
+    DEFINE VARIABLE iMessage  AS INTEGER NO-UNDO.
 
     INPUT FROM OS-DIR(pcDir).
     REPEAT:
@@ -67,8 +68,9 @@ PROCEDURE compileDir:
                     iNumErrors = iNumErrors + 1.
                     IF ERROR-STATUS:ERROR THEN
                         MESSAGE "  ERROR compiling" cFullPath ":" ERROR-STATUS:GET-MESSAGE(1).
-                    IF COMPILER:NUM-MESSAGES > 0 THEN
-                        MESSAGE "  ERROR compiling" cFullPath ":" COMPILER:GET-MESSAGE(COMPILER:NUM-MESSAGES).
+                    DO iMessage = 1 TO COMPILER:NUM-MESSAGES:
+                        MESSAGE "  ERROR compiling" cFullPath ":" COMPILER:GET-MESSAGE(iMessage).
+                    END.
                 END.
             END.
         END.

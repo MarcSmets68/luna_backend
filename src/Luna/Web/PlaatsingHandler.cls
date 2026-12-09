@@ -34,7 +34,9 @@ CLASS Luna.Web.PlaatsingHandler INHERITS Luna.Web.ProjectPlaatsingHandler:
 
         cPathInfo = poRequest:PathInfo.
 
-        IF cPathInfo BEGINS cMountPoint THEN
+        IF cPathInfo EQ "/plaatsingen":u OR cPathInfo BEGINS "/plaatsingen/":u THEN
+            cRest = SUBSTRING(cPathInfo, 14).
+        ELSE IF cPathInfo BEGINS cMountPoint THEN
             cRest = SUBSTRING(cPathInfo, LENGTH(cMountPoint) + 1).
         ELSE
             cRest = cPathInfo.
@@ -112,7 +114,7 @@ CLASS Luna.Web.PlaatsingHandler INHERITS Luna.Web.ProjectPlaatsingHandler:
 
         cRemainder = GetPathRemainder(poRequest).
         IF cRemainder EQ "config":u OR cRemainder MATCHES "*/dossier":u THEN
-            RETURN SUPER:HandleGet(poRequest).
+            RETURN HandleDossierGet(poRequest).
 
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.

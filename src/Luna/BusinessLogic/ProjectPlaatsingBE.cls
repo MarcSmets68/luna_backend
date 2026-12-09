@@ -30,7 +30,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
             UNDO, THROW NEW AppError("Project- en plaatsingswrites zijn uitgeschakeld.":u, 403).
     END METHOD.
 
-    METHOD PRIVATE JsonObject Fields(INPUT phBuffer AS HANDLE, INPUT pcFields AS CHARACTER):
+    METHOD PRIVATE JsonObject ReadFields(INPUT phBuffer AS HANDLE, INPUT pcFields AS CHARACTER):
         DEFINE VARIABLE oFields AS JsonObject NO-UNDO.
         DEFINE VARIABLE hField AS HANDLE NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
@@ -195,7 +195,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
                 lMore = TRUE.
                 LEAVE.
             END.
-            oRows:Add(Fields(BUFFER bProject:HANDLE, "projectnr,klnr,naam,u-ref,datum,stempel,fase":u)).
+            oRows:Add(ReadFields(BUFFER bProject:HANDLE, "projectnr,klnr,naam,u-ref,datum,stempel,fase":u)).
         END.
         oResult = NEW JsonObject().
         oResult:Add("items":u, oRows).
@@ -207,7 +207,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
     METHOD PRIVATE JsonObject ProjectState(BUFFER pbHeader FOR project, INPUT plLock AS LOGICAL):
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         oResult = NEW JsonObject().
-        oResult:Add("kop":u, Fields(BUFFER pbHeader:HANDLE, cProject + ",":u + cAdres + ",":u + cWerf
+        oResult:Add("kop":u, ReadFields(BUFFER pbHeader:HANDLE, cProject + ",":u + cAdres + ",":u + cWerf
             + ",projectnr,stempel,fase,besteld_toebehoren,besteld_inbouw,besteld_opbouw,klassementmap,calculatie,calculatie_betaald,calculatie_gefactureerd,calculatie_facnr,calculatie_invoice,calculatie_terug,calculatie_bdatum,calculatie_idatum,calculatie_tdatum,calculatie_bwijze,calculatie_betid,offertes":u)).
         oResult:Add("contacten":u, Readproj_contact(pbHeader.projectnr, plLock)).
         oResult:Add("uren":u, Readproj_intern(pbHeader.projectnr, plLock)).
@@ -352,10 +352,10 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
                     EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bLock OR NOT AVAILABLE bLock THEN
                     UNDO, THROW NEW AppError("Dossierlijn is gewijzigd of in gebruik.":u, 409).
-                oRows:Add(Fields(BUFFER bLock:HANDLE, "lijnnr,":u + cContact)).
+                oRows:Add(ReadFields(BUFFER bLock:HANDLE, "lijnnr,":u + cContact)).
                 RELEASE bLock.
             END.
-            ELSE oRows:Add(Fields(BUFFER bScan:HANDLE, "lijnnr,":u + cContact)).
+            ELSE oRows:Add(ReadFields(BUFFER bScan:HANDLE, "lijnnr,":u + cContact)).
         END.
         RETURN oRows.
     END METHOD.
@@ -440,10 +440,10 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
                     EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bLock OR NOT AVAILABLE bLock THEN
                     UNDO, THROW NEW AppError("Dossierlijn is gewijzigd of in gebruik.":u, 409).
-                oRows:Add(Fields(BUFFER bLock:HANDLE, "lijnnr,":u + cIntern)).
+                oRows:Add(ReadFields(BUFFER bLock:HANDLE, "lijnnr,":u + cIntern)).
                 RELEASE bLock.
             END.
-            ELSE oRows:Add(Fields(BUFFER bScan:HANDLE, "lijnnr,":u + cIntern)).
+            ELSE oRows:Add(ReadFields(BUFFER bScan:HANDLE, "lijnnr,":u + cIntern)).
         END.
         RETURN oRows.
     END METHOD.
@@ -517,7 +517,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
     METHOD PRIVATE JsonObject PlaatsingState(BUFFER pbHeader FOR plaatsing, INPUT plLock AS LOGICAL):
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         oResult = NEW JsonObject().
-        oResult:Add("kop":u, Fields(BUFFER pbHeader:HANDLE, cPlaatsing + ",":u + cAdres + ",":u + cWerf
+        oResult:Add("kop":u, ReadFields(BUFFER pbHeader:HANDLE, cPlaatsing + ",":u + cAdres + ",":u + cWerf
             + ",planr,bonnr,facnummers,datum-afsluiting,contact,klassementmap,werkbonmap":u)).
         oResult:Add("notities":u, Readplaatsinglijn(pbHeader.planr, plLock)).
         RETURN oResult.
@@ -624,10 +624,10 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
                     EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bLock OR NOT AVAILABLE bLock THEN
                     UNDO, THROW NEW AppError("Dossierlijn is gewijzigd of in gebruik.":u, 409).
-                oRows:Add(Fields(BUFFER bLock:HANDLE, "lijnnr,":u + cNotitie)).
+                oRows:Add(ReadFields(BUFFER bLock:HANDLE, "lijnnr,":u + cNotitie)).
                 RELEASE bLock.
             END.
-            ELSE oRows:Add(Fields(BUFFER bScan:HANDLE, "lijnnr,":u + cNotitie)).
+            ELSE oRows:Add(ReadFields(BUFFER bScan:HANDLE, "lijnnr,":u + cNotitie)).
         END.
         RETURN oRows.
     END METHOD.
