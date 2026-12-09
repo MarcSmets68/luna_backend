@@ -973,7 +973,10 @@ De gedeelde V12-reeks voor factuur en creditnota blijft gelden bij opslaan
 en omzetting. Er is geen reservering van nummers, gapvrijheid, replaygarantie
 of aparte originele-factuurreferentie. Bij annuleren wordt alleen ondubbelzinnige
 bronhistorie hersteld; na meerdere consumpties of plaatsing/aflevernota kan
-handmatige V12-controle nodig zijn. Fiscale voorschotten/lichtstudies worden
+handmatige V12-controle nodig zijn. Een nog niet toegewezen gewoon voorschot
+dat al expliciet aan de pakbon hangt, gaat bij volledige consumptie mee naar
+de factuur of proforma. Deelverwerking met zo'n voorschot vereist toewijzing
+in V12. Fiscale voorschotten/lichtstudies worden
 niet als gewone VS-verrekening geboekt. Structuurregels, Sikta/LED,
 plaatsing en legacy-opvolgingsvarianten vereisen pariteitscontrole op 4500.
 Formaat/finaliteit en de aparte nummerreeksen wachten op Marc; Peppol en

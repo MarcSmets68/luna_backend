@@ -407,6 +407,34 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         END.
     END METHOD.
 
+    METHOD PRIVATE VOID KoppelPakbonVoorschotten(INPUT piKlnr AS INTEGER, INPUT piDoc AS INTEGER,
+        INPUT plProforma AS LOGICAL, INPUT pcMunt AS CHARACTER, INPUT pdBruto AS DECIMAL):
+        DEFINE BUFFER bPak for pakbon.
+        DEFINE BUFFER bVs FOR voorschot.
+        DEFINE VARIABLE dTotaal AS DECIMAL NO-UNDO.
+
+        FOR EACH ttBron BREAK BY ttBron.paknr:
+            IF NOT FIRST-OF(ttBron.paknr) THEN NEXT.
+            FIND bPak WHERE bPak.paknr EQ ttBron.paknr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF NOT AVAILABLE bPak THEN
+                UNDO, THROW NEW AppError("Pakbon gewijzigd of in gebruik.":u, 409).
+            FOR EACH bVs NO-LOCK WHERE bVs.klnr EQ piKlnr AND bVs.paknr EQ ttBron.paknr
+                AND bVs.facnr EQ 0 BY bVs.lijnnr:
+                FIND CURRENT bVs EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF NOT AVAILABLE bVs OR bVs.klnr NE piKlnr OR bVs.paknr NE ttBron.paknr
+                    OR bVs.facnr NE 0 THEN
+                    UNDO, THROW NEW AppError("Voorschot gewijzigd of in gebruik.":u, 409).
+                IF bPak.stempel NE "D":u THEN
+                    UNDO, THROW NEW AppError("Een deelverwerking met pakbonvoorschot vereist toewijzing in V12.":u, 409).
+                IF bVs.swFactuur OR bVs.swLichtstudie OR bVs.munt NE pcMunt OR bVs.bedrag EQ ? OR bVs.bedrag LE 0 THEN
+                    UNDO, THROW NEW AppError("Dit voorschot vereist verrekening in V12.":u, 409).
+                ASSIGN bVs.facnr = piDoc bVs.swProforma = plProforma dTotaal = dTotaal + bVs.bedrag.
+            END.
+        END.
+        IF dTotaal GT pdBruto THEN
+            UNDO, THROW NEW AppError("Het pakbonvoorschot overschrijdt het bruto bedrag.":u, 409).
+    END METHOD.
+
     METHOD PRIVATE VOID BetaalStatus(BUFFER bFac FOR factuur, BUFFER bBetaal FOR betaal):
         DEFINE BUFFER bBet FOR betlijn.
         DEFINE VARIABLE dBetaald AS DECIMAL NO-UNDO.
@@ -569,10 +597,13 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             ELSE DO:
                 ASSIGN iDoc = VolgendFactuurnummer() ttKop.facnr = iDoc.
                 SchrijfFactuur(BUFFER bFac).
+            END.
+            BoekBronnen(iKlnr, iDoc, plProforma, BUFFER bSys).
+            KoppelPakbonVoorschotten(iKlnr, iDoc, plProforma, ttKop.munt, ttKop.b-bedrag).
+            IF NOT plProforma THEN DO:
                 IF lVerwerk THEN Verwerk(BUFFER bFac).
                 cStatus = bFac.stempel.
             END.
-            BoekBronnen(iKlnr, iDoc, plProforma, BUFFER bSys).
             IF ttKop.land NE "BE":u AND ttKop.lstad NE "" AND NOT CAN-FIND(FIRST bPost WHERE
                 bPost.land EQ ttKop.land AND bPost.stad EQ ttKop.lstad) THEN DO:
                 CREATE bPost.
