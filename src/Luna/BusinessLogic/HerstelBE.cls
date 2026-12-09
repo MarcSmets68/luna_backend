@@ -346,11 +346,14 @@ CLASS Luna.BusinessLogic.HerstelBE:
 
     METHOD PUBLIC VOID DeleteRapport(INPUT piRapnr AS INTEGER):
         DEFINE BUFFER bRap FOR herstel.
+        DEFINE BUFFER bLog FOR artlog.
         RequireWrite().
         DO TRANSACTION:
             FindForWrite(piRapnr, BUFFER bRap).
             IF bRap.stempel NE "O":u AND bRap.stempel NE "D":u THEN
                 UNDO, THROW NEW AppError("Alleen een open of gesloten rapport kan worden verwijderd.":u, 409).
+            IF CAN-FIND(FIRST bLog WHERE bLog.docnr EQ "HER":u + STRING(piRapnr, "999,9999":u)) THEN
+                UNDO, THROW NEW AppError("Een rapport met HER-voorraadhistoriek kan niet worden verwijderd.":u, 409).
             DELETE bRap.
         END.
     END METHOD.
