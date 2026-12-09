@@ -407,9 +407,9 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         END.
     END METHOD.
 
-    METHOD PRIVATE VOID KoppelPakbonVoorschotten(INPUT piKlnr AS INTEGER, INPUT piDoc AS INTEGER,
+    METHOD PRIVATE DECIMAL KoppelPakbonVoorschotten(INPUT piKlnr AS INTEGER, INPUT piDoc AS INTEGER,
         INPUT plProforma AS LOGICAL, INPUT pcMunt AS CHARACTER, INPUT pdBruto AS DECIMAL):
-        DEFINE BUFFER bPak for pakbon.
+        DEFINE BUFFER bPak FOR pakbon.
         DEFINE BUFFER bVs FOR voorschot.
         DEFINE VARIABLE dTotaal AS DECIMAL NO-UNDO.
 
@@ -433,6 +433,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         END.
         IF dTotaal GT pdBruto THEN
             UNDO, THROW NEW AppError("Het pakbonvoorschot overschrijdt het bruto bedrag.":u, 409).
+        RETURN dTotaal.
     END METHOD.
 
     METHOD PRIVATE VOID BetaalStatus(BUFFER bFac FOR factuur, BUFFER bBetaal FOR betaal):
@@ -533,6 +534,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE VARIABLE cStatus AS CHARACTER NO-UNDO.
         DEFINE VARIABLE lVerwerk AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lVerbergReferte AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE dVoorschot AS DECIMAL NO-UNDO.
 
         RequireWritesEnabled().
         LeesSelectie(poBody).
@@ -599,8 +601,11 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
                 SchrijfFactuur(BUFFER bFac).
             END.
             BoekBronnen(iKlnr, iDoc, plProforma, BUFFER bSys).
-            KoppelPakbonVoorschotten(iKlnr, iDoc, plProforma, ttKop.munt, ttKop.b-bedrag).
-            IF NOT plProforma THEN DO:
+            dVoorschot = KoppelPakbonVoorschotten(iKlnr, iDoc, plProforma, ttKop.munt, ttKop.b-bedrag).
+            IF plProforma THEN
+                ASSIGN bProf.voorschot = dVoorschot bProf.totaal = bProf.b-bedrag - dVoorschot.
+            ELSE DO:
+                ASSIGN bFac.voorschot = dVoorschot bFac.totaal = bFac.b-bedrag - dVoorschot.
                 IF lVerwerk THEN Verwerk(BUFFER bFac).
                 cStatus = bFac.stempel.
             END.
