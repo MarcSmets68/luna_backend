@@ -59,7 +59,10 @@ volgt Standaard/Netto van LstBon1.w, ongeacht de gekozen weergave. Subtotaal-
 meer BTW-codes passen niet in de twee BTW-velden en worden geweigerd.
 
 `klant.besteld` gebruikt V12's valutaconversie op de som van de opgeslagen
-regelbedragen vóór bonkorting (FE/BE-06 blijft open). De V12-tegenboeking
+regelbedragen vóór bonkorting (FE/BE-06 blijft open). Bij een ontbrekende
+muntcode in de munttabel (ook een lege code zonder muntrecord) geeft V12
+`bPrijs.p` een melding en houdt de boeking op nul; de webactie gebruikt
+eveneens nul, zonder EUR in te vullen. De V12-tegenboeking
 bij annulering gebruikt een andere grondslag. Web-bonlijnaanmaak boekt op
 een open bon geen `besteld-kl` of `pbesteld-kl`; de finalisatie boekt
 die tellers. Op een niet-open bon blijft de bestaande directe autoreservering.

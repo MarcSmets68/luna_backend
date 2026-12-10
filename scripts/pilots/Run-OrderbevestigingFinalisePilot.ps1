@@ -228,6 +228,7 @@ RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|"))
         $number = $candidate.before.bon[0].bonnr
         Report "Read-only candidate bon $number; see candidate.json for exact before and expected rows."
         Report "Stempel: $($candidate.before.bon[0].stempel) -> $($candidate.expected.bon[0].stempel)."
+        Report "Nettofac: $($candidate.nettofac)."
         Report "klant.besteld: $($candidate.before.'klant.besteld') -> $($candidate.expected.'klant.besteld')."
         for ($i = 0; $i -lt $candidate.expected.artikel.Count; $i++) {
             $old = $candidate.before.artikel[$i]

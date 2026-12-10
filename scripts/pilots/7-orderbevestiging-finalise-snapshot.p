@@ -14,7 +14,9 @@ DEFINE VARIABLE iScore AS INTEGER NO-UNDO.
 DEFINE VARIABLE iBest AS INTEGER NO-UNDO INITIAL -1.
 DEFINE VARIABLE iChecked AS INTEGER NO-UNDO.
 DEFINE VARIABLE iAccepted AS INTEGER NO-UNDO.
+DEFINE VARIABLE iZeroDelta AS INTEGER NO-UNDO.
 DEFINE VARIABLE cReason AS CHARACTER NO-UNDO.
+DEFINE VARIABLE dNettofac AS DECIMAL NO-UNDO.
 DEFINE TEMP-TABLE ttAfwijzing NO-UNDO
     FIELD reden AS CHARACTER
     FIELD aantal AS INTEGER
@@ -31,7 +33,7 @@ oService = NEW OrderbevestigingBE().
 IF piBonnr GT 0 THEN DO:
     FIND bon NO-LOCK WHERE bon.bonnr EQ piBonnr.
     IF bon.stempel EQ "O":u THEN DO:
-        RUN Geschiktheid(bon.bonnr, OUTPUT iScore, OUTPUT cReason, OUTPUT oBest).
+        RUN Geschiktheid(bon.bonnr, OUTPUT iScore, OUTPUT cReason, OUTPUT dNettofac, OUTPUT oBest).
         IF iScore LT 0 THEN UNDO, THROW NEW AppError(
             SUBSTITUTE("Bon is geen kleine F03-kandidaat: &1":u, cReason), 1).
     END.
@@ -42,9 +44,9 @@ ELSE DO:
     FOR EACH bon NO-LOCK WHERE bon.bonnr GE 1 AND bon.stempel EQ "O":u
         USE-INDEX bon-x1 BY bon.bonnr DESCENDING:
         IF iChecked GE 2000 THEN LEAVE Candidates.
-        ASSIGN iChecked = iChecked + 1 iScore = -1 cReason = "".
+        ASSIGN iChecked = iChecked + 1 iScore = -1 cReason = "" dNettofac = ?.
         DO ON ERROR UNDO, THROW:
-            RUN Geschiktheid(bon.bonnr, OUTPUT iScore, OUTPUT cReason, OUTPUT oCandidate).
+            RUN Geschiktheid(bon.bonnr, OUTPUT iScore, OUTPUT cReason, OUTPUT dNettofac, OUTPUT oCandidate).
             CATCH oCandidateError AS AppError:
                 ASSIGN iScore = -1 cReason = "Inspectie: " + oCandidateError:GetMessage(1).
             END CATCH.
@@ -52,14 +54,16 @@ ELSE DO:
                 ASSIGN iScore = -1 cReason = "Inspectie: onverwachte fout":u.
             END CATCH.
         END.
-        IF iScore LT 0 THEN RUN TelAfwijzing(cReason, bon.bonnr).
+        IF iScore LT 0 THEN RUN TelAfwijzing(cReason, bon.bonnr, dNettofac).
         ELSE DO:
             iAccepted = iAccepted + 1.
+            IF iScore LT 4 THEN iZeroDelta = iZeroDelta + 1.
             IF iScore GT iBest THEN ASSIGN iBest = iScore oBest = oCandidate.
-            IF iBest EQ 3 THEN LEAVE Candidates.
+            IF iBest EQ 7 THEN LEAVE Candidates.
         END.
     END.
-    MESSAGE SUBSTITUTE("F03-scan (nieuwste eerst): &1 bekeken, &2 geschikt (maximum 2000).":u, iChecked, iAccepted).
+    MESSAGE SUBSTITUTE("F03-scan (nieuwste eerst): &1 bekeken, &2 geschikt (&3 met nuldelta; maximum 2000).":u,
+        iChecked, iAccepted, iZeroDelta).
     FOR EACH ttAfwijzing BY ttAfwijzing.aantal DESCENDING BY ttAfwijzing.reden:
         MESSAGE SUBSTITUTE("&1 x &2; bonnrs: &3":u, ttAfwijzing.aantal, ttAfwijzing.reden, ttAfwijzing.voorbeelden).
     END.
@@ -112,6 +116,7 @@ END PROCEDURE.
 PROCEDURE TelAfwijzing:
     DEFINE INPUT PARAMETER pcReden AS CHARACTER NO-UNDO.
     DEFINE INPUT PARAMETER piNummer AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER pdNettofac AS DECIMAL NO-UNDO.
 
     FIND ttAfwijzing WHERE ttAfwijzing.reden EQ pcReden NO-ERROR.
     IF NOT AVAILABLE ttAfwijzing THEN DO:
@@ -121,13 +126,15 @@ PROCEDURE TelAfwijzing:
     ttAfwijzing.aantal = ttAfwijzing.aantal + 1.
     IF ttAfwijzing.aantal LE 3 THEN
         ttAfwijzing.voorbeelden = ttAfwijzing.voorbeelden
-            + (IF ttAfwijzing.aantal EQ 1 THEN "" ELSE ", ":u) + STRING(piNummer).
+            + (IF ttAfwijzing.aantal EQ 1 THEN "" ELSE ", ":u) + STRING(piNummer)
+            + (IF pdNettofac EQ ? THEN "" ELSE SUBSTITUTE(" (nettofac=&1)":u, pdNettofac)).
 END PROCEDURE.
 
 PROCEDURE Geschiktheid:
     DEFINE INPUT PARAMETER piNummer AS INTEGER NO-UNDO.
     DEFINE OUTPUT PARAMETER piScore AS INTEGER NO-UNDO.
     DEFINE OUTPUT PARAMETER pcReden AS CHARACTER NO-UNDO.
+    DEFINE OUTPUT PARAMETER pdNettofac AS DECIMAL NO-UNDO.
     DEFINE OUTPUT PARAMETER poData AS JsonObject NO-UNDO.
     DEFINE BUFFER bBon FOR bon.
     DEFINE BUFFER bLijn FOR bonlijn.
@@ -147,7 +154,7 @@ PROCEDURE Geschiktheid:
     DEFINE VARIABLE lSamengesteld AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lHold AS LOGICAL NO-UNDO.
 
-    piScore = -1.
+    ASSIGN piScore = -1 pdNettofac = ?.
     FIND bBon NO-LOCK WHERE bBon.bonnr EQ piNummer.
     pcReden = "HERSTELLING":u.
     IF bBon.type EQ "HERSTELLING":u THEN RETURN.
@@ -175,11 +182,11 @@ PROCEDURE Geschiktheid:
     poData = oService:Inspect(piNummer).
     pcReden = "bon is niet meer open":u.
     IF NOT poData:Has("expected":u) THEN RETURN.
+    IF NOT poData:IsNull("nettofac":u) THEN pdNettofac = poData:GetDecimal("nettofac":u).
     ASSIGN oBefore = poData:GetJsonObject("before":u)
            oAfter = poData:GetJsonObject("expected":u)
            oBeforeArt = oBefore:GetJsonArray("artikel":u)
-           oAfterArt = oAfter:GetJsonArray("artikel":u)
-           dKlantDelta = oAfter:GetDecimal("klant.besteld":u) - oBefore:GetDecimal("klant.besteld":u).
+           oAfterArt = oAfter:GetJsonArray("artikel":u).
     pcReden = "meer dan 12 artikelen":u.
     IF oAfterArt:Length GT 12 THEN RETURN.
     DO i = 1 TO oAfterArt:Length:
@@ -195,12 +202,20 @@ PROCEDURE Geschiktheid:
     END.
     pcReden = "geen positieve besteld-kl delta":u.
     IF dSom LE 0 THEN RETURN.
-    pcReden = "klant.besteld delta onbekend of niet positief":u.
-    IF dKlantDelta EQ ? OR dKlantDelta LE 0 THEN RETURN.
+    pcReden = "nettofac onbekend":u.
+    IF pdNettofac EQ ? THEN RETURN.
+    pcReden = "klant.besteld delta onbekend":u.
+    IF oAfter:IsNull("klant.besteld":u) OR oBefore:IsNull("klant.besteld":u) THEN RETURN.
+    dKlantDelta = oAfter:GetDecimal("klant.besteld":u) - oBefore:GetDecimal("klant.besteld":u).
+    pcReden = "klant.besteld delta negatief":u.
+    IF dKlantDelta LT 0 THEN RETURN.
+    pcReden = "klant.besteld delta nul met nettofac niet nul":u.
+    IF dKlantDelta EQ 0 AND pdNettofac NE 0 THEN RETURN.
     pcReden = "alleen klant.besteld delta boven 2500":u.
     IF dKlantDelta GT 2500 THEN RETURN.
     pcReden = "alleen klant.besteld delta boven 500 (max 2500)":u.
     IF dKlantDelta GT 500 THEN RETURN.
-    ASSIGN piScore = (IF lSamengesteld THEN 2 ELSE 0) + (IF lHold THEN 1 ELSE 0)
+    ASSIGN piScore = (IF dKlantDelta GT 0 THEN 4 ELSE 0)
+               + (IF lSamengesteld THEN 2 ELSE 0) + (IF lHold THEN 1 ELSE 0)
            pcReden = "".
 END PROCEDURE.

@@ -210,8 +210,8 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
         END.
     END METHOD.
 
-    METHOD PRIVATE DECIMAL Bereken(BUFFER pbBon FOR bon, INPUT plLock AS LOGICAL):
-        DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
+    METHOD PRIVATE DECIMAL Bereken(BUFFER pbBon FOR bon, INPUT plLock AS LOGICAL,
+        OUTPUT pdNettofac AS DECIMAL):
         DEFINE VARIABLE dAfgehaald AS DECIMAL NO-UNDO.
 
         EMPTY TEMP-TABLE ttBon.
@@ -220,7 +220,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
         FIND btw-reg NO-LOCK WHERE btw-reg.kode EQ pbBon.btw-reg NO-ERROR.
         IF NOT AVAILABLE btw-reg THEN
             UNDO, THROW NEW AppError("Onbekend BTW-regime op de bon.":u, 409).
-        CalculateTotals(FALSE, btw-reg.sw1 EQ TRUE, OUTPUT dNetto).
+        CalculateTotals(FALSE, btw-reg.sw1 EQ TRUE, OUTPUT pdNettofac).
         CalculateTotals(TRUE, btw-reg.sw1 EQ TRUE, OUTPUT dAfgehaald).
         ttBon.voorschot = 0.
         FOR EACH voorschot NO-LOCK WHERE voorschot.klnr EQ pbBon.klnr AND voorschot.bonnr EQ pbBon.bonnr BY voorschot.lijnnr:
@@ -236,7 +236,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
         IF CAN-FIND(FIRST ttLijn WHERE ttLijn.stempel EQ "D":u) THEN ttBon.stempel = "B":u.
         IF ttBon.type NE "HERSTELLING":u AND NOT CAN-FIND(FIRST ttLijn WHERE ttLijn.stempel NE "D":u) THEN
             ttBon.stempel = "D":u.
-        RETURN BonBE:ConvertToOrderCurrency(dNetto, pbBon.munt).
+        RETURN BonBE:ConvertToOrderCurrency(pdNettofac, pbBon.munt).
     END METHOD.
 
     METHOD PRIVATE JsonObject Snapshot(INPUT phBon AS HANDLE, INPUT pdKlantBesteld AS DECIMAL,
@@ -273,7 +273,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
     END METHOD.
 
     METHOD PRIVATE JsonObject Evidence(BUFFER pbBon FOR bon, BUFFER pbKlant FOR klant,
-        INPUT pdDelta AS DECIMAL):
+        INPUT pdDelta AS DECIMAL, INPUT pdNettofac AS DECIMAL):
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE lcState AS LONGCHAR NO-UNDO.
 
@@ -283,6 +283,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
         oResult = NEW JsonObject().
         oResult:Add("before":u, Snapshot(TEMP-TABLE ttVoor:HANDLE, pbKlant.besteld, FALSE)).
         IF pbBon.stempel EQ "O":u THEN DO:
+            oResult:Add("nettofac":u, pdNettofac).
             oResult:Add("expected":u, Snapshot(TEMP-TABLE ttBon:HANDLE, pbKlant.besteld + pdDelta, TRUE)).
             oResult:Write(lcState).
             oResult:Add("approval":u, STRING(HEX-ENCODE(SHA1-DIGEST(lcState)))).
@@ -292,6 +293,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
 
     METHOD PUBLIC JsonObject Inspect(INPUT piBonnr AS INTEGER):
         DEFINE VARIABLE dDelta AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dNettofac AS DECIMAL NO-UNDO.
 
         FIND bon NO-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
         IF NOT AVAILABLE bon THEN UNDO, THROW NEW AppError("Bon niet gevonden.":u, 404).
@@ -299,12 +301,13 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
         IF NOT AVAILABLE klant THEN UNDO, THROW NEW AppError("Klant van de bon bestaat niet.":u, 409).
         ReadLijnen(piBonnr, FALSE).
         PlanArtikelen().
-        IF bon.stempel EQ "O":u THEN dDelta = Bereken(BUFFER bon, FALSE).
-        RETURN Evidence(BUFFER bon, BUFFER klant, dDelta).
+        IF bon.stempel EQ "O":u THEN dDelta = Bereken(BUFFER bon, FALSE, OUTPUT dNettofac).
+        RETURN Evidence(BUFFER bon, BUFFER klant, dDelta, dNettofac).
     END METHOD.
 
     METHOD PUBLIC JsonObject Finaliseer(INPUT piBonnr AS INTEGER, INPUT pcApproval AS CHARACTER):
         DEFINE VARIABLE dDelta AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dNettofac AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dBesteld AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dPbesteld AS DECIMAL NO-UNDO.
         DEFINE VARIABLE oEvidence AS JsonObject NO-UNDO.
@@ -327,7 +330,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
             FIND bKlant WHERE bKlant.klnr EQ bBon.klnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bKlant THEN UNDO, THROW NEW AppError("Klant is in gebruik. Lees de bon opnieuw.":u, 409).
             IF NOT AVAILABLE bKlant THEN UNDO, THROW NEW AppError("Klant van de bon bestaat niet.":u, 409).
-            dDelta = Bereken(BUFFER bBon, TRUE).
+            dDelta = Bereken(BUFFER bBon, TRUE, OUTPUT dNettofac).
             PlanArtikelen().
 
             FOR EACH ttArtikel BY ttArtikel.artnr:
@@ -338,7 +341,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
                     UNDO, THROW NEW AppError("Artikelsamenstelling werd gewijzigd. Lees de bon opnieuw.":u, 409).
             END.
             IF pcApproval NE "" AND pcApproval NE ? THEN DO:
-                oEvidence = Evidence(BUFFER bBon, BUFFER bKlant, dDelta).
+                oEvidence = Evidence(BUFFER bBon, BUFFER bKlant, dDelta, dNettofac).
                 IF oEvidence:GetCharacter("approval":u) NE pcApproval THEN
                     UNDO, THROW NEW AppError("De bon wijkt af van de goedgekeurde testmomentopname.":u, 409).
             END.

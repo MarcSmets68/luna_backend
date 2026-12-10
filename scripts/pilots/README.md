@@ -18,7 +18,13 @@ aan MarcTest of aan de DB. Geef eventueel `-Bonnr` op om één specifieke bon te
 controleren. Beoordeel de exacte oude en verwachte waarden in `candidate.json`
 en de cutover-signalen hieronder vóór goedkeuring; de pilot filtert niet op
 webherkomst of bestaande productieregels.
-De kandidaatselectie verkiest samengesteld en hold, maar vindt die niet altijd.
+De kandidaatselectie verkiest een positieve `klant.besteld`-delta boven
+nul. Nul is alleen toegestaan bij `nettofac = 0`; bij gelijke voorkeur
+krijgen samengestelde artikelen en hold-regels voorrang. De pilot blijft
+beperkt tot EUR; V12 gebruikt geen EUR-terugval bij een lege muntcode.
+`candidate-abl.txt` telt afwijzingen en toont waar beschikbaar de
+`nettofac` van voorbeelden. De gekozen `nettofac` staat ook in
+`candidate.json` en `report.txt`.
 
 `-FindCandidate` schrijft ook `cutover-reconciliation.json`; gebruik
 `-ListCutover` om alleen die lijst te maken. Voeg de beoordeelde lijst als
