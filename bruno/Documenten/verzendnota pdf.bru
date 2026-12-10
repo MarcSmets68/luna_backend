@@ -1,0 +1,25 @@
+meta {
+  name: verzendnota pdf
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/verzendnota/{{verzendnotaNummer}}/pdf
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.mediaType: eq application/pdf
+}
+
+docs {
+  `{"mediaType":"application/pdf","bestandsnaam":"verzendnota-123.pdf","base64":"JVBERi0xLjQK…"}`
+}

@@ -1,5 +1,101 @@
 # 2B-pilots — ontvangst, pick en artikelverzending
 
+## 7: Documenten alleen lezen
+
+1. Plan een exclusief MarcTest-venster (geen parallelle deploy of V12-test).
+   Maak een aparte worktree van de backend-branch op LH-BART, buiten
+   `C:\actions-runner` en zonder `scripts\luna-env.local`. Controleer
+   `AppServer.SessMgr.MarcTest` in `C:\OpenEdge\MarcOepas\conf\openedge.properties`:
+   uitsluitend LunaNew op `lhdc01:4500`. Stop bij afwijking.
+2. Draai `powershell.exe -NoProfile -File .\scripts\compile.ps1` vanuit de
+   worktree. Test de PDF-renderer daarna zonder DB. De tijdelijke ABL-wrapper
+   zet `PROPATH` in de sessie; `_progres -b` neemt de omgevingsvariabele op
+   LH-BART niet over:
+
+   ```powershell
+   $wrapper = Join-Path $env:TEMP ("luna-documenten-pdf-{0}.p" -f [guid]::NewGuid())
+   @'
+   PROPATH = ENTRY(1, SESSION:PARAMETER, "|") + "," + PROPATH.
+   RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|")).
+   '@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
+   try {
+       & 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p $wrapper `
+           -param "$PWD\build|$PWD\scripts\pilots\7-documenten-pdf-test.p" `
+           -cpinternal UTF-8 -cpstream UTF-8
+   } finally {
+       Remove-Item -LiteralPath $wrapper
+   }
+   ```
+
+   Verwacht `DOCUMENTEN_PDF_TEST_OK`.
+3. Maak buiten git een byte-identieke back-up van `openedge.properties`.
+   Laat de LH-BART-operator onder `[MarcTest.ROOT.WEB]` de eerstvolgende
+   vrije mapping aanbrengen, met behoud van encoding en CRLF:
+   `handler38=Luna.Web.DocumentenHandler: /documenten` als 38 nog vrij is.
+   Laat 36 en 37 staan. Deploy vanuit de worktree met
+   `.\scripts\RestartMarcDev.ps1 -BuildPath "$PWD\build"`. De pilot zelf
+   wijzigt de configuratie niet; hij controleert mapping, DB, PID en
+   r-code-hashes.
+4. Kies bestaande, afgeschermde testdocumenten voor de zeven vereiste types;
+   kies waar mogelijk O, een ongevalideerde pakbon en een klant met
+   onbetaalde betaalregels. Gebruik V12 Scherm **niet**. Zoek sleutels en
+   aantallen voor de 7-1 werklijst met de lees-only kandidaatzoeker:
+
+   ```powershell
+   & 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\7-documenten-kandidaten.p" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
+   ```
+
+   Neem per vereist type één van de getoonde kandidaten. Laat `-ProformaNr`
+   en `-AflevernotaNr` weg als er geen fixtures zijn; voeg ze anders toe met
+   respectievelijk `proforma.facnr` en `levering.bonnr`. Aanmaning gebruikt
+   `klant.klnr`, offerte beide sleutels.
+
+   ```powershell
+   .\scripts\pilots\Run-DocumentenReadOnlyPilot.ps1 `
+     -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml' `
+     -Offnr <offnr> -Versie <versie> -Bonnr <bonnr> -Paknr <paknr> `
+     -Facnr <facnr> -Ordnr <ordnr> -AanmaningKlnr <klnr> -AfkeurRapnr <rapnr> `
+     -OutputDirectory 'C:\Users\Marc\luna-documenten-bewijs'
+   ```
+
+   Voor weggelaten types bevestigen beide NO-LOCK-snapshots dat sleutel
+   `999999999` niet bestaat. De pilot vereist daarna JSON HTTP 404 voor
+   preview en PDF en schrijft `geen fixture op 4500` in `summary.txt`.
+5. Verwacht één PDF per opgegeven document (zeven tot negen), de eventuele
+   JSON 404-responsen en een leeg `diff.txt` tussen `before.txt` en
+   `after.txt` (25 tabellen, geselecteerde documenten en gekoppelde
+   regels/klanten/leveranciers/artikelen; geen integrale DB-checksum).
+   Login maakt een sessie **vóór** de eerste snapshot. Open de PDF's in een
+   viewer en controleer daadwerkelijk de inhoud, en toon de frontend tegen
+   deze PASOE. Publiceer geen echte klant- of betaalgegevens. Verifieer
+   de GET-contracten via Bruno met dezelfde fixtures. Bij een onverwacht
+   verschil, compilefout of ontbrekende route: stop; wijzig geen fixtures.
+6. Na bewijs: herstel de vorige mapping in overleg met de operator en
+   deploy de afgesproken build terug vanuit de aparte main-worktree;
+   controleer opnieuw `/web/test`.
+
+### Afgesproken eindrun (run4, één Local Hands-opdracht)
+
+Wacht tot de labels-test en andere MarcTest-operators het venster hebben
+vrijgegeven. Start in Git Bash op LH-BART, met Windows PowerShell 5.1 en
+Node.js en `npx.cmd` op PATH (de runner gebruikt Bruno CLI v4.4.0):
+
+```bash
+powershell.exe -NoProfile -Command '$ErrorActionPreference = "Stop"; Set-Location "C:\Users\Marc\docs-wt"; if (@(git status --porcelain).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw "Expected clean docs-wt" }; git fetch origin devin/1796832638-documenten-printen; if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }; git switch --detach FETCH_HEAD; if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }; & ".\scripts\pilots\Run-DocumentenFinalLive.ps1" -ExclusiveMarcTestWindow'
+```
+
+Gebruik `-RunName run5` als `run4` al bestaat. De run hergebruikt de
+sleutels uit de privé-JSON van `docs-bewijs\run3`.
+Een bestaande factuur met korting, Recupel en voorschot wordt indien gevonden
+aan dezelfde snapshot toegevoegd en in beide prijslayouts getest. Bruno
+draait vóór de tweede snapshot; alleen de eerder bevestigde afwezige
+fixtures mogen 404 geven. De bestaande login maakt vooraf een sessietoken;
+de vergelijking geldt voor de document-GETs en de 25 gesnapshotte tabellen.
+`run4` bevat de onbewerkte werklijst/preview-JSON,
+PDF's, snapshots en het Bruno-rapport zonder headers en bodies. De tijdelijke
+handler wordt hersteld zonder extra restart; de gedocumenteerde commit blijft
+geladen. Behandel `run4` als privé en kopieer geen instellingenback-up mee.
+
 Gebruik deze bestanden alleen op LH-BART met LunaNew **testpoort 4500**. Start
 de PowerShell-pilots zonder `-RunApprovedWrite` voor de alleen-lezen preflight.
 Elke pilot zoekt zijn ABL-snapshot naast het script via `$PSScriptRoot` en

@@ -1,0 +1,25 @@
+meta {
+  name: aflevernota herdruk
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/aflevernota/{{aflevernotaNummer}}/herdruk
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.mediaType: eq application/pdf
+}
+
+docs {
+  `{"mediaType":"application/pdf","bestandsnaam":"aflevernota-123.pdf","base64":"JVBERi0xLjQK…"}`
+}
