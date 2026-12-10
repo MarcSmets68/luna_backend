@@ -264,7 +264,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
                     dDatum = proforma.datum
                     cPrintCode = "Proforma":u
                     cMunt = proforma.munt
-                    dNetto = proforma.n-bedrag - proforma.kort-bedrag
+                    dNetto = proforma.n-bedrag
                     dTotaal = proforma.b-bedrag
                     dVoorschot = proforma.voorschot
                     dTeBetalen = proforma.totaal
@@ -291,7 +291,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
                     cStempel = factuur.stempel
                     dDatum = factuur.datum
                     cMunt = factuur.munt
-                    dNetto = factuur.n-bedrag - factuur.kort-bedrag
+                    dNetto = factuur.n-bedrag
                     dTotaal = factuur.b-bedrag
                     dVoorschot = factuur.voorschot
                     dTeBetalen = factuur.totaal
