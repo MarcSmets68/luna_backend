@@ -21,7 +21,10 @@ if (-not $ExclusiveMarcTestWindow -or $env:COMPUTERNAME -ine 'LH-BART' -or
     $PSScriptRoot -ine (Join-Path $worktree 'scripts\pilots')) {
     throw 'Run from docs-wt on LH-BART only after MarcTest has been released and the exclusive window agreed.'
 }
-if (Test-Path -LiteralPath $evidence) { throw "$RunName already exists; do not overwrite evidence." }
+$lakBaselinePath = Join-Path $root "$RunName-lakproductie-before.json"
+if ((Test-Path -LiteralPath $evidence) -or (Test-Path -LiteralPath $lakBaselinePath)) {
+    throw "$RunName already has evidence; choose another run name."
+}
 $null = Get-Command npx.cmd -CommandType Application
 foreach ($file in @($credential, (Join-Path $run3 'deployment.txt'), (Join-Path $run3 'summary.txt'))) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required file not found: $file" }
@@ -160,8 +163,48 @@ $candidate = Select-String -LiteralPath $candidateLog -Pattern '^\s*DOCUMENTEN_T
 if ($candidate) { $fixtures.ExtraFacnr = [int]$candidate.Matches[0].Groups[1].Value }
 else { Write-Host 'No invoice with discount, Recupel and advance found on 4500; targeted coverage is offline only.' }
 
+function Save-LakproductieEncoding([hashtable]$Headers, [string]$Path) {
+    $response = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/web/lakproduktie' -Headers $Headers `
+        -Method Get -UseBasicParsing -TimeoutSec 90 -MaximumRedirection 0
+    if ($response.StatusCode -ne 200 -or $response.Headers['Content-Type'] -notmatch '^application/json(?:\s*;|$)') {
+        throw 'Expected HTTP 200 JSON from GET /web/lakproduktie.'
+    }
+    $body = $response.RawContentStream.ToArray()
+    [IO.File]::WriteAllBytes($Path, $body)
+    $strictUtf8 = [Text.UTF8Encoding]::new($false, $true)
+    $raw = $strictUtf8.GetString($body)
+    $data = ConvertFrom-Json -InputObject $raw
+    if ($null -eq $data.items) { throw 'Expected a Lakproductie items array.' }
+    $dot = [string][char]0x00B7
+    $brokenDot = [string][char]0x00C2 + $dot
+    $labels = @($data.items | ForEach-Object { $_.groepeerKleur })
+    [pscustomobject]@{
+        HasMiddleDot = @($labels -like "* $dot *").Count -gt 0
+        HasMojibake = $raw.Contains([char]0x00C3) -or $raw -match '\\u00c3' -or @($labels -like "*$brokenDot*").Count -gt 0
+    }
+}
+
 $backup = Join-Path $root ("$RunName-openedge-{0}.bak" -f [guid]::NewGuid())
 $pending = "$properties-docs-$([guid]::NewGuid())"
+$test = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/web/test' -Method Get -UseBasicParsing -TimeoutSec 10 -MaximumRedirection 0
+if ($test.database -cne 'LunaNew' -or $test.databaseConnected -isnot [bool] -or -not $test.databaseConnected) {
+    throw 'MarcTest baseline is not connected to LunaNew; no changes made.'
+}
+$lakCredential = Import-Clixml -LiteralPath $credential
+if ($lakCredential -isnot [PSCredential]) { throw 'Expected a DPAPI-encrypted PSCredential.' }
+try {
+    $loginJson = @{ kode = $lakCredential.UserName; password = $lakCredential.GetNetworkCredential().Password } | ConvertTo-Json -Compress
+    $login = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/web/login' -Method Post -UseBasicParsing `
+        -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($loginJson)) -TimeoutSec 20 -MaximumRedirection 0
+    if ([string]::IsNullOrWhiteSpace($login.token)) { throw 'Empty authentication token.' }
+    $lakHeaders = @{ Accept = 'application/json'; 'X-Auth-Token' = $login.token }
+} catch {
+    throw 'MarcTest baseline login failed; no changes made.'
+} finally {
+    Remove-Variable -Name lakCredential, loginJson, login -ErrorAction SilentlyContinue
+}
+$lakBefore = Save-LakproductieEncoding -Headers $lakHeaders -Path $lakBaselinePath
+
 $original = [Convert]::ToBase64String($bytes)
 try {
     if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($properties)) -cne $original) {
@@ -192,6 +235,13 @@ try {
     }
     [IO.File]::WriteAllText((Join-Path $evidence 'deployed-commit.txt'), "$sha`r`n", $utf8)
     Get-Content -LiteralPath (Join-Path $evidence 'summary.txt') | Where-Object { $_ -match 'Bruno:|factuur-totalen-|WinAnsi:' }
+    Move-Item -LiteralPath $lakBaselinePath -Destination (Join-Path $evidence 'lakproductie-before.json')
+    $lakAfter = Save-LakproductieEncoding -Headers $lakHeaders -Path (Join-Path $evidence 'lakproductie-after.json')
+    $lakSummary = "Lakproductie GET: middle dot before/after=$($lakBefore.HasMiddleDot)/$($lakAfter.HasMiddleDot); mojibake before/after=$($lakBefore.HasMojibake)/$($lakAfter.HasMojibake)."
+    [IO.File]::WriteAllText((Join-Path $evidence 'lakproductie-encoding.txt'), "$lakSummary`r`n", $utf8)
+    Write-Host $lakSummary
+    if ($lakAfter.HasMojibake) { throw 'Mojibake found in the post-deploy Lakproductie response.' }
+    if (-not $lakAfter.HasMiddleDot) { throw 'Lakproductie returned no middle-dot grouping label; the encoding probe is inconclusive.' }
     $strictUtf8 = [Text.UTF8Encoding]::new($false, $true)
     foreach ($file in Get-ChildItem -LiteralPath $evidence -Filter '*-preview.json' -File) {
         $content = [IO.File]::ReadAllText($file.FullName, $strictUtf8)
@@ -206,5 +256,6 @@ try {
     }
     Write-Host 'Encoding: no U+00C3 in saved preview JSON; French quote labels retain their accents.'
 } finally {
+    Remove-Variable -Name lakHeaders -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
 }

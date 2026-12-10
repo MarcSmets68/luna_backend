@@ -84,7 +84,7 @@ Node.js en `npx.cmd` op PATH (de runner gebruikt Bruno CLI v4.4.0):
 powershell.exe -NoProfile -Command '$ErrorActionPreference = "Stop"; Set-Location "C:\Users\Marc\docs-wt"; if (@(git status --porcelain).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw "Expected clean docs-wt" }; git fetch origin devin/1796891499-documenten-encoding; if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }; git switch --detach FETCH_HEAD; if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }; & ".\scripts\pilots\Run-DocumentenFinalLive.ps1" -ExclusiveMarcTestWindow'
 ```
 
-Kies met `-RunName` een nieuwe map als `run5` al bestaat. De run hergebruikt de
+Kies met `-RunName` een nieuwe naam als er al bewijs voor `run5` bestaat. De run hergebruikt de
 sleutels uit de privé-JSON van `docs-bewijs\run3`.
 Een bestaande factuur met korting, Recupel en voorschot wordt indien gevonden
 aan dezelfde snapshot toegevoegd en in beide prijslayouts getest. Bruno
@@ -93,7 +93,15 @@ fixtures mogen 404 geven. De bestaande login maakt vooraf een sessietoken;
 de vergelijking geldt voor de document-GETs en de 25 gesnapshotte tabellen.
 `run5` bevat de onbewerkte werklijst/preview-JSON, PDF's, snapshots en het
 Bruno-rapport zonder headers en bodies. De runner controleert de Franse
-accenten in de preview en laat handler38 permanent staan. Bij een nieuwe
+accenten in de preview. Als extra controle bewaart hij de JSON van GET
+`/web/lakproduktie` vóór en na de deploy en vergelijkt hij de aanwezigheid
+van het middenpunt in `groepeerKleur` en van mojibake. Deze GET kan de
+bestandscache vullen, maar schrijft niet naar de database; de extra login
+maakt vóór de vergelijking een sessietoken. Het middenpunt wordt in ABL via
+`CHR(183)` gemaakt en de GET kan bestaande cachedata teruggeven. Dit is dus
+een regressiecontrole van de weergave, geen tweede test van UTF-8-bronliterals.
+
+De runner laat handler38 permanent staan. Bij een nieuwe
 mapping blijft de originele instellingenback-up buiten de bewijsmap bewaard.
 Behandel `run5` als privé en kopieer geen instellingenback-up mee.
 
