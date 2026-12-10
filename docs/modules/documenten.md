@@ -68,8 +68,8 @@ gerapporteerd voor cutoverreconciliatie; houd finalisatiewrites breed uit
 tot dit is beoordeeld. De bestaande annulering en lijnverwijdering van
 verwerkte bons gebruiken `bonlijn.gereserv`, niet de door deze actie
 geboekte `te-leveren`. Daarom is hun tegenboeking niet gegarandeerd
-symmetrisch voor een via deze actie verwerkte bon. De bestaande generieke
-`PUT /web/bon/{bonnr}` met een expliciete stempelwijziging is niet deze
-finalisatieactie en boekt alleen `klant.besteld`, geen artikeltellers.
+symmetrisch voor een via deze actie verwerkte bon. Generieke
+`PUT /web/bon/{bonnr}` weigert O → V/B/D met HTTP 409 en verwijst naar
+`POST /web/documenten/orderbevestiging/{bonnr}/definitief`.
 Gebruik V12 Scherm nooit op gedeelde 4500-fixtures. Labels, dispatch en
 opslag maken geen deel uit van deze actie.

@@ -41,6 +41,7 @@ script:post-response {
   });
   const klant = "/klant/" + res.body.klnr;
   let bon;
+  let openBon;
   const lines = [];
   const assertBesteld = async (expected, step) => {
     const { data } = await api.get(klant + "/uitgebreid");
@@ -54,20 +55,41 @@ script:post-response {
     const { data: created } = await api.post("/bon", {
       type: "TEST", klnr: res.body.klnr, munt: "EUR", bedrag: 999
     });
-    bon = "/bon/" + created.bonnr;
+    openBon = "/bon/" + created.bonnr;
     if (created.stempel !== "O") throw new Error("Expected a new bon in status O");
     await assertBesteld(7, "header created");
 
-    for (const bedrag of [12.5, 20.5]) {
-      const { data: line } = await api.post(bon + "/lijn", {
-        bedrag, teLeveren: 2, vprijs: 5, korting: 10
-      });
-      lines.push(bon + "/lijn/" + line.lijnnr);
-    }
+    const addLines = async (path) => {
+      for (const bedrag of [12.5, 20.5]) {
+        const { data: line } = await api.post(path + "/lijn", {
+          bedrag, teLeveren: 2, vprijs: 5, korting: 10
+        });
+        lines.push(path + "/lijn/" + line.lijnnr);
+      }
+    };
+    await addLines(openBon);
     await assertBesteld(7, "lines saved on open bon");
 
-    await api.put(bon, { stempel: "V", bedrag: 999 });
-    await assertBesteld(40, "O to V");
+    const finalise = "/web/documenten/orderbevestiging/" + created.bonnr + "/definitief";
+    for (const stempel of ["V", "B", "D"]) {
+      const rejected = await api.put(openBon, { stempel, naam: "Niet opslaan" },
+        { validateStatus: () => true });
+      if (rejected.status !== 409 || !rejected.data.error?.message?.includes(finalise)) {
+        throw new Error("O to " + stempel + " must return 409 and point to " + finalise);
+      }
+      const { data: open } = await api.get(openBon);
+      if (open.stempel !== "O" || open.naam !== created.naam) {
+        throw new Error("The rejected finalisation must leave the header unchanged");
+      }
+      await assertBesteld(7, "rejected O to " + stempel);
+    }
+
+    const { data: processed } = await api.post("/bon", {
+      type: "TEST", stempel: "V", klnr: res.body.klnr, munt: "EUR"
+    });
+    bon = "/bon/" + processed.bonnr;
+    await addLines(bon);
+    await api.put(klant + "/uitgebreid", { besteld: 40 });
     await api.put(bon, { stempel: "V" });
     await api.put(bon, { stempel: "B" });
     await assertBesteld(40, "repeat/update processed status");
@@ -89,14 +111,17 @@ script:post-response {
   } finally {
     for (const line of lines) await api.delete(line);
     if (bon) await api.delete(bon);
+    if (openBon) await api.delete(openBon);
     await api.delete(klant);
   }
 }
 
 docs {
-  Test database only. Creates and removes its own customer, bon and lines.
-  Assumes the standard EUR rate of 1. Books the stored line amounts once
-  on processing, not the submitted header amount or the delivery quantity.
+  Test database only. Creates and removes its own customer, bons and lines.
+  Direct PUT from O to V, B or D is rejected without changing the header
+  or klant.besteld. The error points to the separate finalisation endpoint.
+  A separate V fixture verifies existing processed-status and cancellation
+  behaviour without enabling finalisation writes. Assumes a EUR rate of 1.
   Rejects changing a processed bon's customer, even if the update sets it to O.
   Cancellation subtracts the legacy value of the undelivered quantity,
   including the line discount, rather than the saved line amounts.

@@ -978,10 +978,10 @@ via this API on create/update: `bonnr` is assigned server-side, and
 (not yet exposed here). Sending them in a POST/PUT body is accepted but has
 no effect - the response always reflects the server-computed values.
 
-`POST /web/bon` creates only the header. After the lines are saved, a
-`PUT /web/bon/{bonnr}` that moves `stempel` from `O` to `V`, `B` or `D`
-adds the sum of the saved line amounts to `klant.besteld`, converted using
-the bon's currency. Repeating the processed status does not book it again.
+`POST /web/bon` creates only the header. After the lines are saved, use
+`POST /web/documenten/orderbevestiging/{bonnr}/definitief` to finalise an
+open bon and book its counters. `PUT /web/bon/{bonnr}` rejects a direct
+`stempel` change from `O` to `V`, `B` or `D` with HTTP 409.
 Cancellation keeps the legacy formula: it subtracts the currency-converted
 sum of `te-leveren * vprijs * (1 - korting / 100)` for non-delivered,
 non-held lines.

@@ -316,7 +316,6 @@ CLASS Luna.BusinessLogic.BonBE:
             CREATE bon.
             ASSIGN bon.bonnr = iNewBonnr.
 
-            /* UpdateBon books klant.besteld after the lines have been saved. */
             ApplyFields( INPUT poBody, BUFFER bon ).
 
             CREATE ttBon.
@@ -332,7 +331,8 @@ CLASS Luna.BusinessLogic.BonBE:
                  are changed (partial update); `bonnr`/`bedrag`/`btw` are never
                  written here - see ApplyFields.
         Errors : AppError code 404 - bonnr not found.
-                 AppError code 409 - customer changed on a non-open bon.
+                 AppError code 409 - customer changed on a non-open bon,
+                 or an open bon is being moved to V, B or D.
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateBon( INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject ):
 
@@ -358,7 +358,9 @@ CLASS Luna.BusinessLogic.BonBE:
                     SUBSTITUTE("Customer cannot be changed on bon &1 unless its status is 'O'":u, piBonnr), 409).
 
             IF cOldStempel EQ "O":u AND LOOKUP(bon.stempel, "V,B,D":u) GT 0 THEN
-                AdjustKlantBesteld( BUFFER bon, INPUT SumNettoBonlijnen(piBonnr), INPUT 1 ).
+                UNDO, THROW NEW Progress.Lang.AppError(
+                    SUBSTITUTE("Maak de orderbevestiging definitief via POST /web/documenten/orderbevestiging/&1/definitief.":u,
+                        piBonnr), 409).
 
             CREATE ttBon.
             CopyToTt( BUFFER bon, BUFFER ttBon ).
@@ -710,27 +712,6 @@ CLASS Luna.BusinessLogic.BonBE:
 
             ReleaseReservationForLijn( BUFFER bonlijn, BUFFER pbBon ).
         END.
-
-    END METHOD.
-
-    /*------------------------------------------------------------------------------
-        Purpose: Sums the persisted net line amounts
-                 (ws-nettofac in the normal LstBon.p save path).
-    ------------------------------------------------------------------------------*/
-    METHOD PRIVATE DECIMAL SumNettoBonlijnen( INPUT piBonnr AS INTEGER ):
-
-        DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
-
-        FOR EACH bonlijn NO-LOCK WHERE bonlijn.bonnr EQ piBonnr:
-            FIND CURRENT bonlijn SHARE-LOCK NO-WAIT NO-ERROR.
-            IF LOCKED bonlijn THEN
-                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
-            IF NOT AVAILABLE bonlijn THEN NEXT.
-            IF bonlijn.bonnr NE piBonnr THEN NEXT.
-            dNetto = dNetto + bonlijn.bedrag.
-        END.
-
-        RETURN dNetto.
 
     END METHOD.
 
