@@ -123,11 +123,11 @@ function Read-Snapshot([string]$Name) {
         if ($process.ExitCode -ne 0 -or $err.Result.Trim() -or @($lines -ceq 'ETIKET_SNAPSHOT_OK').Count -ne 1) {
             throw "ABL snapshot failed; no retry. $($err.Result.Trim()) $($out.Result.Trim())"
         }
-        foreach ($name in @('artikel', 'btw-kode', 'syspara', 'ordlijn', 'bon', 'bonlijn', 'order', 'art-subcodes', 'gebruiker')) {
-            $table = [regex]::Escape($name)
+        foreach ($tableName in @('artikel', 'btw-kode', 'syspara', 'ordlijn', 'bon', 'bonlijn', 'order', 'art-subcodes', 'gebruiker')) {
+            $table = [regex]::Escape($tableName)
             if (@($lines -cmatch "^$table\.count=\d+$").Count -ne 1 -or
                 @($lines -cmatch "^$table\.sha1=(?:-|[a-fA-F0-9]{40})$").Count -ne 1) {
-                throw "Missing snapshot evidence for $name."
+                throw "Missing snapshot evidence for $tableName."
             }
         }
         foreach ($key in @('authenticationToken.count', '_TableStat.rows', '_TableStat.create', '_TableStat.update', '_TableStat.delete')) {
