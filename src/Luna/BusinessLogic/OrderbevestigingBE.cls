@@ -311,55 +311,59 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
 
+        DEFINE BUFFER bBon FOR bon.
+        DEFINE BUFFER bKlant FOR klant.
+        DEFINE BUFFER bArtikel FOR artikel.
+
         RequireWrites().
-        DO FOR bon, klant, artikel TRANSACTION:
-            FIND bon WHERE bon.bonnr EQ piBonnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
-            IF LOCKED bon THEN UNDO, THROW NEW AppError("Bon is in gebruik. Lees de bon opnieuw.":u, 409).
-            IF NOT AVAILABLE bon THEN UNDO, THROW NEW AppError("Bon niet gevonden.":u, 404).
-            IF bon.stempel NE "O":u THEN
+        DO FOR bBon, bKlant, bArtikel TRANSACTION:
+            FIND bBon WHERE bBon.bonnr EQ piBonnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bBon THEN UNDO, THROW NEW AppError("Bon is in gebruik. Lees de bon opnieuw.":u, 409).
+            IF NOT AVAILABLE bBon THEN UNDO, THROW NEW AppError("Bon niet gevonden.":u, 404).
+            IF bBon.stempel NE "O":u THEN
                 UNDO, THROW NEW AppError("De orderbevestiging is niet meer open. Lees de bon opnieuw.":u, 409).
 
             ReadLijnen(piBonnr, TRUE).
-            FIND klant WHERE klant.klnr EQ bon.klnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
-            IF LOCKED klant THEN UNDO, THROW NEW AppError("Klant is in gebruik. Lees de bon opnieuw.":u, 409).
-            IF NOT AVAILABLE klant THEN UNDO, THROW NEW AppError("Klant van de bon bestaat niet.":u, 409).
-            dDelta = Bereken(BUFFER bon, TRUE).
+            FIND bKlant WHERE bKlant.klnr EQ bBon.klnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bKlant THEN UNDO, THROW NEW AppError("Klant is in gebruik. Lees de bon opnieuw.":u, 409).
+            IF NOT AVAILABLE bKlant THEN UNDO, THROW NEW AppError("Klant van de bon bestaat niet.":u, 409).
+            dDelta = Bereken(BUFFER bBon, TRUE).
             PlanArtikelen().
 
             FOR EACH ttArtikel BY ttArtikel.artnr:
-                FIND artikel WHERE artikel.artnr EQ ttArtikel.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
-                IF LOCKED artikel OR NOT AVAILABLE artikel THEN
+                FIND bArtikel WHERE bArtikel.artnr EQ ttArtikel.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bArtikel OR NOT AVAILABLE bArtikel THEN
                     UNDO, THROW NEW AppError("Artikel is gewijzigd of in gebruik. Lees de bon opnieuw.":u, 409).
-                IF artikel.stock NE TRUE OR artikel.soort NE ttArtikel.samengesteld THEN
+                IF bArtikel.stock NE TRUE OR bArtikel.soort NE ttArtikel.samengesteld THEN
                     UNDO, THROW NEW AppError("Artikelsamenstelling werd gewijzigd. Lees de bon opnieuw.":u, 409).
             END.
             IF pcApproval NE "" AND pcApproval NE ? THEN DO:
-                oEvidence = Evidence(BUFFER bon, BUFFER klant, dDelta).
+                oEvidence = Evidence(BUFFER bBon, BUFFER bKlant, dDelta).
                 IF oEvidence:GetCharacter("approval":u) NE pcApproval THEN
                     UNDO, THROW NEW AppError("De bon wijkt af van de goedgekeurde testmomentopname.":u, 409).
             END.
             FOR EACH ttArtikel BY ttArtikel.artnr:
-                FIND artikel WHERE artikel.artnr EQ ttArtikel.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
-                IF LOCKED artikel OR NOT AVAILABLE artikel THEN
+                FIND bArtikel WHERE bArtikel.artnr EQ ttArtikel.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bArtikel OR NOT AVAILABLE bArtikel THEN
                     UNDO, THROW NEW AppError("Artikel is gewijzigd of in gebruik. Lees de bon opnieuw.":u, 409).
-                BerekenBesteltellers(BUFFER artikel, TRUE, OUTPUT dBesteld, OUTPUT dPbesteld).
-                ASSIGN artikel.besteld-kl = dBesteld artikel.pbesteld-kl = dPbesteld.
+                BerekenBesteltellers(BUFFER bArtikel, TRUE, OUTPUT dBesteld, OUTPUT dPbesteld).
+                ASSIGN bArtikel.besteld-kl = dBesteld bArtikel.pbesteld-kl = dPbesteld.
             END.
-            ASSIGN klant.besteld = klant.besteld + dDelta
-                   bon.stempel = ttBon.stempel
-                   bon.n-bedrag = ttBon.n-bedrag bon.recupel-bedrag = ttBon.recupel-bedrag
-                   bon.kort-bedrag = ttBon.kort-bedrag bon.a-bedrag = ttBon.a-bedrag
-                   bon.b-bedrag = ttBon.b-bedrag bon.voorschot = ttBon.voorschot
-                   bon.kvk-bedrag = ttBon.kvk-bedrag bon.tot-btw = ttBon.tot-btw
-                   bon.n-bedrag2 = ttBon.n-bedrag2 bon.recupel-bedrag2 = ttBon.recupel-bedrag2
-                   bon.b-bedrag2 = ttBon.b-bedrag2 bon.kvk-bedrag2 = ttBon.kvk-bedrag2.
-            DO i = 1 TO EXTENT(bon.btwkode):
-                ASSIGN bon.btwkode[i] = ttBon.btwkode[i] bon.btwtekst[i] = ttBon.btwtekst[i]
-                       bon.btwbasis[i] = ttBon.btwbasis[i] bon.btwbedrag[i] = ttBon.btwbedrag[i].
+            ASSIGN bKlant.besteld = bKlant.besteld + dDelta
+                   bBon.stempel = ttBon.stempel
+                   bBon.n-bedrag = ttBon.n-bedrag bBon.recupel-bedrag = ttBon.recupel-bedrag
+                   bBon.kort-bedrag = ttBon.kort-bedrag bBon.a-bedrag = ttBon.a-bedrag
+                   bBon.b-bedrag = ttBon.b-bedrag bBon.voorschot = ttBon.voorschot
+                   bBon.kvk-bedrag = ttBon.kvk-bedrag bBon.tot-btw = ttBon.tot-btw
+                   bBon.n-bedrag2 = ttBon.n-bedrag2 bBon.recupel-bedrag2 = ttBon.recupel-bedrag2
+                   bBon.b-bedrag2 = ttBon.b-bedrag2 bBon.kvk-bedrag2 = ttBon.kvk-bedrag2.
+            DO i = 1 TO EXTENT(bBon.btwkode):
+                ASSIGN bBon.btwkode[i] = ttBon.btwkode[i] bBon.btwtekst[i] = ttBon.btwtekst[i]
+                       bBon.btwbasis[i] = ttBon.btwbasis[i] bBon.btwbedrag[i] = ttBon.btwbedrag[i].
             END.
             oResult = NEW JsonObject().
             oResult:Add("bonnr":u, piBonnr).
-            oResult:Add("stempel":u, bon.stempel).
+            oResult:Add("stempel":u, bBon.stempel).
         END.
         RETURN oResult.
     END METHOD.
