@@ -1,8 +1,9 @@
 ﻿#requires -Version 5.1
 [CmdletBinding(DefaultParameterSetName = 'Read')]
 param(
-    [Parameter(Mandatory)][string]$EvidenceDirectory,
-    [string]$CredentialFile = 'C:\Users\Marc\.luna-pilot-cred.xml'
+    [Parameter(Mandatory, ParameterSetName = 'Read')][string]$EvidenceDirectory,
+    [Parameter(Mandatory, ParameterSetName = 'Resume')][string]$ResumeEvidenceDirectory,
+    [Parameter(ParameterSetName = 'Read')][string]$CredentialFile = 'C:\Users\Marc\.luna-pilot-cred.xml'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,34 +13,50 @@ $frontend = 'C:\Users\Marc\etiket-fe-wt'
 $envFile = 'C:\LunaWEB - Workspace\luna_backend\scripts\luna-env.local'
 $prowin = 'C:\Progress\OpenEdge\bin\prowin.exe'
 $utf8 = [Text.UTF8Encoding]::new($false)
-$root = [IO.Path]::GetFullPath($EvidenceDirectory)
+$resume = $PSCmdlet.ParameterSetName -eq 'Resume'
+$root = [IO.Path]::GetFullPath($(if ($resume) { $ResumeEvidenceDirectory } else { $EvidenceDirectory }))
+$modes = @('artikel-met', 'artikel-zonder', 'prijs-met', 'prijs-zonder', 'doos')
 if ($backend -ine 'C:\Users\Marc\pilots-wt') { throw 'Use the dedicated backend worktree at C:\Users\Marc\pilots-wt.' }
 foreach ($checkout in @($backend, $frontend, 'C:\LunaWEB - Workspace', 'C:\actions-runner')) {
     if (($root.TrimEnd('\') + '\').StartsWith(($checkout + '\'), [StringComparison]::OrdinalIgnoreCase)) {
         throw 'EvidenceDirectory must be outside the worktrees, workspace and runner.'
     }
 }
-foreach ($file in @($CredentialFile, $envFile, $prowin, (Join-Path $frontend 'package-lock.json'))) {
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required file missing: $file" }
-}
+if (-not (Test-Path -LiteralPath $prowin -PathType Leaf)) { throw "Required file missing: $prowin" }
 if (-not (Test-Path -LiteralPath 'O:\LunaV12' -PathType Container)) { throw 'O:\LunaV12 is not mapped for this user.' }
-$node = (Get-Command node.exe -ErrorAction Stop).Source
-$npm = (Get-Command npm.cmd -ErrorAction Stop).Source
 $backendHead = (& git -C $backend rev-parse --short HEAD)
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify backend HEAD.' }
-$frontendHead = (& git -C $frontend rev-parse --short=7 HEAD)
-if ($LASTEXITCODE -ne 0 -or $frontendHead -ne 'aec6951') { throw 'Expected frontend worktree at aec6951.' }
-if (Test-Path -LiteralPath (Join-Path $backend 'scripts\luna-env.local')) { throw 'Unexpected local env in the pilot worktree.' }
-$credential = Import-Clixml -LiteralPath $CredentialFile
-if ($credential -isnot [PSCredential]) { throw 'Expected a DPAPI-encrypted PSCredential.' }
-$root = (New-Item -ItemType Directory -Path $root -Force).FullName
-$run = (New-Item -ItemType Directory -Path (Join-Path $root ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')))).FullName
+$frontendHead = $null
+$webRaw = $null
+$stampName = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
+if ($resume) {
+    $webRaw = Join-Path $root 'private'
+    foreach ($mode in $modes) {
+        if (-not (Test-Path -LiteralPath (Join-Path $webRaw "nieuw-$mode.pdf") -PathType Leaf)) {
+            throw "Missing captured browser PDF in ${webRaw}: nieuw-$mode.pdf."
+        }
+    }
+    $stampName = "resume-v12-$stampName"
+} else {
+    foreach ($file in @($CredentialFile, $envFile, (Join-Path $frontend 'package-lock.json'))) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required file missing: $file" }
+    }
+    $node = (Get-Command node.exe -ErrorAction Stop).Source
+    $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
+    $frontendHead = (& git -C $frontend rev-parse --short=7 HEAD)
+    if ($LASTEXITCODE -ne 0 -or $frontendHead -ne 'aec6951') { throw 'Expected frontend worktree at aec6951.' }
+    if (Test-Path -LiteralPath (Join-Path $backend 'scripts\luna-env.local')) { throw 'Unexpected local env in the pilot worktree.' }
+    $credential = Import-Clixml -LiteralPath $CredentialFile
+    if ($credential -isnot [PSCredential]) { throw 'Expected a DPAPI-encrypted PSCredential.' }
+    $root = (New-Item -ItemType Directory -Path $root -Force).FullName
+}
+$run = (New-Item -ItemType Directory -Path (Join-Path $root $stampName)).FullName
 $raw = (New-Item -ItemType Directory -Path (Join-Path $run 'private')).FullName
 $share = (New-Item -ItemType Directory -Path (Join-Path $run 'share')).FullName
+if (-not $resume) { $webRaw = $raw }
 $notes = [Collections.Generic.List[string]]::new()
 $phase = 'setup'
 $outcome = 'failed'
-$server = $null
 $oldDlc = $env:DLC
 $oldWrites = $env:ONTVANGST_PICK_WRITES_ENABLED
 
@@ -303,6 +320,15 @@ function Initialize-PdfRenderer {
         $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetParameters().Count -eq 1 -and
         $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
     }
+    $script:actionAsTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsTask' -and -not $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and
+        $_.GetParameters()[0].ParameterType.FullName -eq 'Windows.Foundation.IAsyncAction'
+    }
+    $script:asReadStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1 -and
+        $_.GetParameters()[0].ParameterType.FullName -eq 'Windows.Storage.Streams.IInputStream'
+    }
+    if (-not $asTask -or -not $actionAsTask -or -not $asReadStream) { throw 'Required Windows Runtime PDF adapters were not found.' }
 }
 
 function Receive-WinRt($Operation, [type]$ResultType) {
@@ -311,8 +337,8 @@ function Receive-WinRt($Operation, [type]$ResultType) {
     return $task.Result
 }
 
-function Convert-Pdf([string]$Name) {
-    $path = Join-Path $raw "$Name.pdf"
+function Convert-Pdf([string]$Name, [string]$SourceDirectory = $raw) {
+    $path = Join-Path $SourceDirectory "$Name.pdf"
     $file = Receive-WinRt ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
     $pdf = Receive-WinRt ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
     if ($pdf.PageCount -ne 1) { throw "$Name PDF has $($pdf.PageCount) pages; expected one." }
@@ -323,9 +349,11 @@ function Convert-Pdf([string]$Name) {
         $options = [Windows.Data.Pdf.PdfPageRenderOptions]::new()
         $options.DestinationWidth = [uint32][Math]::Round($size.Width * 203 / 96)
         $options.DestinationHeight = [uint32][Math]::Round($size.Height * 203 / 96)
-        $task = [System.WindowsRuntimeSystemExtensions]::AsTask($page.RenderToStreamAsync($stream, $options))
+        $render = $page.RenderToStreamAsync($stream, $options)
+        $task = $actionAsTask.Invoke($null, (,$render))
         if (-not $task.Wait(30000)) { throw 'Windows PDF rendering timed out.' }
-        $source = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream.GetInputStreamAt(0))
+        $inputStream = $stream.GetInputStreamAt(0)
+        $source = $asReadStream.Invoke($null, (,$inputStream))
         try {
             $image = [Drawing.Image]::FromStream($source)
             try { $image.Save((Join-Path $raw "$Name.png"), [Drawing.Imaging.ImageFormat]::Png) } finally { $image.Dispose() }
@@ -419,12 +447,9 @@ function Invoke-V12([string]$Mode) {
     }
 }
 
-try {
-    Initialize-PdfRenderer
-    if (-not (Get-Printer -Name 'Bullzip PDF Printer' -ErrorAction SilentlyContinue)) { throw 'Bullzip PDF Printer is not installed.' }
-    $env:DLC = 'C:\Progress\OpenEdge'
+function Invoke-MarcTestEvidence {
     $env:ONTVANGST_PICK_WRITES_ENABLED = 'false'
-    $phase = 'frontend dependencies'
+    $script:phase = 'frontend dependencies'
     Push-Location -LiteralPath $frontend
     try {
         $npmProcesses = @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -match 'npm-cli\.js"?\s+ci(?:\s|$)' })
@@ -437,9 +462,9 @@ try {
     } finally { Pop-Location }
     $driver = Install-BrowserDriver
 
-    $phase = 'backend compile'
+    $script:phase = 'backend compile'
     Invoke-LoggedChild 'compile' (Join-Path $backend 'scripts\compile.ps1') @('-BackendRoot', $backend)
-    $phase = 'wait for CI, then deploy'
+    $script:phase = 'wait for CI, then deploy'
     Wait-CiIdle
     if (Test-CiActive) { throw 'CI worker acquired LH-BART just before restart; no redeploy attempted.' }
     Invoke-LoggedChild 'restart' (Join-Path $backend 'scripts\RestartMarcDev.ps1') @('-BuildPath', (Join-Path $backend 'build'), '-EnvFile', $envFile)
@@ -451,7 +476,7 @@ try {
     }
     Write-Text (Join-Path $raw 'marctest-ready.json') $ready
 
-    $phase = 'backend read-only pilot'
+    $script:phase = 'backend read-only pilot'
     $api = Join-Path $raw 'api'
     Invoke-LoggedChild 'read-only' (Join-Path $PSScriptRoot 'Run-EtikettenReadOnly.ps1') @(
         '-RecupelArtnr', 'FORM.F6.107.81', '-ZonderRecupelArtnr', 'FORM.F9.116.06', '-Ordnr', '2169063', '-Lijnnr', '2000',
@@ -466,18 +491,30 @@ try {
     }
     $notes.Add('Backend: three HTTP 200 label GETs, writes off, empty snapshot diff; totals 481.59 and 73.81.')
 
-    $phase = 'browser capture'
+    $script:phase = 'browser capture'
     $server = Start-Frontend
-    $null = Wait-Http "$($server.Url)/login" 120 { param($Response) $Response.StatusCode -eq 200 }
-    try { Invoke-Browser $server.Url $driver } finally { Stop-Frontend $server; $server = $null }
+    try {
+        $null = Wait-Http "$($server.Url)/login" 120 { param($Response) $Response.StatusCode -eq 200 }
+        Invoke-Browser $server.Url $driver
+    } finally { Stop-Frontend $server }
     Assert-Deployment $stamp
     foreach ($note in (Get-Content -LiteralPath (Join-Path $raw 'browser-notes.json') -Raw | ConvertFrom-Json)) { $notes.Add($note) }
     $notes.Add('Browser: authenticated article label HTTP 200 after capture; writes off before and after. Browser login is outside the snapshot window.')
     Write-Host 'MarcTest evidence complete; no subsequent phase uses PASOE. MarcTest remains running with writes off.'
+}
 
+try {
+    Initialize-PdfRenderer
+    if (-not (Get-Printer -Name 'Bullzip PDF Printer' -ErrorAction SilentlyContinue)) { throw 'Bullzip PDF Printer is not installed.' }
+    $env:DLC = 'C:\Progress\OpenEdge'
+    if ($resume) {
+        $notes.Add('V12-only resume: reusing captured browser PDFs; no PASOE, browser or authentication steps run.')
+    } else {
+        Invoke-MarcTestEvidence
+    }
     $phase = 'V12 PDFs and comparisons'
-    foreach ($mode in 'artikel-met', 'artikel-zonder', 'prijs-met', 'prijs-zonder', 'doos') {
-        $web = Convert-Pdf "nieuw-$mode"
+    foreach ($mode in $modes) {
+        $web = Convert-Pdf "nieuw-$mode" $webRaw
         try {
             Invoke-V12 $mode
             $v12 = Convert-Pdf "v12-$mode"
@@ -493,7 +530,7 @@ try {
             if ($_.Exception.Message -match '^prowin |^Bullzip did not') { break }
         }
     }
-    if (Test-Path -LiteralPath (Join-Path $raw 'nieuw-verzending.pdf')) { $null = Convert-Pdf 'nieuw-verzending' }
+    if (Test-Path -LiteralPath (Join-Path $webRaw 'nieuw-verzending.pdf')) { $null = Convert-Pdf 'nieuw-verzending' $webRaw }
     $count = @(Get-ChildItem -LiteralPath $share -Filter 'vergelijk-*.png').Count
     if ($count -ne 5) { throw "Only $count of 5 same-media comparisons rendered; review manifest before any PR." }
     $outcome = 'captured; review clipping, fonts and privacy before sharing'
@@ -501,11 +538,11 @@ try {
     $notes.Add("Failed during ${phase}: $($_.Exception.Message)")
     throw
 } finally {
-    Stop-Frontend $server
     $env:DLC = $oldDlc
-    $env:ONTVANGST_PICK_WRITES_ENABLED = $oldWrites
+    if (-not $resume) { $env:ONTVANGST_PICK_WRITES_ENABLED = $oldWrites }
     $manifest = [ordered]@{
         status = $outcome; backend = $backendHead; frontend = $frontendHead; notes = $notes.ToArray()
+        sourceEvidence = if ($resume) { $root }
         files = @(Get-ChildItem -LiteralPath $run -Recurse -File | ForEach-Object { $_.FullName.Substring($run.Length + 1) })
     }
     Write-Text (Join-Path $run 'manifest.json') ($manifest | ConvertTo-Json -Depth 4)

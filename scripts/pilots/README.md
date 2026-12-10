@@ -154,6 +154,13 @@ als de bestaande fixture daar zichtbaar is. Bullzip gebruikt een tijdelijke
 per-user `runonce.ini`; een terugval die handmatige kliks nodig heeft wordt als
 overgeslagen vastgelegd. Ontbrekende V12-vergelijkingen geven een foutstatus.
 
+Zijn de browser-PDF's al opgeslagen, geef dan `-ResumeEvidenceDirectory
+<bestaande uitvoermap>` in plaats van `-EvidenceDirectory` mee. Deze optie
+slaat alle MarcTest-, aanmeld- en browserstappen over. Ze leest de bestaande
+PDF's uit `private\`, start V12 rechtstreeks tegen LunaNew-testpoort 4500 en
+schrijft een nieuwe `resume-v12-*`-submap met vergelijkingen en een manifest.
+Het oorspronkelijke bewijs blijft ongewijzigd.
+
 ### V12-referenties vanaf dezelfde testfixtures
 
 Start op het interactieve Windows-bureaublad van LH-BART, vanuit de
