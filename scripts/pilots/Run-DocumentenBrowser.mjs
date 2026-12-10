@@ -6,19 +6,23 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 const marcTest = 'http://127.0.0.1:8080';
-const allowed = /^\/web\/(?:test|documenten\/(?:werklijst|(?:factuur|offerte)\/\d+\/preview))$/;
+const allowed = /^\/web\/documenten\/(?:werklijst|(?:factuur|offerte)\/\d+\/preview)$/;
 
-export function createGetOnlyProxy(upstream, token, audit) {
+export function createGetOnlyProxy(upstream, token, browserKey, audit) {
+  const expected = Buffer.from(browserKey);
   return createServer(async (request, response) => {
-    const url = new URL(request.url, upstream);
+    let url;
+    try { url = new URL(request.url, upstream); } catch { response.writeHead(400).end(); return; }
+    const supplied = Buffer.from(request.headers['x-auth-token'] ?? '');
+    const authorized = supplied.length === expected.length && timingSafeEqual(supplied, expected);
     const permitted = request.method === 'GET' && url.origin === upstream && allowed.test(url.pathname);
-    const event = { method: request.method, path: url.pathname, forwarded: permitted };
+    const event = { method: request.method, path: url.pathname, forwarded: authorized && permitted };
     audit.push(event);
-    if (!permitted) {
-      response.writeHead(405).end();
+    if (!event.forwarded) {
+      response.writeHead(authorized ? 405 : 401).end();
       return;
     }
     try {
@@ -47,24 +51,22 @@ async function until(label, probe, timeout = 60000) {
   throw new Error(`Timed out waiting for ${label}.`);
 }
 
-export async function capture({ browser, profile, origin, token, output }) {
-  const port = await until('browser debugging port', async () =>
-    Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]));
-  const tab = await until('browser tab', async () => {
-    assert.equal(browser.exitCode, null, 'Browser exited.');
-    const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    return tabs.find(entry => entry.type === 'page');
-  });
-  const socket = new WebSocket(tab.webSocketDebuggerUrl);
-  await new Promise((done, fail) => {
-    socket.addEventListener('open', done, { once: true });
-    socket.addEventListener('error', fail, { once: true });
-  });
+export async function capture({ browser, origin, browserKey, output }) {
+  const [, , , input, outputPipe] = browser.stdio;
+  let buffer = '';
   let id = 0;
+  let sessionId;
   const pending = new Map();
-  socket.addEventListener('message', ({ data }) => {
-    const message = JSON.parse(data);
-    pending.get(message.id)?.(message);
+  input.on('error', () => {});
+  outputPipe.setEncoding('utf8');
+  outputPipe.on('data', chunk => {
+    buffer += chunk;
+    let separator;
+    while ((separator = buffer.indexOf('\0')) >= 0) {
+      const message = JSON.parse(buffer.slice(0, separator));
+      buffer = buffer.slice(separator + 1);
+      pending.get(message.id)?.(message);
+    }
   });
   const send = (method, params = {}) => new Promise((done, fail) => {
     const call = ++id;
@@ -73,7 +75,9 @@ export async function capture({ browser, profile, origin, token, output }) {
       pending.delete(call); clearTimeout(timer);
       if (error) fail(new Error(`Browser command failed: ${method}`)); else done(result);
     });
-    socket.send(JSON.stringify({ id: call, method, params }));
+    input.write(JSON.stringify({ id: call, method, params, sessionId }) + '\0', error => {
+      if (error) { pending.delete(call); clearTimeout(timer); fail(new Error('Browser debug pipe closed.')); }
+    });
   });
   const evaluate = async expression => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -107,9 +111,11 @@ export async function capture({ browser, profile, origin, token, output }) {
     assert.ok(clean, `Mojibake on ${name}; saved privately as failure evidence.`);
   };
   try {
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }));
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1450, deviceScaleFactor: 1, mobile: false });
     const user = { kode: 'PILOT', naam: 'Documenten pilot', niveau: 9, everyoneAdminActive: false, expiresAt: new Date(Date.now() + 3600000).toISOString() };
-    for (const cookie of [{ name: 'luna.auth.token', value: token, httpOnly: true },
+    for (const cookie of [{ name: 'luna.auth.token', value: browserKey, httpOnly: true },
       { name: 'luna.auth.user', value: encodeURIComponent(JSON.stringify(user)) }]) {
       assert.ok((await send('Network.setCookie', { url: origin, ...cookie })).success, 'Could not set browser session.');
     }
@@ -132,7 +138,7 @@ export async function capture({ browser, profile, origin, token, output }) {
     await screenshot('03-offerte-zonder-prijzen.png');
     assert.equal(await evaluate("[...document.querySelectorAll('article th')].map(el => el.textContent).join('|')"), 'Article|Description|Quantité');
     assert.ok(await evaluate("!document.querySelector('article').innerText.includes('EUR')"), 'Hidden-price quote shows currency.');
-  } finally { socket.close(); }
+  } finally { input.end(); }
 }
 
 function run(command, args, options) {
@@ -184,14 +190,15 @@ async function main() {
   const profile = join(scratch, 'edge');
   await mkdir(scratch);
   const audit = [];
-  const proxy = createGetOnlyProxy(marcTest, token, audit);
+  const browserKey = randomBytes(32).toString('hex');
+  const proxy = createGetOnlyProxy(marcTest, token, browserKey, audit);
   const gitOptions = { cwd: repository, env: childEnv, stdio: 'inherit' };
   const children = [];
   let checkedOut = false;
   try {
     const proxyPort = await listen(proxy);
     const api = `http://127.0.0.1:${proxyPort}/web`;
-    const smoke = await (await fetch(`${api}/test`)).json();
+    const smoke = await (await fetch(`${marcTest}/web/test`, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000) })).json();
     assert.equal(smoke.database, 'LunaNew');
     assert.equal(smoke.databaseConnected, true);
     run('git', ['fetch', '--no-tags', 'origin', 'refs/heads/development'], gitOptions);
@@ -208,10 +215,11 @@ async function main() {
     children.push(next);
     await until('Next dev server', async () => (await fetch(`${origin}/login`, { signal: AbortSignal.timeout(3000) })).ok, 120000);
     const browser = spawn(edge, ['--headless=new', '--disable-background-networking', '--no-first-run',
-      '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { env: childEnv, stdio: 'ignore', windowsHide: true });
+      '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank'],
+    { env: childEnv, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
     browser.on('error', () => {});
     children.push(browser);
-    await capture({ browser, profile, origin, token, output });
+    await capture({ browser, origin, browserKey, output });
     assert.ok(audit.every(entry => entry.method === 'GET' && entry.forwarded), 'Blocked an unexpected frontend backend request.');
     console.log(`Captured 3 screenshots; all ${audit.length} backend requests were GET. Keep the screenshots private.`);
   } finally {
@@ -219,7 +227,10 @@ async function main() {
     for (const child of children.reverse()) {
       if (child.pid && child.exitCode === null) {
         const stop = spawnSync('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
-        if (stop.status !== 0 && child.exitCode === null) cleanupFailures.push(`process ${child.pid}`);
+        if (stop.status !== 0) {
+          await delay(100);
+          if (child.exitCode === null && child.signalCode === null) cleanupFailures.push(`process ${child.pid}`);
+        }
       }
     }
     proxy.closeAllConnections();
