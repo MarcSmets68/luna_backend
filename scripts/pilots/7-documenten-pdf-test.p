@@ -89,8 +89,13 @@ oDoc:Remove("regels").
 ASSIGN oRows = NEW JsonArray() oRow = NEW JsonObject().
 oRow:Add("type", "artikel").
 oRow:Add("aantal", 1.2345).
-oRow:Add("prijs", 2.5678).
+oRow:Add("prijs", 0.0425).
 oRow:Add("bedrag", -3.4567).
+oRow:Add("munt", "EUR").
+oRows:Add(oRow).
+oRow = NEW JsonObject().
+oRow:Add("type", "artikel").
+oRow:Add("prijs", 12.5000).
 oRow:Add("munt", "EUR").
 oRows:Add(oRow).
 oDoc:Add("regels", oRows).
@@ -129,8 +134,9 @@ DO i = 1 TO 8:
         iGross = INDEX(cPdf, cGross).
     SET-SIZE(mBytes) = 0.
     IF INDEX(cPdf, " " + TRIM(STRING(1.2345, "9.9999"))
-        + "   Prix unitaire: " + TRIM(STRING(2.57, cFormat))
-        + " EUR   Montant: " + TRIM(STRING(-3.46, cFormat)) + " EUR)") EQ 0 THEN
+        + "   Prix unitaire: " + TRIM(STRING(0.0425, "9.9999"))
+        + " EUR   Montant: " + TRIM(STRING(-3.46, cFormat)) + " EUR)") EQ 0 OR
+        INDEX(cPdf, "Prix unitaire: " + TRIM(STRING(12.50, cFormat)) + " EUR)") EQ 0 THEN
         UNDO, THROW NEW Progress.Lang.AppError("PDF currency or quantity precision failed.", 0).
     IF INDEX(cPdf, cExpected) EQ 0 OR INDEX(cPdf, cGross, iGross + 1) GT 0 OR
         ((i GT 4 OR NOT lRecupel) AND INDEX(cPdf, "(Recupel: ") GT 0) OR

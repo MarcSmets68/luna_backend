@@ -73,8 +73,15 @@ CLASS Luna.BusinessLogic.DocumentenPdf:
     END METHOD.
 
     METHOD PRIVATE CHARACTER NumberText(INPUT poRow AS JsonObject, INPUT pcKey AS CHARACTER):
+        DEFINE VARIABLE cPrice AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iLength AS INTEGER NO-UNDO.
         IF NOT poRow:Has(pcKey) OR poRow:IsNull(pcKey) THEN RETURN "".
         IF pcKey EQ "aantal":u THEN RETURN TRIM(STRING(poRow:GetDecimal(pcKey), "->>>>>>>>>>>>>9.9999":u)).
+        IF pcKey EQ "prijs":u THEN DO:
+            cPrice = TRIM(STRING(poRow:GetDecimal(pcKey), "->>>>>>>>>>>>>9.9999999999":u)).
+            iLength = MAXIMUM(INDEX(cPrice, SESSION:NUMERIC-DECIMAL-POINT) + 2, LENGTH(RIGHT-TRIM(cPrice, "0":u))).
+            RETURN SUBSTRING(cPrice, 1, iLength).
+        END.
         RETURN TRIM(STRING(ROUND(poRow:GetDecimal(pcKey), 2), "->>>>>>>>>>>>>9.99":u)).
     END METHOD.
 
