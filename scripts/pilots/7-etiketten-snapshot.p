@@ -20,6 +20,7 @@ DEFINE VARIABLE iStats AS INTEGER NO-UNDO.
 DEFINE VARIABLE iCreates AS INT64 NO-UNDO.
 DEFINE VARIABLE iUpdates AS INT64 NO-UNDO.
 DEFINE VARIABLE iDeletes AS INT64 NO-UNDO.
+DEFINE VARIABLE hRow AS HANDLE NO-UNDO.
 
 PROCEDURE SnapshotRow:
     DEFINE INPUT PARAMETER pcKey AS CHARACTER NO-UNDO.
@@ -67,9 +68,12 @@ PROCEDURE SnapshotArtikel:
         UNDO, THROW NEW Progress.Lang.AppError("Snapshot article not found: " + pcLabel).
     FIND FIRST bBtw WHERE bBtw.kode EQ bArtikel.btw-kode NO-LOCK NO-ERROR.
     FIND FIRST bBarcode WHERE bBarcode.artnr EQ bArtikel.artnr NO-LOCK NO-ERROR.
-    RUN SnapshotRow("artikel-" + pcLabel, BUFFER bArtikel:HANDLE).
-    RUN SnapshotRow("btw-" + pcLabel, BUFFER bBtw:HANDLE).
-    RUN SnapshotRow("barcode-" + pcLabel, BUFFER bBarcode:HANDLE).
+    hRow = BUFFER bArtikel:HANDLE.
+    RUN SnapshotRow("artikel-" + pcLabel, hRow).
+    hRow = BUFFER bBtw:HANDLE.
+    RUN SnapshotRow("btw-" + pcLabel, hRow).
+    hRow = BUFFER bBarcode:HANDLE.
+    RUN SnapshotRow("barcode-" + pcLabel, hRow).
 END PROCEDURE.
 
 IF NUM-DBS NE 1 OR LDBNAME(1) NE "LunaNew" THEN
@@ -88,11 +92,13 @@ IF cMet EQ ? OR cMet EQ "" OR cZonder EQ ? OR cZonder EQ "" OR cMet EQ cZonder
 RUN SnapshotArtikel("met", cMet).
 RUN SnapshotArtikel("zonder", cZonder).
 FIND FIRST bSys NO-LOCK NO-ERROR.
-RUN SnapshotRow("syspara", BUFFER bSys:HANDLE).
+hRow = BUFFER bSys:HANDLE.
+RUN SnapshotRow("syspara", hRow).
 FIND FIRST bOrdlijn WHERE bOrdlijn.ordnr EQ iOrdnr AND bOrdlijn.lijnnr EQ iLijnnr NO-LOCK NO-ERROR.
 IF NOT AVAILABLE bOrdlijn THEN
     UNDO, THROW NEW Progress.Lang.AppError("Snapshot purchase order line not found.").
-RUN SnapshotRow("ordlijn", BUFFER bOrdlijn:HANDLE).
+hRow = BUFFER bOrdlijn:HANDLE.
+RUN SnapshotRow("ordlijn", hRow).
 RUN SnapshotArtikel("doos", bOrdlijn.artnr).
 FIND FIRST bOrder WHERE bOrder.ordnr EQ iOrdnr NO-LOCK NO-ERROR.
 IF bOrdlijn.bonnr GT 0 AND bOrdlijn.bonnr NE ? THEN DO:
@@ -109,11 +115,16 @@ IF bOrdlijn.bonnr GT 0 AND bOrdlijn.bonnr NE ? THEN DO:
                 AND bTitel.kolomtitel NO-LOCK NO-ERROR.
     END.
 END.
-RUN SnapshotRow("order", BUFFER bOrder:HANDLE).
-RUN SnapshotRow("bon", BUFFER bBon:HANDLE).
-RUN SnapshotRow("bonlijn", BUFFER bBonlijn:HANDLE).
-RUN SnapshotRow("bonlijn-titel", BUFFER bTitel:HANDLE).
-RUN SnapshotRow("klant", BUFFER bKlant:HANDLE).
+hRow = BUFFER bOrder:HANDLE.
+RUN SnapshotRow("order", hRow).
+hRow = BUFFER bBon:HANDLE.
+RUN SnapshotRow("bon", hRow).
+hRow = BUFFER bBonlijn:HANDLE.
+RUN SnapshotRow("bonlijn", hRow).
+hRow = BUFFER bTitel:HANDLE.
+RUN SnapshotRow("bonlijn-titel", hRow).
+hRow = BUFFER bKlant:HANDLE.
+RUN SnapshotRow("klant", hRow).
 
 FOR EACH authenticationToken NO-LOCK:
     iTokens = iTokens + 1.
