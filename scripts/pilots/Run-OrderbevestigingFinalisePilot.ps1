@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Read')]
 param(
     [Parameter(ParameterSetName = 'Read')][switch]$FindCandidate,
+    [Parameter(Mandatory, ParameterSetName = 'Cutover')][switch]$ListCutover,
     [Parameter(ParameterSetName = 'Read')]
     [Parameter(Mandatory, ParameterSetName = 'Write')]
     [ValidateRange(1, 2147483647)][int]$Bonnr,
@@ -218,6 +219,10 @@ RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|"))
 '@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
 
     if (-not $RunApprovedWrite) {
+        $cutover = Read-Snapshot -Number -1 -Name 'cutover-reconciliation'
+        Report "Cutover: $(@($cutover.rows).Count) reservation signals in cutover-reconciliation.json (read-only; web origin and counter ownership unverified)."
+        if ($ListCutover) { return }
+
         $candidate = Read-Snapshot $Bonnr 'candidate'
         if (-not $candidate.approval) { throw 'The chosen bon is not open.' }
         $number = $candidate.before.bon[0].bonnr

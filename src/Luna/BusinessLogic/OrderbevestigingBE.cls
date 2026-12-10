@@ -334,8 +334,6 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
                     UNDO, THROW NEW AppError("Artikelsamenstelling werd gewijzigd. Lees de bon opnieuw.":u, 409).
             END.
             IF pcApproval NE "" AND pcApproval NE ? THEN DO:
-                IF CAN-FIND(FIRST bonlijn_productie WHERE bonlijn_productie.bonnr EQ piBonnr) THEN
-                    UNDO, THROW NEW AppError("De testbon heeft productiereserveringen.":u, 409).
                 oEvidence = Evidence(BUFFER bon, BUFFER klant, dDelta).
                 IF oEvidence:GetCharacter("approval":u) NE pcApproval THEN
                     UNDO, THROW NEW AppError("De bon wijkt af van de goedgekeurde testmomentopname.":u, 409).

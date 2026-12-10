@@ -632,7 +632,7 @@ CLASS Luna.BusinessLogic.BonBE:
                  rejected the `bonlijn.gereserv-bevestigd` field - see
                  design doc §2.1), so this cannot know exactly how much of
                  `bonlijn.gereserv` sits in besteld-kl vs. gereserveerd.
-                 It releases the FULL bonlijn.gereserv amount from BOTH
+                 On a non-open bon it releases the FULL bonlijn.gereserv amount from BOTH
                  fields, each independently clamped at 0 - deliberately
                  permissive/safe-by-overcorrection (a never-confirmed line
                  releases 0 extra from gereserveerd; a fully-confirmed line
@@ -640,7 +640,8 @@ CLASS Luna.BusinessLogic.BonBE:
                  confirm step). A partially-confirmed line that already
                  caused gereserveerd to be over-counted by a double-confirm
                  (§2.1) is NOT retroactively corrected here - this only
-                 prevents this release from making the drift worse.
+                 prevents this release from making the drift worse. On an
+                 open bon only the confirmed bucket is released.
                  Caller must hold pbBonlijn under EXCLUSIVE-LOCK (this
                  writes bonlijn.gereserv = 0) inside an active transaction.
     ------------------------------------------------------------------------------*/
@@ -654,13 +655,12 @@ CLASS Luna.BusinessLogic.BonBE:
                 UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE artikel THEN
             DO:
-                ASSIGN
-                    artikel.besteld-kl   = MAX(0, artikel.besteld-kl   - pbBonlijn.gereserv)
-                    artikel.gereserveerd = MAX(0, artikel.gereserveerd - pbBonlijn.gereserv)
-                    .
-
-                IF artikel.soort THEN
-                    ReleaseBomReservations( BUFFER artikel, BUFFER pbBonlijn, BUFFER pbBon ).
+                artikel.gereserveerd = MAX(0, artikel.gereserveerd - pbBonlijn.gereserv).
+                IF pbBon.stempel NE "O":u THEN DO:
+                    artikel.besteld-kl = MAX(0, artikel.besteld-kl - pbBonlijn.gereserv).
+                    IF artikel.soort THEN
+                        ReleaseBomReservations( BUFFER artikel, BUFFER pbBonlijn, BUFFER pbBon ).
+                END.
             END.
             RELEASE artikel.
         END.

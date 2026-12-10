@@ -60,8 +60,16 @@ meer BTW-codes passen niet in de twee BTW-velden en worden geweigerd.
 
 `klant.besteld` gebruikt V12's valutaconversie op de som van de opgeslagen
 regelbedragen vóór bonkorting (FE/BE-06 blijft open). De V12-tegenboeking
-bij annulering gebruikt een andere grondslag. Ook kan de webflow bij
-bonlijnaanmaak al voorraad reserveren: behandel dubbele boeking van
-bestaande reserveringen als open coëxistentiepunt, niet als pilotdata.
+bij annulering gebruikt een andere grondslag. Web-bonlijnaanmaak boekt op
+een open bon geen `besteld-kl` of `pbesteld-kl`; de finalisatie boekt
+die tellers. Op een niet-open bon blijft de bestaande directe autoreservering.
+Open bons met reserveringssignalen van vóór de wijziging worden alleen
+gerapporteerd voor cutoverreconciliatie; houd finalisatiewrites breed uit
+tot dit is beoordeeld. De bestaande annulering en lijnverwijdering van
+verwerkte bons gebruiken `bonlijn.gereserv`, niet de door deze actie
+geboekte `te-leveren`. Daarom is hun tegenboeking niet gegarandeerd
+symmetrisch voor een via deze actie verwerkte bon. De bestaande generieke
+`PUT /web/bon/{bonnr}` met een expliciete stempelwijziging is niet deze
+finalisatieactie en boekt alleen `klant.besteld`, geen artikeltellers.
 Gebruik V12 Scherm nooit op gedeelde 4500-fixtures. Labels, dispatch en
 opslag maken geen deel uit van deze actie.

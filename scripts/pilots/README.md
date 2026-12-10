@@ -15,9 +15,21 @@ kunnen klantgegevens bevatten.
 
 Deze preflight compileert in een afzonderlijke worktree en verandert niets
 aan MarcTest of aan de DB. Geef eventueel `-Bonnr` op om één specifieke bon te
-controleren. Beoordeel de exacte oude en verwachte waarden in `candidate.json`;
-geen bestaande voorraadreserveringen of andere onverwachte effecten testen.
+controleren. Beoordeel de exacte oude en verwachte waarden in `candidate.json`
+en de cutover-signalen hieronder vóór goedkeuring; de pilot filtert niet op
+webherkomst of bestaande productieregels.
 De kandidaatselectie verkiest samengesteld en hold, maar vindt die niet altijd.
+
+`-FindCandidate` schrijft ook `cutover-reconciliation.json`; gebruik
+`-ListCutover` om alleen die lijst te maken. Voeg de beoordeelde lijst als
+cutoverpunt toe aan de PR, zonder rijen te corrigeren. Ze bevat bonnr,
+lijnnr, artnr en hoeveelheden voor open bons met een positieve gereserveerde
+hoeveelheid op de bonlijn of productieregel. Die velden worden ook door
+andere flows gevuld (waaronder V12); `webbonnr` verwijst naar een portalorder,
+niet naar deze web-CRUD. Het rapport bewijst daarom geen herkomst of bedrag
+in de gedeelde artikeltellers en kan eerdere boekingen missen als het
+reserveringssignaal inmiddels is gewijzigd of verwijderd. Een match is
+aanleiding tot controle, geen automatische correctie of bewijs van dubbeltelling.
 
 ```powershell
 .\scripts\pilots\Run-OrderbevestigingFinalisePilot.ps1 -RunApprovedWrite `

@@ -81,7 +81,7 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBevestigingBE:
         Errors : AppError 404 - bon or bonlijn not found.
                  AppError 409 - bonlijn.stempel EQ "D" (geleverd), same
                                 message convention as PUT .../lijn/{lijnnr}.
-        Notes  : 200 OK no-op (no error) if bonlijn.gereserv EQ 0 - nothing
+        Notes  : 200 OK no-op if the bon is open or bonlijn.gereserv EQ 0 - nothing
                  to confirm, e.g. a subtotaal/kolomtitel/infolijn row or a
                  shortfall-to-zero line. Not idempotent otherwise - see
                  class header / design doc section 2.1.
@@ -91,11 +91,13 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBevestigingBE:
         DEFINE VARIABLE dAmount    AS DECIMAL NO-UNDO.
         DEFINE VARIABLE hResult    AS HANDLE NO-UNDO.
 
-        FIND FIRST bon NO-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
-        IF NOT AVAILABLE bon THEN
-            UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
-
         DO TRANSACTION:
+            FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+            IF LOCKED bon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon is in gebruik. Probeer opnieuw.":u, 409).
+            IF NOT AVAILABLE bon THEN
+                UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
+
             FIND FIRST bonlijn EXCLUSIVE-LOCK
                 WHERE bonlijn.bonnr  EQ piBonnr
                   AND bonlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
@@ -110,7 +112,7 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBevestigingBE:
                     SUBSTITUTE("Bonlijn &1/&2 has stempel 'D' (geleverd) and cannot be updated":u,
                         piBonnr, piLijnnr), 409).
 
-            IF bonlijn.gereserv GT 0 THEN
+            IF bon.stempel NE "O":u AND bonlijn.gereserv GT 0 THEN
             DO:
                 dAmount = bonlijn.gereserv.
 
@@ -126,6 +128,7 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBevestigingBE:
                 IF bon.type EQ "HERSTELLING":u THEN
                     NEW BonHerstelBE():CheckAutoTransitionToInHerstelling(piBonnr).
             END.
+            RELEASE bon.
         END.
 
         oBonLijnBE = NEW BonLijnBE().

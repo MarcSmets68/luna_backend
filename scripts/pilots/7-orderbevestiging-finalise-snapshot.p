@@ -16,13 +16,19 @@ DEFINE VARIABLE iChecked AS INTEGER NO-UNDO.
 
 FUNCTION Geschiktheid RETURNS INTEGER (INPUT piNummer AS INTEGER, INPUT poData AS JsonObject) FORWARD.
 
+IF piBonnr EQ -1 THEN DO:
+    RUN Cutover.
+    MESSAGE "SNAPSHOT_OK".
+    RETURN.
+END.
+
 oService = NEW OrderbevestigingBE().
 IF piBonnr GT 0 THEN DO:
     FIND bon NO-LOCK WHERE bon.bonnr EQ piBonnr.
     oBest = oService:Inspect(bon.bonnr).
     IF bon.stempel EQ "O":u THEN DO:
         iScore = Geschiktheid(bon.bonnr, oBest).
-        IF iScore LT 0 THEN UNDO, THROW NEW AppError("Bon is geen kleine, ongereserveerde F03-kandidaat.":u, 1).
+        IF iScore LT 0 THEN UNDO, THROW NEW AppError("Bon is geen kleine F03-kandidaat.":u, 1).
     END.
 END.
 ELSE DO:
@@ -46,6 +52,46 @@ IF NOT oBest:WriteFile(pcOutput, TRUE) THEN UNDO, THROW NEW AppError("Snapshot n
 MESSAGE "SNAPSHOT_OK".
 RETURN.
 
+PROCEDURE Cutover:
+    DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
+    DEFINE VARIABLE oRows AS JsonArray NO-UNDO.
+    DEFINE VARIABLE oRow AS JsonObject NO-UNDO.
+
+    oRows = NEW JsonArray().
+    FOR EACH bon NO-LOCK WHERE bon.stempel EQ "O":u USE-INDEX bon-x2:
+        FOR EACH bonlijn OF bon NO-LOCK:
+            IF (bonlijn.gereserv NE ? AND bonlijn.gereserv GT 0)
+                OR (bonlijn.effectief-gereserv NE ? AND bonlijn.effectief-gereserv GT 0) THEN DO:
+                oRow = NEW JsonObject().
+                oRow:Add("bonnr":u, bon.bonnr).
+                oRow:Add("lijnnr":u, bonlijn.lijnnr).
+                oRow:Add("signal":u, "bonlijn":u).
+                oRow:Add("artnr":u, bonlijn.artnr).
+                oRow:Add("quantity":u, bonlijn.te-leveren).
+                oRow:Add("gereserv":u, bonlijn.gereserv).
+                oRow:Add("effectief-gereserv":u, bonlijn.effectief-gereserv).
+                oRows:Add(oRow).
+            END.
+        END.
+        FOR EACH bonlijn_productie NO-LOCK WHERE bonlijn_productie.bonnr EQ bon.bonnr
+            AND bonlijn_productie.gereserv NE ? AND bonlijn_productie.gereserv GT 0:
+            oRow = NEW JsonObject().
+            oRow:Add("bonnr":u, bon.bonnr).
+            oRow:Add("lijnnr":u, bonlijn_productie.blijnnr).
+            oRow:Add("productielijnnr":u, bonlijn_productie.lijnnr).
+            oRow:Add("signal":u, "bonlijn_productie":u).
+            oRow:Add("artnr":u, bonlijn_productie.artnr).
+            oRow:Add("quantity":u, bonlijn_productie.aantal).
+            oRow:Add("gereserv":u, bonlijn_productie.gereserv).
+            oRows:Add(oRow).
+        END.
+    END.
+    oResult = NEW JsonObject().
+    oResult:Add("scope":u, "Open bons with persisted reservation signals; not proof of web origin or counter ownership.":u).
+    oResult:Add("rows":u, oRows).
+    IF NOT oResult:WriteFile(pcOutput, TRUE) THEN UNDO, THROW NEW AppError("Cutoverrapport niet opgeslagen.":u, 1).
+END PROCEDURE.
+
 FUNCTION Geschiktheid RETURNS INTEGER (INPUT piNummer AS INTEGER, INPUT poData AS JsonObject):
     DEFINE BUFFER bBon FOR bon.
     DEFINE BUFFER bLijn FOR bonlijn.
@@ -66,11 +112,10 @@ FUNCTION Geschiktheid RETURNS INTEGER (INPUT piNummer AS INTEGER, INPUT poData A
 
     FIND bBon NO-LOCK WHERE bBon.bonnr EQ piNummer.
     IF bBon.munt NE "EUR":u OR bBon.type EQ "HERSTELLING":u OR
-        NOT CAN-FIND(FIRST munt WHERE munt.kode EQ bBon.munt) OR
-        CAN-FIND(FIRST bonlijn_productie WHERE bonlijn_productie.bonnr EQ piNummer) THEN RETURN -1.
+        NOT CAN-FIND(FIRST munt WHERE munt.kode EQ bBon.munt) THEN RETURN -1.
     FOR EACH bLijn NO-LOCK WHERE bLijn.bonnr EQ piNummer:
         iLijnen = iLijnen + 1.
-        IF iLijnen GT 8 OR bLijn.gereserv NE 0 OR bLijn.effectief-gereserv NE 0 OR
+        IF iLijnen GT 8 OR
             bLijn.te-leveren LT 0 OR bLijn.te-leveren GT 4 OR bLijn.te-leveren EQ ? OR
             bLijn.stempel EQ "D":u THEN RETURN -1.
         FIND bArtikel NO-LOCK WHERE bArtikel.artnr EQ bLijn.artnr AND bArtikel.stock EQ TRUE NO-ERROR.
