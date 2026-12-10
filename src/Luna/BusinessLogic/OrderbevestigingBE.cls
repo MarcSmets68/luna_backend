@@ -317,9 +317,10 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
         DEFINE BUFFER bBon FOR bon.
         DEFINE BUFFER bKlant FOR klant.
         DEFINE BUFFER bArtikel FOR artikel.
+        DEFINE BUFFER bBerekendeBon FOR ttBon.
 
         RequireWrites().
-        DO FOR bBon, bKlant, bArtikel TRANSACTION:
+        DO FOR bBon, bKlant, bArtikel, bBerekendeBon TRANSACTION:
             FIND bBon WHERE bBon.bonnr EQ piBonnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF LOCKED bBon THEN UNDO, THROW NEW AppError("Bon is in gebruik. Lees de bon opnieuw.":u, 409).
             IF NOT AVAILABLE bBon THEN UNDO, THROW NEW AppError("Bon niet gevonden.":u, 404).
@@ -345,6 +346,10 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
                 IF oEvidence:GetCharacter("approval":u) NE pcApproval THEN
                     UNDO, THROW NEW AppError("De bon wijkt af van de goedgekeurde testmomentopname.":u, 409).
             END.
+            FIND FIRST bBerekendeBon WHERE bBerekendeBon.bonnr EQ bBon.bonnr NO-ERROR.
+            IF NOT AVAILABLE bBerekendeBon THEN
+                UNDO, THROW NEW AppError("De berekende orderbevestiging ontbreekt.":u, 500).
+
             FOR EACH ttArtikel BY ttArtikel.artnr:
                 FIND bArtikel WHERE bArtikel.artnr EQ ttArtikel.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bArtikel OR NOT AVAILABLE bArtikel THEN
@@ -353,16 +358,16 @@ CLASS Luna.BusinessLogic.OrderbevestigingBE:
                 ASSIGN bArtikel.besteld-kl = dBesteld bArtikel.pbesteld-kl = dPbesteld.
             END.
             ASSIGN bKlant.besteld = bKlant.besteld + dDelta
-                   bBon.stempel = ttBon.stempel
-                   bBon.n-bedrag = ttBon.n-bedrag bBon.recupel-bedrag = ttBon.recupel-bedrag
-                   bBon.kort-bedrag = ttBon.kort-bedrag bBon.a-bedrag = ttBon.a-bedrag
-                   bBon.b-bedrag = ttBon.b-bedrag bBon.voorschot = ttBon.voorschot
-                   bBon.kvk-bedrag = ttBon.kvk-bedrag bBon.tot-btw = ttBon.tot-btw
-                   bBon.n-bedrag2 = ttBon.n-bedrag2 bBon.recupel-bedrag2 = ttBon.recupel-bedrag2
-                   bBon.b-bedrag2 = ttBon.b-bedrag2 bBon.kvk-bedrag2 = ttBon.kvk-bedrag2.
+                   bBon.stempel = bBerekendeBon.stempel
+                   bBon.n-bedrag = bBerekendeBon.n-bedrag bBon.recupel-bedrag = bBerekendeBon.recupel-bedrag
+                   bBon.kort-bedrag = bBerekendeBon.kort-bedrag bBon.a-bedrag = bBerekendeBon.a-bedrag
+                   bBon.b-bedrag = bBerekendeBon.b-bedrag bBon.voorschot = bBerekendeBon.voorschot
+                   bBon.kvk-bedrag = bBerekendeBon.kvk-bedrag bBon.tot-btw = bBerekendeBon.tot-btw
+                   bBon.n-bedrag2 = bBerekendeBon.n-bedrag2 bBon.recupel-bedrag2 = bBerekendeBon.recupel-bedrag2
+                   bBon.b-bedrag2 = bBerekendeBon.b-bedrag2 bBon.kvk-bedrag2 = bBerekendeBon.kvk-bedrag2.
             DO i = 1 TO EXTENT(bBon.btwkode):
-                ASSIGN bBon.btwkode[i] = ttBon.btwkode[i] bBon.btwtekst[i] = ttBon.btwtekst[i]
-                       bBon.btwbasis[i] = ttBon.btwbasis[i] bBon.btwbedrag[i] = ttBon.btwbedrag[i].
+                ASSIGN bBon.btwkode[i] = bBerekendeBon.btwkode[i] bBon.btwtekst[i] = bBerekendeBon.btwtekst[i]
+                       bBon.btwbasis[i] = bBerekendeBon.btwbasis[i] bBon.btwbedrag[i] = bBerekendeBon.btwbedrag[i].
             END.
             oResult = NEW JsonObject().
             oResult:Add("bonnr":u, piBonnr).
