@@ -29,6 +29,46 @@ een andere sessie de wijziging heeft veroorzaakt, of als een snapshot meer
 dan 30 seconden duurt. Houd de onbewerkte JSON lokaal:
 het bestelregeletiket bevat klantgegevens.
 
+### V12-referenties vanaf dezelfde testfixtures
+
+Start op het interactieve Windows-bureaublad van LH-BART, vanuit de
+pilotworktree. Gebruik `prowin.exe` zonder `-b`; `VsPrint8.w` gebruikt
+een geregistreerd Windows ActiveX-printcontrol en zijn `VsPrint8.wrx`.
+De driver wijzigt geen V12-bronbestanden, draait geen ontvangst en start
+`LstLabel.w` niet. Gebruik geen bestaande V12-snelkoppeling met onbekende
+databaseparameters.
+
+```powershell
+Set-Location 'C:\Users\Marc\pilots-wt'
+$driver = (Resolve-Path .\scripts\pilots\7-v12-referentie.p).Path
+$env:DLC = 'C:\Progress\OpenEdge'
+$priorPropath = $env:PROPATH
+$env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
+if ($priorPropath) { $env:PROPATH += ',' + $priorPropath }
+$printer = 'Bullzip PDF Printer'
+foreach ($mode in 'artikel-met', 'artikel-zonder', 'prijs-met', 'prijs-zonder', 'doos') {
+    $arguments = '-p "{0}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -param "{1};{2}"' -f $driver, $mode, $printer
+    Start-Process -FilePath "$env:DLC\bin\prowin.exe" -ArgumentList $arguments -WorkingDirectory 'C:\Users\Marc\pilots-wt' -Wait
+}
+```
+
+Sla elk printresultaat buiten git op als `v12-<mode>.pdf`. Controleer de
+PDF-paginagrootte, uitsnede en barcodefonts: de originele procedures geven
+DYMO-papiercodes uit `syspara` door aan het gekozen Windows-printerstuurprogramma.
+Een PDF-stuurprogramma kan die codes weigeren of naar een ander formaat vertalen.
+Als Bullzip geen bruikbare referentie geeft, probeer `Microsoft Print to PDF`;
+als het formaat niet klopt, voer dezelfde opdracht uit met
+`$printer = 'DYMO LabelWriter 450'`. De driver opent dan uitsluitend de
+originele preview: maak een schermafbeelding en sluit het voorbeeld zonder
+op Afdrukken te klikken. Een PDF met een verkeerde paginagrootte is geen
+bewijs van DYMO-formaatpariteit.
+
+De doosreferentie gebruikt de bestaande bestelde hoeveelheid voor regel
+2169063/2000 (één doos) en de magazijnlocatie van bon 2177618; dit is geen
+nieuwe ontvangst. Gebruik diezelfde hoeveelheid in de browservergelijking.
+De prijsreferentie opent alleen `LstPrijsEtiket.w` en gebruikt de knop die
+`rapport` → `rapport-prijs` uitvoert, met exact één artikel in het bereik.
+
 ## Ontvangst, pick en artikelverzending
 
 | PowerShell-pilot | Alleen-lezen ABL-snapshot | Doel |
