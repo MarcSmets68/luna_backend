@@ -21,6 +21,7 @@ DEFINE VARIABLE iBon AS INTEGER NO-UNDO.
 DEFINE VARIABLE iPak AS INTEGER NO-UNDO.
 DEFINE VARIABLE iProf AS INTEGER NO-UNDO.
 DEFINE VARIABLE iFac AS INTEGER NO-UNDO.
+DEFINE VARIABLE iExtraFac AS INTEGER NO-UNDO.
 DEFINE VARIABLE iOrd AS INTEGER NO-UNDO.
 DEFINE VARIABLE iLev AS INTEGER NO-UNDO.
 DEFINE VARIABLE iAanm AS INTEGER NO-UNDO.
@@ -43,8 +44,9 @@ FUNCTION NumberParam RETURNS INTEGER (INPUT piPos AS INTEGER):
     RETURN IF lProbe THEN 0 - iValue ELSE iValue.
 END FUNCTION.
 
-IF NOT CONNECTED("LunaNew") OR NUM-DBS NE 1 OR NUM-ENTRIES(SESSION:PARAMETER) NE 10 THEN
-    UNDO, THROW NEW Progress.Lang.AppError("Expected LunaNew and ten fixture parameters.", 0).
+IF NOT CONNECTED("LunaNew") OR NUM-DBS NE 1
+    OR LOOKUP(STRING(NUM-ENTRIES(SESSION:PARAMETER)), "10,11") EQ 0 THEN
+    UNDO, THROW NEW Progress.Lang.AppError("Expected LunaNew and ten or eleven fixture parameters.", 0).
 
 ASSIGN iOff = NumberParam(1) iVersie = NumberParam(2) iBon = NumberParam(3)
     iPak = NumberParam(4) iProf = NumberParam(5) iFac = NumberParam(6) iOrd = NumberParam(7)
@@ -84,6 +86,10 @@ RUN AddKey(INPUT (BUFFER ttBon:HANDLE), iBon).
 RUN AddKey(INPUT (BUFFER ttBon:HANDLE), afkeur.bonnr).
 RUN AddKey(INPUT (BUFFER ttPak:HANDLE), iPak).
 RUN AddKey(INPUT (BUFFER ttFac:HANDLE), iFac).
+IF NUM-ENTRIES(SESSION:PARAMETER) EQ 11 THEN DO:
+    iExtraFac = NumberParam(11).
+    RUN AddKey(INPUT (BUFFER ttFac:HANDLE), iExtraFac).
+END.
 RUN AddKey(INPUT (BUFFER ttProf:HANDLE), iProf).
 RUN AddArt(afkeur.artnr, 0).
 
@@ -198,6 +204,8 @@ FOR EACH ttArticle BY ttArticle.cArt:
 END.
 FOR EACH artlog NO-LOCK WHERE artlog.docnr EQ ("RAP" + STRING(iAfkeur, "999,9999"))
     OR artlog.docnr EQ ("FAC" + STRING(iFac, "999,9999")) OR artlog.docnr EQ ("CRE" + STRING(iFac, "999,9999"))
+    OR (iExtraFac GT 0 AND (artlog.docnr EQ ("FAC" + STRING(iExtraFac, "999,9999"))
+        OR artlog.docnr EQ ("CRE" + STRING(iExtraFac, "999,9999"))))
     BY artlog.artnr BY artlog.lijnnr:
     RUN Digest(INPUT (BUFFER artlog:HANDLE)).
 END.

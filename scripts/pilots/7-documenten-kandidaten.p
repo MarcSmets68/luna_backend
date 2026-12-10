@@ -10,6 +10,20 @@ DEFINE VARIABLE lOpen AS LOGICAL NO-UNDO.
 IF NOT CONNECTED("LunaNew") OR NUM-DBS NE 1 THEN
     UNDO, THROW NEW Progress.Lang.AppError("Expected only LunaNew TEST.", 0).
 
+IF SESSION:PARAMETER EQ "factuur-totalen" THEN DO:
+    FOR EACH factuur NO-LOCK WHERE factuur.facnr GT 0 AND factuur.TYPE EQ TRUE
+        AND factuur.stempel NE "O":u AND factuur.kort-bedrag LT 0
+        AND factuur.recupel-bedrag GT 0 AND factuur.voorschot GT 0
+        AND factuur.b-bedrag NE ? AND factuur.munt NE ? AND factuur.munt NE ""
+        BY factuur.facnr DESCENDING:
+        IF NOT CAN-FIND(FIRST faclijn WHERE faclijn.facnr EQ factuur.facnr NO-LOCK) THEN NEXT.
+        PUT UNFORMATTED "DOCUMENTEN_TOTALEN_FACNR=" factuur.facnr SKIP.
+        LEAVE.
+    END.
+    PUT UNFORMATTED "DOCUMENTEN_TOTALEN_KANDIDATEN_OK" SKIP.
+    RETURN.
+END.
+
 PUT UNFORMATTED "7-1 werklijst (stempel O):" SKIP.
 iCount = 0.
 FOR EACH offerte NO-LOCK WHERE offerte.stempel EQ "O":u

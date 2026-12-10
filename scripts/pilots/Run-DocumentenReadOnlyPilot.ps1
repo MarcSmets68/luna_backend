@@ -8,11 +8,13 @@ param(
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Paknr,
     [ValidateRange(1, 2147483647)][int]$ProformaNr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Facnr,
+    [ValidateRange(1, 2147483647)][int]$ExtraFacnr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Ordnr,
     [ValidateRange(1, 2147483647)][int]$AflevernotaNr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$AanmaningKlnr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$AfkeurRapnr,
-    [Parameter(Mandatory)][string]$OutputDirectory
+    [Parameter(Mandatory)][string]$OutputDirectory,
+    [switch]$RunBruno
 )
 $ErrorActionPreference = 'Stop'
 $instance = 'C:\OpenEdge\MarcOepas'
@@ -110,7 +112,9 @@ function Read-Snapshot {
     $process = [Diagnostics.Process]::new()
     $proformaKey = if ($ProformaNr) { $ProformaNr } else { -$absentKey }
     $aflevernotaKey = if ($AflevernotaNr) { $AflevernotaNr } else { -$absentKey }
-    $fixtureKeys = @($Offnr, $Versie, $Bonnr, $Paknr, $proformaKey, $Facnr, $Ordnr, $aflevernotaKey, $AanmaningKlnr, $AfkeurRapnr) -join ','
+    $fixtureKeys = @($Offnr, $Versie, $Bonnr, $Paknr, $proformaKey, $Facnr, $Ordnr, $aflevernotaKey, $AanmaningKlnr, $AfkeurRapnr)
+    if ($ExtraFacnr) { $fixtureKeys += $ExtraFacnr }
+    $fixtureKeys = $fixtureKeys -join ','
     try {
         $process.StartInfo.FileName = 'C:\Progress\OpenEdge\bin\_progres.exe'
         $process.StartInfo.Arguments = '-b -p "{0}" -param {1} -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8' -f $abl, $fixtureKeys
@@ -222,14 +226,68 @@ try {
         }
         [IO.File]::WriteAllBytes((Join-Path $outDir "$soort.pdf"), $bytes)
         $rendered++
-        $result = "${soort}: preview, PDF and reprint returned 200; repeated preview and PDF bytes are identical."
+        $result = "${soort}: preview/PDF/herdruk 200; $($bytes.Length) bytes; idempotent."
         $summary += $result
         Write-Host $result
     }
-    $hidden = Read-Local "documenten/offerte/$Offnr/preview?versie=$Versie&merk=nomaled&taal=fr&prijs=zonder" | ConvertFrom-Json
+    $hiddenJson = Read-Local "documenten/offerte/$Offnr/preview?versie=$Versie&merk=nomaled&taal=fr&prijs=zonder"
+    $hidden = $hiddenJson | ConvertFrom-Json
     if ($hidden.metPrijs -ne $false -or $hidden.taal -cne 'fr' -or $hidden.merk -cne 'nomaled' -or
         $hidden.PSObject.Properties['bedragen'] -or @($hidden.regels | Where-Object { $_.PSObject.Properties['prijs'] -or $_.PSObject.Properties['bedrag'] }).Count) {
         throw 'Price-hidden layout leaked structured pricing or did not apply requested options.'
+    }
+    [IO.File]::WriteAllText((Join-Path $outDir 'offerte-zonder-prijzen-preview.json'), $hiddenJson, $encoding)
+    if ($RunBruno) {
+        $quoteJson = [IO.File]::ReadAllText((Join-Path $outDir 'offerte-preview.json')) | ConvertFrom-Json
+        $quotePdf = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $outDir 'offerte.pdf')))
+        if ($quoteJson.stempel -ceq 'O') {
+            $openPrefix = ($quoteJson.labels.open -split [char]0x2013, 2)[0]
+            if (-not $quotePdf.Contains("($openPrefix\226 ")) { throw 'The open quotation PDF did not encode its en dash as WinAnsi.' }
+            $summary += 'offerte WinAnsi: open document en dash encoded as octal 226.'
+        } else {
+            $summary += 'offerte WinAnsi: open-document text not exercised by this fixture.'
+        }
+    }
+    if ($ExtraFacnr) {
+        foreach ($basis in @('netto', 'inclusief-btw')) {
+            $path = "documenten/factuur/$ExtraFacnr"
+            $query = "?prijs=met&taal=nl&prijsBasis=$basis"
+            $raw = Read-Local "$path/preview$query"
+            $data = $raw | ConvertFrom-Json
+            $amounts = $data.bedragen
+            if ($data.soort -cne 'factuur' -or $data.nummer -ne $ExtraFacnr -or $data.prijsBasis -cne $basis -or
+                $data.metPrijs -ne $true -or @($data.regels).Count -eq 0 -or -not $amounts.recupel -or -not $amounts.voorschot -or
+                [decimal]$amounts.netto + [decimal]$amounts.recupel + [decimal]$amounts.btw -ne [decimal]$amounts.inclusiefBtw -or
+                [decimal]$amounts.inclusiefBtw - [decimal]$amounts.voorschot -ne [decimal]$amounts.teBetalen) {
+                throw "Invoice totals do not reconcile for the $basis layout."
+            }
+            $pdf = Read-Local "$path/pdf$query" | ConvertFrom-Json
+            $reprint = Read-Local "$path/herdruk$query" | ConvertFrom-Json
+            if ($pdf.mediaType -cne 'application/pdf' -or $pdf.base64 -cne $reprint.base64 -or
+                $pdf.bestandsnaam -cne $reprint.bestandsnaam -or (Read-Local "$path/preview$query") -cne $raw) {
+                throw "Invoice totals output is not stable for the $basis layout."
+            }
+            $bytes = [Convert]::FromBase64String($pdf.base64)
+            $pdfText = [Text.Encoding]::ASCII.GetString($bytes)
+            if ([regex]::Matches($pdfText, '\(Totaal incl\. btw: ').Count -ne 1 -or
+                $pdfText -cnotmatch '\(Voorschot: ' -or $pdfText -cnotmatch '\(Te betalen: ' -or
+                ($basis -eq 'netto' -and ($pdfText -cnotmatch '\(Netto: ' -or $pdfText -cnotmatch '\(Recupel: ' -or $pdfText -cnotmatch '\(BTW: ')) -or
+                ($basis -eq 'inclusief-btw' -and $pdfText -cmatch '\((?:Netto|Recupel|BTW): ')) {
+                throw "Invoice PDF totals rows are incorrect for the $basis layout."
+            }
+            [IO.File]::WriteAllText((Join-Path $outDir "factuur-totalen-$basis-preview.json"), $raw, $encoding)
+            [IO.File]::WriteAllBytes((Join-Path $outDir "factuur-totalen-$basis.pdf"), $bytes)
+            $rendered++
+            $summary += "factuur-totalen-${basis}: preview/PDF/herdruk 200; $($bytes.Length) bytes; idempotent."
+        }
+    }
+    if ($RunBruno) {
+        $vars = @{ baseUrl = 'http://127.0.0.1:8080'; offerteNummer = $Offnr; offerteVersie = $Versie
+            orderbevestigingNummer = $Bonnr; verzendnotaNummer = $Paknr; factuurNummer = $Facnr
+            leveranciersbestellingNummer = $Ordnr; aanmaningNummer = $AanmaningKlnr; afkeurrapportNummer = $AfkeurRapnr
+            proformaNummer = $(if ($ProformaNr) { $ProformaNr } else { $absentKey })
+            aflevernotaNummer = $(if ($AflevernotaNr) { $AflevernotaNr } else { $absentKey }) }
+        $summary += & "$PSScriptRoot\Run-DocumentenBruno.ps1" -Variables $vars -Token $headers['X-Auth-Token'] -OutputDirectory (Join-Path $outDir 'bruno') -AbsentProforma:(-not $ProformaNr) -AbsentAflevernota:(-not $AflevernotaNr)
     }
 } finally {
     $after = @(Read-Snapshot)
