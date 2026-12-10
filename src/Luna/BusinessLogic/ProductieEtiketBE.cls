@@ -224,6 +224,7 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
     METHOD PRIVATE INTEGER FindSpotBonlijn(INPUT piBonnr AS INTEGER, INPUT piGroepnr AS INTEGER, INPUT piLijnnr AS INTEGER):
         DEFINE BUFFER bLijn FOR bonlijn.
         DEFINE BUFFER bArt FOR artikel.
+        DEFINE BUFFER bSpotType FOR siktaspot.
         DEFINE VARIABLE iFallback AS INTEGER NO-UNDO INITIAL 0.
         DEFINE VARIABLE cArtnr AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cKenmerk AS CHARACTER NO-UNDO.
@@ -250,6 +251,9 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
                 IF LOOKUP(cKenmerk, "SIKTA,FUR,PENTAN":u) GT 0 THEN lIsSpot = TRUE.
             END.
             IF NOT lIsSpot AND (cArtnr BEGINS "NOMALED.FUR":u OR cArtnr BEGINS "NOMALED.PENTAN":u OR cArtnr BEGINS "SIKTA":u) THEN
+                lIsSpot = TRUE.
+            IF NOT lIsSpot AND CAN-FIND(FIRST bSpotType NO-LOCK WHERE bSpotType.categorie EQ "Type":u
+                AND bSpotType.waarde NE "":u AND cArtnr BEGINS bSpotType.waarde) THEN
                 lIsSpot = TRUE.
             IF lIsSpot THEN DO:
                 IF AVAILABLE bArt AND CAPS(SafeChar(bArt.led-type)) EQ "SPOT":u THEN RETURN bLijn.lijnnr.
