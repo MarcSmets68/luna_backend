@@ -542,7 +542,7 @@ try {
     if (-not $resume) { $env:ONTVANGST_PICK_WRITES_ENABLED = $oldWrites }
     $manifest = [ordered]@{
         status = $outcome; backend = $backendHead; frontend = $frontendHead; notes = $notes.ToArray()
-        sourceEvidence = if ($resume) { $root }
+        sourceEvidence = $(if ($resume) { $root })
         files = @(Get-ChildItem -LiteralPath $run -Recurse -File | ForEach-Object { $_.FullName.Substring($run.Length + 1) })
     }
     Write-Text (Join-Path $run 'manifest.json') ($manifest | ConvertTo-Json -Depth 4)
