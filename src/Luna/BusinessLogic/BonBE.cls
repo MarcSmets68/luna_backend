@@ -463,13 +463,15 @@ CLASS Luna.BusinessLogic.BonBE:
                  the legacy Bprijs.p routine. Returns 0 if the currency code
                  isn't found in `munt`.
     ------------------------------------------------------------------------------*/
-    METHOD PRIVATE DECIMAL ConvertToOrderCurrency( INPUT pdBedrag AS DECIMAL, INPUT pcMunt AS CHARACTER ):
+    METHOD PUBLIC STATIC DECIMAL ConvertToOrderCurrency( INPUT pdBedrag AS DECIMAL, INPUT pcMunt AS CHARACTER ):
 
-        FIND FIRST munt NO-LOCK WHERE munt.kode EQ pcMunt NO-ERROR.
-        IF NOT AVAILABLE munt THEN
+        DEFINE BUFFER bMunt FOR munt.
+
+        FIND FIRST bMunt NO-LOCK WHERE bMunt.kode EQ pcMunt NO-ERROR.
+        IF NOT AVAILABLE bMunt THEN
             RETURN 0.
 
-        RETURN ROUND(pdBedrag * munt.koers, munt.afrond).
+        RETURN ROUND(pdBedrag * bMunt.koers, bMunt.afrond).
 
     END METHOD.
 

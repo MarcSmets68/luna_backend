@@ -1,6 +1,6 @@
 # Documenten afdrukken (deel 7)
 
-Dit is alleen uitvoer. Voorbeeld, PDF en herdruk lezen de huidige
+Voorbeeld, PDF en herdruk lezen de huidige
 LunaNew-gegevens zonder statusguard, schrijftransactie, printer-, mail- of
 PEPPOL-aanroep. Herdruk genereert opnieuw dezelfde PDF bij ongewijzigde bron
 en opties; het is geen juridisch archief en verzendt of boekt niets. Ook een
@@ -49,5 +49,19 @@ ontbrekende of actief gebruikte uitzonderingen bevestigen voordat ze
 extern worden gebruikt. PDF bevat WinAnsi-tekst; tekens buiten die
 tekenset kunnen als vraagteken verschijnen.
 
-Definitief maken, status O → V, labels, dispatch en opslag vallen buiten
-dit stuk. Gebruik V12 Scherm nooit op gedeelde 4500-fixtures.
+## Orderbevestiging definitief maken (actie 7-3)
+
+De afzonderlijke POST zet een open bon O → V, B als er een D-regel is, of
+D als alle regels D zijn en het geen HERSTELLING is. Dit boekt in één
+transactie V12-besteltellers en totalen (LstBon.p en LstBon2.p). De berekening
+volgt Standaard/Netto van LstBon1.w, ongeacht de gekozen weergave. Subtotaal-
+`brutoprijs` is alleen voor de bruto-opmaak en wordt niet opgeslagen. Drie of
+meer BTW-codes passen niet in de twee BTW-velden en worden geweigerd.
+
+`klant.besteld` gebruikt V12's valutaconversie op de som van de opgeslagen
+regelbedragen vóór bonkorting (FE/BE-06 blijft open). De V12-tegenboeking
+bij annulering gebruikt een andere grondslag. Ook kan de webflow bij
+bonlijnaanmaak al voorraad reserveren: behandel dubbele boeking van
+bestaande reserveringen als open coëxistentiepunt, niet als pilotdata.
+Gebruik V12 Scherm nooit op gedeelde 4500-fixtures. Labels, dispatch en
+opslag maken geen deel uit van deze actie.

@@ -1,5 +1,38 @@
 # 2B-pilots — ontvangst, pick en artikelverzending
 
+## 7-3: Orderbevestiging definitief maken
+
+Start op LH-BART vanaf de vastgelegde pilotbranch. Plan de schrijfrun in een
+exclusief MarcTest-venster en coördineer met andere pilotgebruikers. Alleen
+LunaNew op testpoort 4500 is toegestaan. Kies voor elke run een nieuwe lokale
+bewijsmap buiten git; de snapshots bevatten volledige bon/bonlijn-rijen en
+kunnen klantgegevens bevatten.
+
+```powershell
+.\scripts\pilots\Run-OrderbevestigingFinalisePilot.ps1 -FindCandidate `
+  -OutputDirectory 'C:\Users\Marc\7-3-kandidaat'
+```
+
+Deze preflight compileert in een afzonderlijke worktree en verandert niets
+aan MarcTest of aan de DB. Geef eventueel `-Bonnr` op om één specifieke bon te
+controleren. Beoordeel de exacte oude en verwachte waarden in `candidate.json`;
+geen bestaande voorraadreserveringen of andere onverwachte effecten testen.
+De kandidaatselectie verkiest samengesteld en hold, maar vindt die niet altijd.
+
+```powershell
+.\scripts\pilots\Run-OrderbevestigingFinalisePilot.ps1 -RunApprovedWrite `
+  -Bonnr <goedgekeurd-bonnr> -Approval '<approval uit report.txt>' `
+  -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml' `
+  -OutputDirectory 'C:\Users\Marc\7-3-bewijs'
+```
+
+Deze run gebruikt aparte worktrees voor pilot en main, en herstelt na de
+POST-/PUT-403-controles de tijdelijke mapping en main. De goedkeuring koppelt
+de write aan de exacte momentopname, ook onder lock. Zie `report.txt`,
+`before.json`, `after.json` en `after-duplicate.json`. Bij een onbekende
+POST-uitkomst niet opnieuw proberen: eerst de rijen lezen. Een cleanup-fout
+vereist onmiddellijk controle van MarcTest en de writeflag door de operator.
+
 ## 7: Documenten alleen lezen
 
 1. Plan een exclusief MarcTest-venster (geen parallelle deploy of V12-test).

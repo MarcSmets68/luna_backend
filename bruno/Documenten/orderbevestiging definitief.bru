@@ -1,0 +1,27 @@
+meta {
+  name: orderbevestiging definitief (schrijft op test 4500)
+  type: http
+  seq: 29
+}
+
+post {
+  url: {{baseUrl}}/web/documenten/orderbevestiging/{{orderbevestigingNummer}}/definitief
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.bonnr: eq {{orderbevestigingNummer}}
+}
+
+docs {
+  Run alleen op een goedgekeurde testbon O met DOCUMENTEN_WRITES_ENABLED=TRUE.
+  Voorbeeld: `{"bonnr":123,"stempel":"V"}`; B of D is mogelijk bij geleverde regels.
+  Tweede aanroep: 409. Schrijven uitgeschakeld: 403. Gebruik voor de live test het pilot-script.
+}

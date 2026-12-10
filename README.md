@@ -734,13 +734,15 @@ van Marc's akkoord vóór schrijfuitrol. Zie de
 
 MarcTest onder `[MarcTest.ROOT.WEB]`: `handler38=Luna.Web.DocumentenHandler: /documenten`.
 Controleer op LH-BART eerst welk nummer vrij is (36 en 37 zijn bezet).
-Alle routes vereisen `X-Auth-Token` en zijn uitsluitend GET.
+Alle routes vereisen `X-Auth-Token`. Voorbeeld, PDF, herdruk en werklijst blijven lees-only.
 
 | Pad onder `/web/documenten` | Respons |
 | --- | --- |
+| GET `/config` | `{writesEnabled}`; standaard false |
 | `/werklijst` | `{items, hasMore}` met alleen stempel O; `soort`, `naNummer`, `naVersie`, `limit` (1–100, standaard 50) |
 | `/{soort}/{nummer}/preview` | Documentmodel voor scherm |
 | `/{soort}/{nummer}/pdf` en `/{soort}/{nummer}/herdruk` | `{mediaType, bestandsnaam, base64}` met dezelfde PDF-bytes bij identieke gegevens en opties |
+| POST `/orderbevestiging/{bonnr}/definitief` | Geen body; `{bonnr, stempel}`. Alleen vanuit O; 409 bij conflict of tweede aanroep, 403 zonder `DOCUMENTEN_WRITES_ENABLED=TRUE`. |
 
 Voor offertes is `versie` verplicht. Optionele layoutparameters:
 `merk=lichthuis|nomaled`, `taal=nl|fr|en|de`, `prijs=met|zonder`,
