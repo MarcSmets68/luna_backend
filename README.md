@@ -487,7 +487,11 @@ script is on the workflow's default branch. `/web/npp/planning` and
 | --- | --- | --- |
 | GET | `/{mode}` | `{items, writesEnabled}` |
 | GET | `/{mode}/{bonnr}/{groepnr}/{lijnnr}` | Task detail, including status and components |
+| GET | `/etiket/{soort}/{bonnr}/{groepnr}` | Read-only production label / zaagbon / montagebon JSON (`Luna.BusinessLogic.ProductieEtiketBE`) |
+| GET | `/etiket/{soort}/{bonnr}/{groepnr}/{lijnnr}` | Same, with explicit `bonlijn.lijnnr` for `spot-ce`, `sikta`, `spot-box` (optional `?spotType=SIKTA|FUR|PENTAN`, `?aantal=N`) |
 | POST | `/{mode}/{bonnr}/{groepnr}/{lijnnr}/{actie}` | Updated task detail |
+
+`soort` is one of `led`, `ce`, `spot-ce`, `qc`, `sikta`, `box`, `spot-box`, `tekening`, `preproductie`, `zaagbon` or `montagebon`. All label/document endpoints are strictly read-only (`NO-LOCK` only): unlike V12 `LstMontage.p`, `montagebon` never recalculates or overwrites `bon_led.opm` serials and never writes stock/reservation snapshots back to `bon_led`; existing stored serials are displayed as-is with `serienummersAlleenLezen: true`.
 
 `mode` is `zagen`, `assemblage`, `sikta`, `fur` or `verpakking`;
 `actie` is `start`, `pauze`, `stop` or `afwerken`. Pass `{}` as the

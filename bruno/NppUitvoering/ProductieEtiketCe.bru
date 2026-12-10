@@ -1,0 +1,26 @@
+meta {
+  name: ProductieEtiketCe
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/etiket/ce/{{bonnr}}/{{groepnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq ce
+  res.body.alleenLezen: eq true
+  res.body.etiketten: isArray
+}
+
+docs {
+  Read-only CE label payload (V12 EtiketCE.p equivalent, GoDex 100x10 mm).
+}

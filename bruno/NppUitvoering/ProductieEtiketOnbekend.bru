@@ -1,0 +1,24 @@
+meta {
+  name: ProductieEtiketOnbekend
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/etiket/onbekend/1/0
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Unknown label kind must return HTTP 400 with standard error envelope.
+}

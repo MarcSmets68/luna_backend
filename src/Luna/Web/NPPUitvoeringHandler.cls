@@ -6,6 +6,8 @@ USING Progress.Json.ObjectModel.JsonDataType.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.AuthGuard.
 USING Luna.BusinessLogic.NPPUitvoeringBE.
+USING Luna.BusinessLogic.ProductieEtiketBE.
+USING Luna.Web.Util.QueryParamHelper.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -63,11 +65,44 @@ CLASS Luna.Web.NPPUitvoeringHandler INHERITS WebHandler:
         RETURN iValue.
     END METHOD.
 
+    METHOD PRIVATE INTEGER ParseOptionalInt(INPUT pcValue AS CHARACTER, INPUT piDefault AS INTEGER):
+        DEFINE VARIABLE iValue AS INTEGER NO-UNDO.
+        IF pcValue EQ ? OR TRIM(pcValue) EQ "":u THEN RETURN piDefault.
+        iValue = INTEGER(TRIM(pcValue)) NO-ERROR.
+        IF ERROR-STATUS:ERROR OR iValue EQ ? OR iValue LT 0 THEN
+            UNDO, THROW NEW AppError("Ongeldige numerieke parameter.":u, 400).
+        RETURN iValue.
+    END METHOD.
+
     METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
         DEFINE VARIABLE cPath AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cActor AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cSpotType AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iLijnnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iAantal AS INTEGER NO-UNDO.
         DEFINE VARIABLE oService AS NPPUitvoeringBE NO-UNDO.
-        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
+        DEFINE VARIABLE oEtiket AS ProductieEtiketBE NO-UNDO.
+        IF NOT AuthGuard:Check(poRequest, OUTPUT cActor) THEN RETURN 0.
         cPath = RequestPath(poRequest).
+        IF NUM-ENTRIES(cPath, "/":u) GE 4 AND ENTRY(1, cPath, "/":u) EQ "etiket":u THEN DO:
+            IF NUM-ENTRIES(cPath, "/":u) GT 5 THEN DO:
+                WriteError(404, "Onbekend productie-etiket.":u).
+                RETURN 0.
+            END.
+            cSpotType = QueryParamHelper:GetQueryValue(poRequest, "spotType":u).
+            iAantal = ParseOptionalInt(QueryParamHelper:GetQueryValue(poRequest, "aantal":u), 1).
+            IF NUM-ENTRIES(cPath, "/":u) EQ 5 THEN
+                iLijnnr = ParseId(ENTRY(5, cPath, "/":u), 1).
+            ELSE
+                iLijnnr = ParseOptionalInt(QueryParamHelper:GetQueryValue(poRequest, "lijnnr":u), 0).
+            oEtiket = NEW ProductieEtiketBE().
+            Respond(200, oEtiket:GetEtiket(
+                ENTRY(2, cPath, "/":u),
+                ParseId(ENTRY(3, cPath, "/":u), 1),
+                ParseId(ENTRY(4, cPath, "/":u), 0),
+                iLijnnr, cActor, cSpotType, iAantal)).
+            RETURN 0.
+        END.
         oService = NEW NPPUitvoeringBE().
         CASE NUM-ENTRIES(cPath, "/":u):
             WHEN 1 THEN Respond(200, oService:GetQueue(cPath)).
