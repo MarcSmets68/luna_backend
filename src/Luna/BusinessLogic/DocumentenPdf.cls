@@ -143,6 +143,8 @@ CLASS Luna.BusinessLogic.DocumentenPdf:
             Line("").
             IF TextValue(poDoc, "prijsBasis":u) NE "inclusief-btw":u THEN DO:
                 IF NOT oRow:IsNull("netto":u) THEN Line(oLabels:GetCharacter("netto":u) + ": " + NumberText(oRow, "netto":u) + " " + cCurrency).
+                IF NumberText(oRow, "recupel":u) NE "" THEN
+                    Line(oLabels:GetCharacter("recupel":u) + ": " + NumberText(oRow, "recupel":u) + " " + cCurrency).
                 IF NOT oRow:IsNull("btw":u) THEN Line(oLabels:GetCharacter("btw":u) + ": " + NumberText(oRow, "btw":u) + " " + cCurrency).
             END.
             IF NOT oRow:IsNull("inclusiefBtw":u) THEN

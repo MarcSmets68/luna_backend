@@ -154,6 +154,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
         DEFINE VARIABLE cMunt AS CHARACTER NO-UNDO.
         DEFINE VARIABLE dDatum AS DATE NO-UNDO.
         DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO INITIAL ?.
+        DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO INITIAL ?.
         DEFINE VARIABLE dBtw AS DECIMAL NO-UNDO INITIAL ?.
         DEFINE VARIABLE dTotaal AS DECIMAL NO-UNDO INITIAL ?.
         DEFINE VARIABLE dVoorschot AS DECIMAL NO-UNDO INITIAL ?.
@@ -265,6 +266,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
                     cPrintCode = "Proforma":u
                     cMunt = proforma.munt
                     dNetto = proforma.n-bedrag
+                    dRecupel = proforma.recupel-bedrag
                     dTotaal = proforma.b-bedrag
                     dVoorschot = proforma.voorschot
                     dTeBetalen = proforma.totaal
@@ -292,6 +294,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
                     dDatum = factuur.datum
                     cMunt = factuur.munt
                     dNetto = factuur.n-bedrag
+                    dRecupel = factuur.recupel-bedrag
                     dTotaal = factuur.b-bedrag
                     dVoorschot = factuur.voorschot
                     dTeBetalen = factuur.totaal
@@ -419,6 +422,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
         oLabels:Add("vervaldatum":u, ENTRY(iTaal, "Vervaldatum|Échéance|Due date|Fälligkeit":u, "|":u)).
         oLabels:Add("saldo":u, ENTRY(iTaal, "Openstaand saldo|Solde restant|Outstanding balance|Offener Betrag":u, "|":u)).
         oLabels:Add("netto":u, ENTRY(iTaal, "Netto|Hors TVA|Net|Netto":u, "|":u)).
+        oLabels:Add("recupel":u, "Recupel":u).
         oLabels:Add("btw":u, ENTRY(iTaal, "BTW|TVA|VAT|MwSt.":u, "|":u)).
         oLabels:Add("inclusiefBtw":u, ENTRY(iTaal, "Totaal incl. btw|Total TTC|Total incl. VAT|Gesamt inkl. MwSt.":u, "|":u)).
         oLabels:Add("voorschot":u, ENTRY(iTaal, "Voorschot|Acompte|Advance payment|Anzahlung":u, "|":u)).
@@ -429,6 +433,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
             oBedragen = NEW JsonObject().
             oBedragen:Add("munt":u, cMunt).
             oBedragen:Add("netto":u, dNetto).
+            IF dRecupel NE ? AND dRecupel NE 0 THEN oBedragen:Add("recupel":u, dRecupel).
             oBedragen:Add("btw":u, dBtw).
             oBedragen:Add("inclusiefBtw":u, dTotaal).
             IF dVoorschot NE ? AND dVoorschot NE 0 THEN DO:

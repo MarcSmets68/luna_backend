@@ -22,6 +22,7 @@ DEFINE VARIABLE i AS INTEGER NO-UNDO.
 DEFINE VARIABLE iXref AS INTEGER NO-UNDO.
 DEFINE VARIABLE iGross AS INTEGER NO-UNDO.
 DEFINE VARIABLE lVoorschot AS LOGICAL NO-UNDO.
+DEFINE VARIABLE lRecupel AS LOGICAL NO-UNDO.
 
 ASSIGN oDoc = NEW JsonObject() oAdres = NEW JsonArray()
     oLabels = NEW JsonObject() oRows = NEW JsonArray().
@@ -31,6 +32,7 @@ oLabels:Add("aantal", "Quantité").
 oLabels:Add("artikel", "Article").
 oLabels:Add("bedrag", "Montant").
 oLabels:Add("netto", "Hors TVA").
+oLabels:Add("recupel", "Recupel").
 oLabels:Add("btw", "TVA").
 oLabels:Add("inclusiefBtw", "Total TTC").
 oLabels:Add("voorschot", "Acompte").
@@ -87,26 +89,29 @@ oDoc:Add("regels", NEW JsonArray()).
 oBedragen = NEW JsonObject().
 oBedragen:Add("munt", "EUR").
 oBedragen:Add("netto", 90.00).
-oBedragen:Add("btw", 18.90).
-oBedragen:Add("inclusiefBtw", 108.90).
 oDoc:Add("prijsBasis", "netto").
-cGross = "(Total TTC: " + TRIM(STRING(108.90, cFormat)) + " EUR)".
-DO i = 1 TO 4:
-    IF i EQ 3 THEN DO:
+DO i = 1 TO 8:
+    IF i EQ 5 THEN DO:
         oDoc:Remove("prijsBasis").
         oDoc:Add("prijsBasis", "inclusief-btw").
     END.
     ASSIGN lVoorschot = i MODULO 2 EQ 0
-        cExpected = IF i LE 2 THEN
+        lRecupel = i MODULO 4 EQ 3 OR i MODULO 4 EQ 0
+        cGross = "(Total TTC: " + TRIM(STRING(IF lRecupel THEN 121.00 ELSE 108.90, cFormat)) + " EUR)"
+        cExpected = IF i LE 4 THEN
             "(Hors TVA: " + TRIM(STRING(90.00, cFormat)) + " EUR) Tj T*" + CHR(10) +
-            "(TVA: " + TRIM(STRING(18.90, cFormat)) + " EUR) Tj T*" + CHR(10)
+            (IF lRecupel THEN "(Recupel: " + TRIM(STRING(10.00, cFormat)) + " EUR) Tj T*" + CHR(10) ELSE "") +
+            "(TVA: " + TRIM(STRING(IF lRecupel THEN 21.00 ELSE 18.90, cFormat)) + " EUR) Tj T*" + CHR(10)
             ELSE "".
+    IF lRecupel THEN oBedragen:Add("recupel", 10.00).
+    oBedragen:Add("btw", IF lRecupel THEN 21.00 ELSE 18.90).
+    oBedragen:Add("inclusiefBtw", IF lRecupel THEN 121.00 ELSE 108.90).
     cExpected = cExpected + cGross + " Tj T*" + CHR(10).
     IF lVoorschot THEN DO:
         oBedragen:Add("voorschot", 20.00).
-        oBedragen:Add("teBetalen", 88.90).
+        oBedragen:Add("teBetalen", IF lRecupel THEN 101.00 ELSE 88.90).
         cExpected = cExpected + "(Acompte: " + TRIM(STRING(20.00, cFormat)) + " EUR) Tj T*" + CHR(10) +
-            "(Solde: " + TRIM(STRING(88.90, cFormat)) + " EUR) Tj T*" + CHR(10).
+            "(Solde: " + TRIM(STRING(IF lRecupel THEN 101.00 ELSE 88.90, cFormat)) + " EUR) Tj T*" + CHR(10).
     END.
     oDoc:Add("bedragen", oBedragen).
     oOut = oPdf:Render(oDoc).
@@ -116,12 +121,16 @@ DO i = 1 TO 4:
         iGross = INDEX(cPdf, cGross).
     SET-SIZE(mBytes) = 0.
     IF INDEX(cPdf, cExpected) EQ 0 OR INDEX(cPdf, cGross, iGross + 1) GT 0 OR
-        (i GT 2 AND (INDEX(cPdf, "(Hors TVA: ") GT 0 OR INDEX(cPdf, "(TVA: ") GT 0)) OR
+        ((i GT 4 OR NOT lRecupel) AND INDEX(cPdf, "(Recupel: ") GT 0) OR
+        (i GT 4 AND (INDEX(cPdf, "(Hors TVA: ") GT 0 OR INDEX(cPdf, "(TVA: ") GT 0)) OR
         (NOT lVoorschot AND (INDEX(cPdf, "(Acompte: ") GT 0 OR INDEX(cPdf, "(Solde: ") GT 0)) THEN
         UNDO, THROW NEW Progress.Lang.AppError("PDF totals layout failed for case " + STRING(i) + ".", 0).
     IF lVoorschot THEN DO:
         oBedragen:Remove("voorschot").
         oBedragen:Remove("teBetalen").
     END.
+    IF lRecupel THEN oBedragen:Remove("recupel").
+    oBedragen:Remove("btw").
+    oBedragen:Remove("inclusiefBtw").
 END.
 PUT UNFORMATTED "DOCUMENTEN_PDF_TEST_OK" SKIP.
