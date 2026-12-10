@@ -411,7 +411,8 @@ CLASS Luna.BusinessLogic.DocumentenBE:
         oLabels:Add("aantal":u, ENTRY(iTaal, "Aantal|Quantité|Quantity|Menge":u, "|":u)).
         oLabels:Add("bedrag":u, ENTRY(iTaal, "Bedrag|Montant|Amount|Betrag":u, "|":u)).
         oLabels:Add("eenheidsprijs":u, ENTRY(iTaal, "Eenheidsprijs|Prix unitaire|Unit price|Stückpreis":u, "|":u)).
-        oLabels:Add("open":u, ENTRY(iTaal, "Open document – niet definitief|Document ouvert – non définitif|Open document – not final|Offenes Dokument – nicht endgültig":u, "|":u)).
+        oLabels:Add("open":u, SUBSTITUTE(ENTRY(iTaal, "Open document &1 niet definitief|Document ouvert &1 non définitif|Open document &1 not final|Offenes Dokument &1 nicht endgültig":u, "|":u),
+            CHR(150, SESSION:CPINTERNAL, "1252":u))).
         oLabels:Add("artikel":u, ENTRY(iTaal, "Artikel|Article|Item|Artikel":u, "|":u)).
         oLabels:Add("omschrijving":u, ENTRY(iTaal, "Omschrijving|Description|Description|Beschreibung":u, "|":u)).
         oLabels:Add("factuurnummer":u, ENTRY(iTaal, "Factuurnummer|N° de facture|Invoice number|Rechnungsnummer":u, "|":u)).

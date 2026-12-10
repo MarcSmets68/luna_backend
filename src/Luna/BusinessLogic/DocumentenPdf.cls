@@ -34,15 +34,32 @@ CLASS Luna.BusinessLogic.DocumentenPdf:
         END.
     END METHOD.
 
+    METHOD PRIVATE INTEGER WinAnsiByte(INPUT pcChar AS CHARACTER):
+        DEFINE VARIABLE cAnsi AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cRoundTrip AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iByte AS INTEGER NO-UNDO.
+
+        iByte = ASC(pcChar).
+        IF iByte GE 32 AND iByte LE 126 THEN RETURN iByte.
+
+        cAnsi = CODEPAGE-CONVERT(pcChar, "1252":u, SESSION:CPINTERNAL) NO-ERROR.
+        IF ERROR-STATUS:NUM-MESSAGES GT 0 OR cAnsi EQ ? OR LENGTH(cAnsi, "RAW":u) NE 1 THEN RETURN 63.
+        cRoundTrip = CODEPAGE-CONVERT(cAnsi, SESSION:CPINTERNAL, "1252":u) NO-ERROR.
+        IF ERROR-STATUS:NUM-MESSAGES GT 0 OR cRoundTrip EQ ?
+            OR NOT COMPARE(pcChar, "EQ":u, cRoundTrip, "RAW":u) THEN RETURN 63.
+
+        iByte = ASC(cAnsi, "1252":u, "1252":u).
+        IF iByte EQ ? OR iByte LT 32 OR iByte GT 255 OR iByte EQ 127 OR iByte EQ 129 OR iByte EQ 141
+            OR iByte EQ 143 OR iByte EQ 144 OR iByte EQ 157 THEN RETURN 63.
+        RETURN iByte.
+    END METHOD.
+
     METHOD PRIVATE CHARACTER PdfString(INPUT pcText AS CHARACTER):
         DEFINE VARIABLE iChar AS INTEGER NO-UNDO.
         DEFINE VARIABLE iByte AS INTEGER NO-UNDO.
-        DEFINE VARIABLE cChar AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cOut AS CHARACTER NO-UNDO.
         DO iChar = 1 TO LENGTH(pcText):
-            cChar = SUBSTRING(pcText, iChar, 1).
-            iByte = ASC(cChar, "1252":u, SESSION:CPINTERNAL) NO-ERROR.
-            IF iByte EQ ? OR iByte LT 32 OR iByte GT 255 THEN iByte = 63.
+            iByte = WinAnsiByte(SUBSTRING(pcText, iChar, 1)).
             IF iByte GE 127 OR iByte EQ 40 OR iByte EQ 41 OR iByte EQ 92 THEN
                 cOut = cOut + CHR(92) + STRING(INTEGER(TRUNCATE(iByte / 64, 0))) +
                     STRING(INTEGER(TRUNCATE((iByte MODULO 64) / 8, 0))) + STRING(iByte MODULO 8).

@@ -20,7 +20,7 @@ DEFINE VARIABLE iXref AS INTEGER NO-UNDO.
 ASSIGN oDoc = NEW JsonObject() oAdres = NEW JsonArray()
     oLabels = NEW JsonObject() oRows = NEW JsonArray().
 oAdres:Add("Client").
-oLabels:Add("open", "Document ouvert").
+oLabels:Add("open", "Document ouvert — € – “texte” 中").
 oLabels:Add("aantal", "Quantité").
 oLabels:Add("artikel", "Article").
 oLabels:Add("bedrag", "Montant").
@@ -60,5 +60,8 @@ IF NOT cPdf BEGINS "%PDF-1.4" OR INDEX(cPdf, "Offre 8-2") EQ 0 OR
     INDEX(cPdf, "Montant") GT 0 OR iXref EQ 0 OR
     INDEX(cPdf, "startxref" + CHR(10) + STRING(iXref - 1) + CHR(10) + "%%EOF") EQ 0 THEN
     UNDO, THROW NEW Progress.Lang.AppError("PDF pages, content, price masking or offsets failed.", 0).
+IF INDEX(cPdf, "(Document ouvert " + CHR(92) + "227 " + CHR(92) + "200 " + CHR(92)
+    + "226 " + CHR(92) + "223texte" + CHR(92) + "224 ?)") EQ 0 THEN
+    UNDO, THROW NEW Progress.Lang.AppError("PDF WinAnsi encoding or fallback failed.", 0).
 SET-SIZE(mBytes) = 0.
 PUT UNFORMATTED "DOCUMENTEN_PDF_TEST_OK" SKIP.
