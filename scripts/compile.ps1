@@ -38,6 +38,8 @@ $checkOnly = @(
     '2b-documenten-snapshot.p'
     '7-documenten-kandidaten.p'
     '7-documenten-pdf-test.p'
+    '7-etiketten-kandidaten.p'
+    '7-etiketten-snapshot.p'
     '7-productie-etiketten-snapshot.p'
 )
 foreach ($name in $checkOnly) {

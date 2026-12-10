@@ -1,0 +1,37 @@
+meta {
+  name: Etiket
+  type: http
+  seq: 70
+}
+
+get {
+  url: {{baseUrl}}/web/artikel?mode=etiket&artnr={{etiketArtnrEncoded}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Artikel- en prijsgegevens", function () {
+    const data = res.getBody();
+    expect(data.artnr).to.equal(decodeURIComponent(bru.getVar("etiketArtnrEncoded")));
+    expect(data.nummer).to.be.a("number");
+    expect(data).to.have.property("prijsType");
+    expect(data).to.have.property("recupelIncl");
+    expect(data).to.have.property("totaalIncl");
+  });
+}
+
+docs {
+  Set etiketArtnrEncoded to the URL-encoded article number of an existing
+  LunaNew 4500 fixture. No set-up writes are needed.
+  Example: {"artnr":"LAMP-01","nummer":12345,"levnr":272,"xRef":"LAMP","omschrijving":"Wandlamp","magazijn":"A01","dozen":2,"pickingKode":"A","pickingKleur":"01","barcodeType":"99014","prijsType":3,"recupelIncl":0.15,"totaalIncl":29.65}
+}

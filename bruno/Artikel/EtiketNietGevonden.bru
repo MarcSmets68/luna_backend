@@ -1,0 +1,24 @@
+meta {
+  name: Etiket niet gevonden
+  type: http
+  seq: 71
+}
+
+get {
+  url: {{baseUrl}}/web/artikel?mode=etiket&artnr=__ZTEST_ETIKET_NIET_BESTAAND__
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 404
+}
+
+docs {
+  Response: {"error":{"message":"Artikel niet gevonden.","code":404}}
+}

@@ -11,6 +11,7 @@
                   GET    /web/bestelorder/{ordnr}                   - get one
                   GET    /web/bestelorder/{ordnr}/lijn              - list ordlijn
                   GET    /web/bestelorder/{ordnr}/lijn/{lijnnr}     - get one ordlijn
+                  GET    /web/bestelorder/{ordnr}/lijn/{lijnnr}/etiket - read-only label data
                   POST   /web/bestelorder                           - create bestelorder (+ optional lines)
                   POST   /web/bestelorder/{ordnr}/annuleer          - cancel bestelorder (O or V/B BO)
                   POST   /web/bestelorder/{ordnr}/lijn              - create ordlijn
@@ -37,6 +38,7 @@ USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.ArtikelVerzendingBE.
 USING Luna.BusinessLogic.BestelOntvangstBE.
 USING Luna.BusinessLogic.BestelorderBE.
+USING Luna.BusinessLogic.EtiketBE.
 USING Luna.BusinessLogic.OntvangstPickBE.
 USING Luna.BusinessLogic.OrdlijnBE.
 USING Luna.BusinessLogic.AuthGuard.
@@ -272,6 +274,14 @@ CLASS Luna.Web.BestelorderHandler INHERITS WebHandler:
             iLijnnr = ParseEntryInt(cRemainder, 3, "lijnnr":u).
             oOntvangst = NEW BestelOntvangstBE().
             WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oOntvangst:GetOntvangst(iOrdnr, iLijnnr)).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 4 AND IsLijnSegment(cRemainder) AND ENTRY(4, cRemainder, "/":u) EQ "etiket":u THEN
+        DO:
+            iOrdnr = ParseEntryInt(cRemainder, 1, "ordnr":u).
+            iLijnnr = ParseEntryInt(cRemainder, 3, "lijnnr":u).
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), EtiketBE:GetBestelregelEtiket(iOrdnr, iLijnnr)).
             RETURN 0.
         END.
 

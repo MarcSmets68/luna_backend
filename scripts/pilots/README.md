@@ -194,6 +194,112 @@ de PowerShell-pilots zonder `-RunApprovedWrite` voor de alleen-lezen preflight.
 Elke pilot zoekt zijn ABL-snapshot naast het script via `$PSScriptRoot` en
 schrijft daar ook het lokale logbestand. Commit de logbestanden niet.
 
+## 7-10: leesproef etiketten
+
+Compileer de featurebranch op LH-BART met `scripts/compile.ps1`. Installeer de build
+op MarcTest met `scripts/RestartMarcDev.ps1 -BuildPath` en het omgevingsbestand
+uit de vaste workspace; gebruik een aparte pilotworktree. Houd andere pilots,
+deployments en gebruikerswijzigingen buiten het meetvenster.
+
+```powershell
+& 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\7-etiketten-kandidaten.p" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
+.\scripts\pilots\Run-EtikettenReadOnly.ps1 -RecupelArtnr '<RecupelArtnr>' `
+  -ZonderRecupelArtnr '<ZonderRecupelArtnr>' -Ordnr <Ordnr> -Lijnnr <Lijnnr> `
+  -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml' -EvidenceDirectory 'C:\Users\Marc\etiketten-evidence'
+```
+
+De login maakt één sessietoken aan **vóór** de nulmeting; er is geen logout.
+Na de nulmeting zijn er alleen GETs. De voor-/nameting bevat SHA-1-hashes
+van de betrokken rijen, inclusief barcode- en klantgegevens, en het aantal
+sessietokens. Ze vergelijkt create/update/delete voor het gemeten
+`_TableStat`-bereik én voor de gehele database (`_ActRecord`), onafhankelijk
+van het ingestelde tabelbereik. Het script stopt bij enig verschil, ook als
+een andere sessie de wijziging heeft veroorzaakt, of als een snapshot meer
+dan 30 seconden duurt. Houd de onbewerkte JSON lokaal:
+het bestelregeletiket bevat klantgegevens.
+
+### Eén LH-BART-opdracht voor het etikettenbewijs
+
+Start in Local Hands Git Bash, ingelogd op de interactieve Windows-desktop als
+de gebruiker van het DPAPI-bestand. Stem het MarcTest-venster af met de andere
+sessies. Gebruik de bestaande backend- en frontend-pilotworktrees.
+
+```bash
+wt=/c/Users/Marc/pilots-wt; test -z "$(git -C "$wt" status --porcelain)" && git -C "$wt" fetch origin devin/1796832665-label-pdfs && git -C "$wt" switch --detach FETCH_HEAD && powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\Marc\pilots-wt\scripts\pilots\Run-EtikettenBewijs.ps1' -EvidenceDirectory 'C:\Users\Marc\etiketten-bewijs'
+```
+
+Iedere uitvoering schrijft naar een nieuwe submap. De runner hergebruikt de
+frontend-installatie als `npm ls --depth=0` slaagt en wacht vóór de deployment
+op een lokaal inactieve GitHub Actions-worker; lokaal wachten ziet geen nog
+niet toegewezen jobs. Het script controleert de MarcTest-listener, configuratie
+en label-r-code rond de browsercontrole; een wissel maakt het bewijs ongeldig.
+De API-snapshot meet alleen het venster rond de drie GETs, niet de logins.
+De browser gebruikt expliciet `API_BASE_URL=http://localhost:8080/web` en
+`AUTH_COOKIE_SECURE=false` voor localhost, zonder frontend-envbestanden te lezen.
+MarcTest blijft na afloop op deze build met ontvangst/pick/verzending uit.
+
+Open `manifest.json` na afloop. `private\` bevat de logs, ruwe JSON, UI-shots
+en PDF's; deel ze niet. `share\` bevat uitsluitend vergelijkingen op gelijke
+mediamaten; controleer ze visueel voordat je ze deelt. Het klantblok wordt met
+een ondoorzichtig masker afgedekt. De actuele artikelmedia volgen de database:
+de andere maat wordt niet geforceerd en een verzendoptie wordt alleen gebruikt
+als de bestaande fixture daar zichtbaar is. V12 gebruikt alleen zijn eigen
+afdrukvoorbeeld: er gaat geen taak naar de Windows-wachtrij. De runner
+probeert alle vijf de labels. Ontbrekende vergelijkingen geven een foutstatus.
+
+Zijn de browser-PDF's al opgeslagen, geef dan `-ResumeEvidenceDirectory
+<bestaande uitvoermap>` in plaats van `-EvidenceDirectory` mee. Deze optie
+slaat alle MarcTest-, aanmeld- en browserstappen over. Ze leest de bestaande
+PDF's uit `private\`, start V12 rechtstreeks tegen LunaNew-testpoort 4500 en
+schrijft een nieuwe `resume-v12-*`-submap met vergelijkingen en een manifest.
+Het oorspronkelijke bewijs blijft ongewijzigd.
+
+### V12-referenties vanaf dezelfde testfixtures
+
+Start op het interactieve Windows-bureaublad van LH-BART, vanuit de
+pilotworktree. De 32-bit OpenEdge-installatie is alleen runtime: de runner
+compileert de driver en launcher met `C:\Progress\OpenEdge\bin\prowin.exe`.
+De 64-bit compiler gebruikt een tijdelijke INI met alleen `[Fonts]` en
+`[Colors]` uit `LunaNew32.ini`; de V12-instellingen voor DLC en PROPATH
+worden niet overgenomen. De uitvoer toont zowel de exitcode (indien
+beschikbaar) als de aanwezigheid van de succesmarker.
+Hij meldt welke V12-afhankelijkheden al als r-code bestaan en compileert
+ontbrekende r-code vanuit bron naar een tijdelijke map, nooit naar `O:\LunaV12`.
+Beide stappen gebruiken LunaNew op poort 4500 en ISO8859-15. De runner toont
+beide OpenEdge-versies. De 32-bit batchclient moet de nieuwe launcher en
+driver daadwerkelijk kunnen laden en de r-code van de afhankelijkheden
+kunnen lezen. Bij OpenEdge-fout 2888 (verkeerde r-codeversie) probeert de
+runner in dezelfde uitvoering de broncode via de 64-bit `prowin.exe`.
+Andere preflightfouten stoppen de run vóór de labelstarts. Bij een geslaagde
+32-bit preflight gebruikt hij `prowin32.exe`. Beide labelclients draaien
+zonder `-b`; `VsPrint8.w` gebruikt een Windows ActiveX-printcontrol en zijn
+`VsPrint8.wrx`. Bij een timeout bewaart de automatische runner per
+zichtbaar venster van zijn eigen V12-proces een PrintWindow-poging onder
+`private\v12-*-timeout-*`, voordat hij dat proces stopt.
+Elke start staat met argumenten en exitcode in het manifest. Bij fouten
+toont de runner de staarten van het clientlog en de bijbehorende tijdelijke
+diagnostiek direct in de uitvoer; deel deze ruwe bestanden niet in de PR.
+De driver wijzigt geen V12-bronbestanden, draait geen ontvangst en start
+`LstLabel.w` niet. Gebruik nooit `nstart.pf`: dat start een productieverbinding.
+
+De originele procedures kiezen de DYMO-papierinstellingen. Een tijdelijke
+kopie van `VsPrint8.w` toont na `EndDoc` het afdrukvoorbeeld op 100%, zonder
+afdrukopdracht. Bron en r-code op `O:\LunaV12` blijven ongewijzigd.
+De runner gebruikt PrintWindow voor de VSPrinter-control van het eigen proces,
+meet de DPI van dat venster, snijdt de pagina uit en sluit het voorbeeld.
+De control, uitsnede en oorspronkelijke paginamaten (twips) blijven onder
+`private\`. Alleen bij overeenkomende mediamaten schaalt de runner de uitsnede
+naar het 203-DPI raster van de browser-PDF. Dat voegt geen detail toe aan het
+afdrukvoorbeeld. Controleer de uitsnede en barcodefonts voordat je het deelt.
+
+De doosreferentie gebruikt de bestaande bestelde hoeveelheid voor regel
+2169063/2000 (één doos) en de magazijnlocatie van bon 2177618; dit is geen
+nieuwe ontvangst. Gebruik diezelfde hoeveelheid in de browservergelijking.
+De prijsreferentie opent alleen `LstPrijsEtiket.w` en gebruikt de knop die
+`rapport` → `rapport-prijs` uitvoert, met exact één artikel in het bereik.
+
+## Ontvangst, pick en artikelverzending
+
 | PowerShell-pilot | Alleen-lezen ABL-snapshot | Doel |
 |---|---|---|
 | `Run-OntvangstPilot.ps1` | `2b-ontvangst-snapshot.p` | Eén eenheid ontvangen op de opgegeven bestelregel. |
