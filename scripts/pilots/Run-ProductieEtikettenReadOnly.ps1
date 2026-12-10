@@ -1,17 +1,19 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$CredentialFile,
-    [string]$OutDir = (Join-Path $env:TEMP 'luna-productie-etiketten-proof')
+    [string]$CredentialFile = 'C:\Users\Marc\.luna-pilot-cred.xml',
+    [string]$OutDir = 'C:\Users\Marc\prod-etiketten-bewijs',
+    [switch]$SkipDeploy
 )
 
 $ErrorActionPreference = 'Stop'
+$worktree = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $instance = 'C:\OpenEdge\MarcOepas'
 $properties = Join-Path $instance 'conf\openedge.properties'
 $abl = Join-Path $PSScriptRoot '7-productie-etiketten-snapshot.p'
 
 if ($env:COMPUTERNAME -ine 'LH-BART') { throw 'Run only on LH-BART.' }
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\luna-env.local')) {
+if (Test-Path -LiteralPath (Join-Path $worktree 'scripts\luna-env.local')) {
     throw 'Run from a dedicated worktree without scripts\luna-env.local.'
 }
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
@@ -21,9 +23,11 @@ $headers = @{ Accept = 'application/json' }
 function Assert-MarcTestPinned4500 {
     $section = ''
     $starts = @()
+    $propath = ''
     foreach ($line in Get-Content -LiteralPath $properties) {
         if ($line -match '^\s*\[([^\]]+)\]\s*$') { $section = $Matches[1] }
         elseif ($section -eq 'AppServer.SessMgr.MarcTest' -and $line -match '^\s*agentStartupParam\s*=\s*(.*)$') { $starts += $Matches[1] }
+        elseif ($section -eq 'AppServer.Agent.MarcTest' -and $line -match '^\s*PROPATH\s*=\s*(.*)$') { $propath = $Matches[1] }
     }
     if ($starts.Count -ne 1 -or $starts[0] -match '\\\s*$') { throw 'Unexpected MarcTest configuration.' }
     $options = @([regex]::Matches($starts[0], '"[^"]*"|[^\s"]+') | ForEach-Object { $_.Value.Trim('"') })
@@ -34,6 +38,10 @@ function Assert-MarcTestPinned4500 {
         }
     }
     if ($options -contains '3500') { throw 'Refusing to run: port 3500 detected.' }
+    $entries = @($propath -split ',' | ForEach-Object { $_.Trim().Trim('"').Replace('/', '\').TrimEnd('\') })
+    $targets = @($entries | Where-Object { $_ -match '^[a-zA-Z]:\\.+\\build$' })
+    if ($targets.Count -lt 1) { throw 'Could not find MarcTest build directory on PROPATH.' }
+    return $targets[0]
 }
 
 function Invoke-Snapshot([string]$Param) {
@@ -70,11 +78,38 @@ function Get-LocalJson([string]$Path, [string]$SaveAs) {
         UseBasicParsing = $true; TimeoutSec = 30; MaximumRedirection = 0 }
     $response = Invoke-WebRequest @opts
     if ($response.StatusCode -ne 200) { throw "GET $Path returned $($response.StatusCode)." }
-    if ($SaveAs) { [IO.File]::WriteAllText((Join-Path $OutDir $SaveAs), $response.Content, [Text.Encoding]::UTF8) }
-    return ($response.Content | ConvertFrom-Json)
+    $raw = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
+    if ($SaveAs) { [IO.File]::WriteAllText((Join-Path $OutDir $SaveAs), $raw, [Text.UTF8Encoding]::new($false)) }
+    return ($raw | ConvertFrom-Json)
 }
 
-Assert-MarcTestPinned4500
+$targetBuild = Assert-MarcTestPinned4500
+$envFile = Join-Path (Split-Path -Parent $targetBuild) 'scripts\luna-env.local'
+
+# 0. Compile and deploy branch to MarcTest
+if (-not $SkipDeploy) {
+    $compileLog = Join-Path $OutDir 'compile.log'
+    $env:DLC = 'C:\Progress\OpenEdge'
+    & powershell.exe -NoProfile -File (Join-Path $worktree 'scripts\compile.ps1') *> $compileLog
+    if ($LASTEXITCODE -ne 0) {
+        Get-Content -LiteralPath $compileLog | Select-Object -Last 40 | Write-Host
+        throw "Compile failed. See $compileLog."
+    }
+    $compileLine = Select-String -LiteralPath $compileLog -Pattern 'Compiled \d+ file\(s\), 0 error\(s\)\.' | Select-Object -Last 1
+    if (-not $compileLine) { throw "No zero-error compile marker. See $compileLog." }
+    Write-Host $compileLine.Line.Trim()
+
+    $restartLog = Join-Path $OutDir 'restart.log'
+    $buildDir = Join-Path $worktree 'build'
+    $restartArgs = @{ BuildPath = $buildDir }
+    if (Test-Path -LiteralPath $envFile -PathType Leaf) { $restartArgs.EnvFile = $envFile }
+    & (Join-Path $worktree 'scripts\RestartMarcDev.ps1') @restartArgs *> $restartLog
+    if (-not (Select-String -LiteralPath $restartLog -Pattern 'databaseConnected=true' -SimpleMatch -Quiet)) {
+        Get-Content -LiteralPath $restartLog | Select-Object -Last 40 | Write-Host
+        throw "MarcTest restart did not confirm databaseConnected=true. See $restartLog."
+    }
+    Write-Host "MarcTest deployed from $buildDir (databaseConnected=true)."
+}
 
 $smoke = Get-LocalJson 'test' $null
 if ($smoke.database -cne 'LunaNew' -or -not $smoke.databaseConnected) {
