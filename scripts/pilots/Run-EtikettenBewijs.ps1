@@ -376,18 +376,14 @@ function Convert-Pdf([string]$Name, [string]$SourceDirectory = $raw) {
 }
 
 function Convert-V12Preview([string]$Mode, $Web) {
-    $path = Join-Path $raw "v12-$Mode.emf"
-    $size = @(Get-Content -LiteralPath "$path.txt")
-    if ($size.Count -ne 2 -or $size[0] -notmatch '^[1-9][0-9]*$' -or $size[1] -notmatch '^[1-9][0-9]*$') {
-        throw 'VSPrinter returned invalid page dimensions.'
-    }
-    $width = [Math]::Round([int]$size[0] * 25.4 / 1440, 2)
-    $height = [Math]::Round([int]$size[1] * 25.4 / 1440, 2)
+    $size = @(Get-Content -LiteralPath (Join-Path $raw "v12-$Mode-preview.txt"))
+    $width = [Math]::Round([int]$size[1] * 25.4 / 1440, 2)
+    $height = [Math]::Round([int]$size[2] * 25.4 / 1440, 2)
     $notes.Add("$Mode media (mm): V12 $width x $height, web $($Web.Width) x $($Web.Height).")
     if ([Math]::Abs($width - $Web.Width) -gt 1 -or [Math]::Abs($height - $Web.Height) -gt 1) {
-        throw 'V12 preview media does not match the web PDF; the native EMF remains in private evidence.'
+        throw 'V12 preview media does not match the web PDF; the capture remains in private evidence.'
     }
-    $picture = [Drawing.Imaging.Metafile]::new($path)
+    $picture = [Drawing.Bitmap]::new((Join-Path $raw "v12-$Mode-preview-page.png"))
     try {
         $bitmap = [Drawing.Bitmap]::new([int]$Web.PixelWidth, [int]$Web.PixelHeight)
         try {
@@ -540,7 +536,7 @@ function Stage-V12Preview {
     $hook = @'
 
 IF plPreview AND OS-GETENV("LUNA_V12_PREVIEW_PATH") NE ? THEN DO:
-    RUN SavePilotPreview (INPUT OS-GETENV("LUNA_V12_PREVIEW_PATH")).
+    RUN ShowPilotPreview (INPUT OS-GETENV("LUNA_V12_PREVIEW_PATH")).
     RUN disable_UI.
     RETURN.
 END.
@@ -618,26 +614,27 @@ function Initialize-V12Rcode {
     return [pscustomobject]@{ Executable = $prowin; Program = $launcher; Ini = $v12Ini }
 }
 
-function Save-V12TimeoutCapture([Diagnostics.Process]$Process, [string]$Mode) {
-    $prefix = "v12-$Mode-timeout-$($Process.Id)"
+function Save-V12WindowCapture([Diagnostics.Process]$Process, [string]$Mode, [string]$PreviewInfo) {
+    $prefix = if ($PreviewInfo) { "v12-$Mode-preview" } else { "v12-$Mode-timeout-$($Process.Id)" }
     $helper = Join-Path $PSScriptRoot 'Save-V12TimeoutWindows.ps1'
     $args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -OwnerId {1} -OwnerStartUtcTicks {2} -OutputDirectory "{3}" -Prefix {4}' -f
         $helper, $Process.Id, $Process.StartTime.ToUniversalTime().Ticks, $raw, $prefix
+    if ($PreviewInfo) { $args += ' -PreviewInfo "{0}"' -f $PreviewInfo }
     $capture = Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList $args -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $raw "$prefix.log") -RedirectStandardError (Join-Path $raw "$prefix-error.log")
     try {
-        if (-not $capture.WaitForExit(12000)) {
-            $notes.Add("${Mode}: PrintWindow diagnostics exceeded 12 seconds; partial captures may be present.")
-        } elseif ($capture.ExitCode -ne 0) {
-            $notes.Add("${Mode}: PrintWindow diagnostics failed; see $prefix-error.log.")
+        if (-not $capture.WaitForExit(15000)) {
+            throw "PrintWindow exceeded 15 seconds; see $prefix.log."
         }
+        $capture.Refresh()
+        if ($capture.ExitCode -ne 0) { throw "PrintWindow failed; see $prefix-error.log." }
     } finally {
         try { if (-not $capture.HasExited) { $capture.Kill() } } finally { $capture.Dispose() }
     }
 }
 
 function Invoke-V12([string]$Mode, $Client) {
-    $path = Join-Path $raw "v12-$Mode.emf"
+    $path = Join-Path $raw "v12-$Mode-preview.txt"
     $previousPath = $env:LUNA_V12_PREVIEW_PATH
     $proc = $null
     $launch = New-V12Launch $Mode $Client.Executable (' -param "{0};DYMO LabelWriter 450"' -f $Mode) $Client.Program $Client.Ini
@@ -646,17 +643,29 @@ function Invoke-V12([string]$Mode, $Client) {
         $proc = Start-Process -FilePath $launch.executable -ArgumentList $launch.arguments -PassThru -WorkingDirectory $backend
         $launch.pid = $proc.Id
         $launch.status = 'running'
-        if (-not $proc.WaitForExit(70000)) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(70)
+        do {
+            if ($proc.WaitForExit(200)) {
+                $launch.exitCode = $proc.ExitCode
+                $launch.status = 'failed'
+                throw "V12 client exited ($($launch.exitCode)) before its preview could be captured."
+            }
+            try {
+                $ready = (Test-Path -LiteralPath $path -PathType Leaf) -and @(Get-Content -LiteralPath $path).Count -eq 3
+            } catch [IO.IOException] { $ready = $false }
+        } until ($ready -or [DateTime]::UtcNow -ge $deadline)
+        if (-not $ready) {
             $launch.status = 'timed out'
-            try { Save-V12TimeoutCapture $proc $Mode } catch { $notes.Add("${Mode}: PrintWindow diagnostics failed: $($_.Exception.Message)") }
+            try { Save-V12WindowCapture $proc $Mode } catch { $notes.Add("${Mode}: $($_.Exception.Message)") }
             throw "V12 client timed out (PID $($proc.Id)); see private timeout captures and logs."
         }
-        $launch.exitCode = $proc.ExitCode
         $launch.status = 'failed'
-        if ($null -ne $launch.exitCode -and $launch.exitCode -ne 0) { throw "V12 client returned $($launch.exitCode)." }
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or -not (Test-Path -LiteralPath "$path.txt" -PathType Leaf)) {
-            throw 'VSPrinter did not export the preview and its native page dimensions.'
-        }
+        Save-V12WindowCapture $proc $Mode $path
+        if (-not (Test-Path -LiteralPath (Join-Path $raw "v12-$Mode-preview-page.png") -PathType Leaf)) { throw 'No cropped V12 preview was captured.' }
+        if ($proc.WaitForExit(5000)) {
+            $launch.exitCode = $proc.ExitCode
+            if ($null -ne $launch.exitCode -and $launch.exitCode -ne 0) { throw "V12 client returned $($launch.exitCode) after capture." }
+        } else { $notes.Add("${Mode}: Preview captured; runner stopped its own V12 client after the close grace period.") }
         $launch.status = 'passed'
     } finally {
         $env:LUNA_V12_PREVIEW_PATH = $previousPath

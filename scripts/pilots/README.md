@@ -190,12 +190,14 @@ De driver wijzigt geen V12-bronbestanden, draait geen ontvangst en start
 `LstLabel.w` niet. Gebruik nooit `nstart.pf`: dat start een productieverbinding.
 
 De originele procedures kiezen de DYMO-papierinstellingen. Een tijdelijke
-kopie van `VsPrint8.w` bewaart na `EndDoc` de voorbeeldpagina rechtstreeks
-uit de VSPrinter-control als `v12-<mode>.emf`, zonder het afdrukvoorbeeld
-handmatig te sluiten. Bron en r-code op `O:\LunaV12` blijven ongewijzigd.
-De runner bewaart de oorspronkelijke paginamaten (twips) in `.emf.txt`
-en maakt alleen bij overeenkomende maten een vergelijking op 203 DPI.
-Controleer de uitsnede en barcodefonts voordat je het resultaat deelt.
+kopie van `VsPrint8.w` toont na `EndDoc` het afdrukvoorbeeld op 100%, zonder
+afdrukopdracht. Bron en r-code op `O:\LunaV12` blijven ongewijzigd.
+De runner gebruikt PrintWindow voor de VSPrinter-control van het eigen proces,
+meet de DPI van dat venster, snijdt de pagina uit en sluit het voorbeeld.
+De control, uitsnede en oorspronkelijke paginamaten (twips) blijven onder
+`private\`. Alleen bij overeenkomende mediamaten schaalt de runner de uitsnede
+naar het 203-DPI raster van de browser-PDF. Dat voegt geen detail toe aan het
+afdrukvoorbeeld. Controleer de uitsnede en barcodefonts voordat je het deelt.
 
 De doosreferentie gebruikt de bestaande bestelde hoeveelheid voor regel
 2169063/2000 (één doos) en de magazijnlocatie van bon 2177618; dit is geen

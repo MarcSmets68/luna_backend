@@ -1,41 +1,35 @@
-PROCEDURE SavePilotPreview:
-    DEFINE INPUT PARAMETER pcPath AS CHARACTER NO-UNDO.
-    DEFINE VARIABLE hPicture AS COM-HANDLE NO-UNDO.
-    DEFINE VARIABLE mOriginal AS MEMPTR NO-UNDO.
-    DEFINE VARIABLE mCopy AS MEMPTR NO-UNDO.
-    DEFINE VARIABLE iDeleted AS INTEGER NO-UNDO.
+PROCEDURE ShowPilotPreview:
+    DEFINE INPUT PARAMETER pcInfo AS CHARACTER NO-UNDO.
+    DEFINE STREAM sPilotPreview.
     DEFINE VARIABLE iWidth AS INTEGER NO-UNDO.
     DEFINE VARIABLE iHeight AS INTEGER NO-UNDO.
-    DEFINE VARIABLE cMedia AS CHARACTER NO-UNDO.
+    DEFINE VARIABLE iWindow AS INT64 NO-UNDO.
 
-    IF chOcxPrt:PageCount() NE 1 THEN
+    IF NOT LOGICAL(chOcxPrt:Preview) OR chOcxPrt:PageCount() NE 1 THEN
         RETURN ERROR "V12 preview must contain exactly one page.".
-    ASSIGN chOcxPrt:PreviewPage = 1
+    ASSIGN chOcxPrt:NavBar = 0
+           chOcxPrt:ShowGuides = 0
+           chOcxPrt:EmptyColor = 16711935
+           chOcxPrt:ZoomMode = 0
+           chOcxPrt:Zoom = 100
            iWidth = INTEGER(chOcxPrt:PageWidth)
-           iHeight = INTEGER(chOcxPrt:PageHeight)
-           hPicture = chOcxPrt:Picture
-           cMedia = pcPath + ".txt".
-    IF NOT VALID-HANDLE(hPicture) THEN RETURN ERROR "VSPrinter returned no preview picture.".
-    SET-POINTER-VALUE(mOriginal) = INT64(hPicture:Handle).
-    RUN CopyEnhMetaFileA(INPUT mOriginal, INPUT pcPath, OUTPUT mCopy).
-    RELEASE OBJECT hPicture.
-    IF GET-POINTER-VALUE(mCopy) EQ 0 THEN RETURN ERROR "Could not save VSPrinter preview metafile.".
-    RUN DeleteEnhMetaFile(INPUT mCopy, OUTPUT iDeleted).
+           iHeight = INTEGER(chOcxPrt:PageHeight).
 
-    OUTPUT TO VALUE(cMedia).
-    PUT UNFORMATTED iWidth SKIP iHeight SKIP.
-    OUTPUT CLOSE.
-    LOG-MANAGER:WRITE-MESSAGE("Saved VSPrinter preview, " + STRING(iWidth) + " x "
+    DISABLE btPrint WITH FRAME {&FRAME-NAME}.
+    FRAME {&FRAME-NAME}:VISIBLE = TRUE.
+    RUN Proc_First.
+    iWindow = INT64(chOcxPrt:hWnd).
+    IF iWindow EQ ? OR iWindow EQ 0 THEN
+        RETURN ERROR "VSPrinter supplied no preview window.".
+
+    OUTPUT STREAM sPilotPreview TO VALUE(pcInfo).
+    PUT STREAM sPilotPreview UNFORMATTED iWindow SKIP iWidth SKIP iHeight SKIP.
+    OUTPUT STREAM sPilotPreview CLOSE.
+    LOG-MANAGER:WRITE-MESSAGE("VSPrinter preview ready at 100%, " + STRING(iWidth) + " x "
         + STRING(iHeight) + " twips; device=" + chOcxPrt:Device, "V12-PREVIEW").
-END PROCEDURE.
 
-PROCEDURE CopyEnhMetaFileA EXTERNAL "gdi32.dll":
-    DEFINE INPUT PARAMETER phOriginal AS MEMPTR NO-UNDO.
-    DEFINE INPUT PARAMETER pcPath AS CHARACTER NO-UNDO.
-    DEFINE RETURN PARAMETER phCopy AS MEMPTR NO-UNDO.
-END PROCEDURE.
-
-PROCEDURE DeleteEnhMetaFile EXTERNAL "gdi32.dll":
-    DEFINE INPUT PARAMETER phCopy AS MEMPTR NO-UNDO.
-    DEFINE RETURN PARAMETER piDeleted AS LONG NO-UNDO.
+    PilotPreview:
+    DO ON END-KEY UNDO PilotPreview, LEAVE PilotPreview:
+        WAIT-FOR GO OF FRAME {&FRAME-NAME}.
+    END.
 END PROCEDURE.
