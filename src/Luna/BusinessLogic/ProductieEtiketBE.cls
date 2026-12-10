@@ -43,7 +43,7 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
     END METHOD.
 
     METHOD PRIVATE CHARACTER FormatBonGroepDisplay(INPUT piBonnr AS INTEGER, INPUT piGroepnr AS INTEGER):
-        RETURN TRIM(STRING(piBonnr, "999,9999":u)) + " - ":u + TRIM(STRING(piGroepnr, "999":u)).
+        RETURN STRING(piBonnr, "9999999":u) + "-":u + STRING(piGroepnr, "999":u).
     END METHOD.
 
     METHOD PRIVATE CHARACTER FormatBonGroepBarcode(INPUT pcPrefix AS CHARACTER, INPUT piBonnr AS INTEGER, INPUT piGroepnr AS INTEGER):
@@ -98,12 +98,14 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
 
     METHOD PRIVATE DECIMAL ResolveLiveGereserveerd(INPUT piBonnr AS INTEGER, INPUT piGroepnr AS INTEGER, INPUT pcArtnr AS CHARACTER):
         DEFINE BUFFER bLijn FOR bonlijn.
+        DEFINE VARIABLE dTotaal AS DECIMAL NO-UNDO INITIAL 0.
         IF pcArtnr EQ "":u THEN RETURN 0.
-        FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
-            AND bLijn.groepnr EQ piGroepnr
-            AND bLijn.artnr EQ pcArtnr NO-ERROR.
-        IF AVAILABLE bLijn AND bLijn.gereserv NE ? THEN RETURN bLijn.gereserv.
-        RETURN 0.
+        FOR EACH bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
+                AND bLijn.groepnr EQ piGroepnr
+                AND bLijn.artnr EQ pcArtnr:
+            IF bLijn.gereserv NE ? THEN dTotaal = dTotaal + bLijn.gereserv.
+        END.
+        RETURN dTotaal.
     END METHOD.
 
     METHOD PRIVATE CHARACTER ResolveKleurSpecial(INPUT pcKode AS CHARACTER):
@@ -217,6 +219,44 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
         oBon:Add("plaatsingWijze":u, SafeChar(bBon.plaatsing-wijze)).
         oBon:Add("plaatsingPrijs":u, SafeChar(bBon.plaatsing-prijs)).
         RETURN oBon.
+    END METHOD.
+
+    METHOD PRIVATE INTEGER FindSpotBonlijn(INPUT piBonnr AS INTEGER, INPUT piGroepnr AS INTEGER, INPUT piLijnnr AS INTEGER):
+        DEFINE BUFFER bLijn FOR bonlijn.
+        DEFINE BUFFER bArt FOR artikel.
+        DEFINE VARIABLE iFallback AS INTEGER NO-UNDO INITIAL 0.
+        DEFINE VARIABLE cArtnr AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cKenmerk AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lIsSpot AS LOGICAL NO-UNDO.
+
+        IF piLijnnr GT 0 THEN DO:
+            FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
+                AND bLijn.groepnr EQ piGroepnr
+                AND bLijn.lijnnr EQ piLijnnr NO-ERROR.
+            IF AVAILABLE bLijn THEN RETURN bLijn.lijnnr.
+            RETURN 0.
+        END.
+
+        FOR EACH bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
+                AND bLijn.groepnr EQ piGroepnr
+                AND bLijn.artnr NE "":u
+            BY bLijn.lijnnr:
+            cArtnr = SafeChar(bLijn.artnr).
+            cKenmerk = "":u.
+            lIsSpot = FALSE.
+            FIND FIRST bArt NO-LOCK WHERE bArt.artnr EQ cArtnr NO-ERROR.
+            IF AVAILABLE bArt THEN DO:
+                cKenmerk = CAPS(SafeChar(bArt.led-kenmerk)).
+                IF LOOKUP(cKenmerk, "SIKTA,FUR,PENTAN":u) GT 0 THEN lIsSpot = TRUE.
+            END.
+            IF NOT lIsSpot AND (cArtnr BEGINS "NOMALED.FUR":u OR cArtnr BEGINS "NOMALED.PENTAN":u OR cArtnr BEGINS "SIKTA":u) THEN
+                lIsSpot = TRUE.
+            IF lIsSpot THEN DO:
+                IF AVAILABLE bArt AND CAPS(SafeChar(bArt.led-type)) EQ "SPOT":u THEN RETURN bLijn.lijnnr.
+                IF iFallback EQ 0 THEN iFallback = bLijn.lijnnr.
+            END.
+        END.
+        RETURN iFallback.
     END METHOD.
 
     METHOD PRIVATE CHARACTER ResolveSpotType(INPUT pcSpotType AS CHARACTER, INPUT pcArtnr AS CHARACTER):
@@ -458,18 +498,20 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
         DEFINE VARIABLE lVierDraads AS LOGICAL NO-UNDO.
         DEFINE VARIABLE iSubGroep AS INTEGER NO-UNDO.
         DEFINE VARIABLE iAantal AS INTEGER NO-UNDO INITIAL 1.
+        DEFINE VARIABLE iFoundLijn AS INTEGER NO-UNDO.
+        DEFINE VARIABLE cLed AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cLedCode AS CHARACTER NO-UNDO.
 
         FIND FIRST bBon NO-LOCK WHERE bBon.bonnr EQ piBonnr NO-ERROR.
         IF NOT AVAILABLE bBon THEN
             UNDO, THROW NEW AppError("Bon ":u + STRING(piBonnr) + " niet gevonden.":u, 404).
 
-        IF piLijnnr GT 0 THEN
-            FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
-                AND bLijn.lijnnr EQ piLijnnr NO-ERROR.
-        ELSE
-            FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
-                AND bLijn.groepnr EQ piGroepnr
-                AND bLijn.artnr NE "":u NO-ERROR.
+        iFoundLijn = FindSpotBonlijn(piBonnr, piGroepnr, piLijnnr).
+        IF iFoundLijn LE 0 THEN
+            UNDO, THROW NEW AppError("Spot-bonlijn niet gevonden in groep ":u + STRING(piGroepnr) + " op bon ":u + STRING(piBonnr) + ".":u, 404).
+        FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
+            AND bLijn.groepnr EQ piGroepnr
+            AND bLijn.lijnnr EQ iFoundLijn NO-ERROR.
         IF NOT AVAILABLE bLijn THEN
             UNDO, THROW NEW AppError("Bonlijn niet gevonden op bon ":u + STRING(piBonnr) + ".":u, 404).
 
@@ -478,24 +520,52 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
         iSubGroep = IF bLijn.subgroepnr NE ? AND bLijn.subgroepnr GT 0 THEN bLijn.subgroepnr ELSE piGroepnr.
         IF bLijn.aantal NE ? AND bLijn.aantal GT 0 THEN iAantal = INTEGER(ROUND(bLijn.aantal, 0)).
 
-        /* Ontleed SIKTA/FUR-artikelcode voor IP, lichtkleur, vermogen en bedrading */
-        IF NUM-ENTRIES(cArtnr, ".":u) GE 3 THEN DO:
-            cCode = ENTRY(3, cArtnr, ".":u).
-            IF LENGTH(cCode) GE 2 THEN DO:
-                FIND FIRST bSpot NO-LOCK WHERE bSpot.categorie EQ "IP":u
-                    AND bSpot.waarde EQ SUBSTRING(cCode, 1, 2) NO-ERROR.
-                IF AVAILABLE bSpot THEN cIp = SafeChar(bSpot.omschr).
+        /* V12 EtiketSpotCE.p mapping voor IP, CRI, lichtkleur, vermogen en stroom */
+        IF cType EQ "SIKTA":u THEN DO:
+            IF LENGTH(cArtnr) GE 8 THEN DO:
+                cLed = SUBSTRING(cArtnr, 6, 3).
+                cIp = IF SUBSTRING(cLed, 1, 1) EQ "1":u THEN "IP20":u ELSE "IP40":u.
+                cLedCode = SUBSTRING(cLed, 2, 2).
+                CASE cLedCode:
+                    WHEN "02":u THEN ASSIGN cCri = "CRI97":u cKleur = "2700K":u cVermogen = "6,4W":u cStroom = "350mA CC":u.
+                    WHEN "03":u THEN ASSIGN cCri = "CRI97":u cKleur = "3000K":u cVermogen = "6,4W":u cStroom = "350mA CC":u.
+                    WHEN "04":u THEN ASSIGN cCri = "CRI97":u cKleur = "4000K":u cVermogen = "6,4W":u cStroom = "350mA CC":u.
+                    WHEN "12":u THEN ASSIGN cCri = "CRI97":u cKleur = "2700K":u cVermogen = "8,8W":u cStroom = "500mA CC":u.
+                    WHEN "13":u THEN ASSIGN cCri = "CRI97":u cKleur = "3000K":u cVermogen = "8,8W":u cStroom = "500mA CC":u.
+                    WHEN "14":u THEN ASSIGN cCri = "CRI97":u cKleur = "4000K":u cVermogen = "8,8W":u cStroom = "500mA CC":u.
+                    WHEN "70":u THEN ASSIGN cCri = "CRI90+":u cKleur = "3000K-1800K":u cVermogen = "6W":u cStroom = "350mA CC":u.
+                    WHEN "71":u THEN ASSIGN cCri = "CRI95+":u cKleur = "2700K-1800K":u cVermogen = "6W":u cStroom = "350mA CC":u.
+                    WHEN "80":u THEN ASSIGN cCri = "CRI98":u cKleur = "1800K-4000K":u cVermogen = "9,1W":u cStroom = "500mA CC":u lVierDraads = TRUE.
+                    WHEN "90":u THEN ASSIGN cCri = "CRI98":u cKleur = "2700K-6500K":u cVermogen = "9,1W":u cStroom = "500mA CC":u lVierDraads = TRUE.
+                END CASE.
             END.
-            IF INDEX(cArtnr, ".80":u) GT 0 OR INDEX(cArtnr, ".90":u) GT 0 THEN
-                lVierDraads = TRUE.
+            IF NUM-ENTRIES(cArtnr, ".":u) GE 3 AND cVermogen EQ "":u THEN DO:
+                cCode = ENTRY(3, cArtnr, ".":u).
+                IF LENGTH(cCode) GE 2 THEN DO:
+                    FIND FIRST bSpot NO-LOCK WHERE bSpot.categorie EQ "IP":u
+                        AND bSpot.waarde EQ SUBSTRING(cCode, 1, 2) NO-ERROR.
+                    IF AVAILABLE bSpot THEN cIp = SafeChar(bSpot.omschr).
+                END.
+                IF INDEX(cArtnr, ".80":u) GT 0 OR INDEX(cArtnr, ".90":u) GT 0 THEN
+                    ASSIGN cVermogen = "9,1W":u cStroom = "500mA CC":u lVierDraads = TRUE.
+            END.
+            IF cVermogen EQ "":u THEN cVermogen = "6,4W":u.
         END.
-        IF NUM-ENTRIES(cArtnr, ".":u) GE 4 THEN DO:
-            cKleur = ENTRY(4, cArtnr, ".":u).
-            IF cKleur EQ "80":u OR cKleur EQ "90":u THEN lVierDraads = TRUE.
+        ELSE IF cType EQ "FUR":u THEN DO:
+            cIp = "IP20":u.
+            cCri = "CRI90+":u.
+            cKleur = IF INDEX(cArtnr, "2700":u) GT 0 THEN "2700K":u
+                ELSE IF INDEX(cArtnr, "3000":u) GT 0 THEN "3000K":u
+                ELSE "":u.
+            cVermogen = "1W":u.
+            cStroom = "350mA CC":u.
         END.
-        FIND FIRST bArt NO-LOCK WHERE bArt.artnr EQ cArtnr NO-ERROR.
-        IF AVAILABLE bArt AND cVermogen EQ "":u THEN DO:
-            IF INDEX(CAPS(bArt.omschr-n), "500MA":u) GT 0 THEN cStroom = "500mA CC":u.
+        ELSE DO:
+            FIND FIRST bArt NO-LOCK WHERE bArt.artnr EQ cArtnr NO-ERROR.
+            IF AVAILABLE bArt THEN DO:
+                IF INDEX(CAPS(bArt.omschr-n), "500MA":u) GT 0 THEN cStroom = "500mA CC":u.
+            END.
+            IF cVermogen EQ "":u THEN cVermogen = "1W":u.
         END.
 
         oResult = NEW JsonObject().
@@ -564,18 +634,18 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
         DEFINE VARIABLE oExtra AS JsonArray NO-UNDO.
         DEFINE VARIABLE cOmschr AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iAantal AS INTEGER NO-UNDO INITIAL 1.
+        DEFINE VARIABLE iFoundLijn AS INTEGER NO-UNDO.
 
         FIND FIRST bBon NO-LOCK WHERE bBon.bonnr EQ piBonnr NO-ERROR.
         IF NOT AVAILABLE bBon THEN
             UNDO, THROW NEW AppError("Bon ":u + STRING(piBonnr) + " niet gevonden.":u, 404).
 
-        IF piLijnnr GT 0 THEN
-            FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
-                AND bLijn.lijnnr EQ piLijnnr NO-ERROR.
-        ELSE
-            FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
-                AND bLijn.groepnr EQ piGroepnr
-                AND bLijn.artnr NE "":u NO-ERROR.
+        iFoundLijn = FindSpotBonlijn(piBonnr, piGroepnr, piLijnnr).
+        IF iFoundLijn LE 0 THEN
+            UNDO, THROW NEW AppError("Spot-bonlijn niet gevonden in groep ":u + STRING(piGroepnr) + " op bon ":u + STRING(piBonnr) + ".":u, 404).
+        FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
+            AND bLijn.groepnr EQ piGroepnr
+            AND bLijn.lijnnr EQ iFoundLijn NO-ERROR.
         IF NOT AVAILABLE bLijn THEN
             UNDO, THROW NEW AppError("Bonlijn niet gevonden op bon ":u + STRING(piBonnr) + ".":u, 404).
 
@@ -643,22 +713,24 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
         DEFINE VARIABLE cSubRef AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iSubGroep AS INTEGER NO-UNDO.
         DEFINE VARIABLE lSwLed AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE iFoundLijn AS INTEGER NO-UNDO.
 
         FIND FIRST bBon NO-LOCK WHERE bBon.bonnr EQ piBonnr NO-ERROR.
         IF NOT AVAILABLE bBon THEN
             UNDO, THROW NEW AppError("Bon ":u + STRING(piBonnr) + " niet gevonden.":u, 404).
 
-        iSubGroep = piGroepnr.
-        IF piLijnnr GT 0 THEN DO:
-            FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
-                AND bLijn.lijnnr EQ piLijnnr NO-ERROR.
-            IF AVAILABLE bLijn THEN DO:
-                IF bLijn.subgroepnr NE ? AND bLijn.subgroepnr GT 0 THEN iSubGroep = bLijn.subgroepnr.
-                lSwLed = bLijn.swLed.
-                cType = ResolveSpotType(pcSpotType, SafeChar(bLijn.artnr)).
-            END.
-        END.
-        IF cType EQ "":u THEN cType = ResolveSpotType(pcSpotType, "":u).
+        iFoundLijn = FindSpotBonlijn(piBonnr, piGroepnr, piLijnnr).
+        IF iFoundLijn LE 0 THEN
+            UNDO, THROW NEW AppError("Spot-bonlijn niet gevonden in groep ":u + STRING(piGroepnr) + " op bon ":u + STRING(piBonnr) + ".":u, 404).
+        FIND FIRST bLijn NO-LOCK WHERE bLijn.bonnr EQ piBonnr
+            AND bLijn.groepnr EQ piGroepnr
+            AND bLijn.lijnnr EQ iFoundLijn NO-ERROR.
+        IF NOT AVAILABLE bLijn THEN
+            UNDO, THROW NEW AppError("Bonlijn niet gevonden op bon ":u + STRING(piBonnr) + ".":u, 404).
+
+        iSubGroep = IF bLijn.subgroepnr NE ? AND bLijn.subgroepnr GT 0 THEN bLijn.subgroepnr ELSE piGroepnr.
+        lSwLed = bLijn.swLed.
+        cType = ResolveSpotType(pcSpotType, SafeChar(bLijn.artnr)).
         cSubRef = ResolveSubRef(piBonnr, piGroepnr).
 
         oResult = NEW JsonObject().

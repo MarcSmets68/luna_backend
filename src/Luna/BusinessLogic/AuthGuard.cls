@@ -131,6 +131,13 @@ CLASS Luna.BusinessLogic.AuthGuard:
         RETURN CheckToken(poRequest, TRUE, FALSE, OUTPUT cKode, OUTPUT iNiveau).
     END METHOD.
 
+    /* Read-only guard that resolves the actor without pruning expired sessions
+       and honors AUTH_ENFORCE (warn-only when AUTH_ENFORCE=false). */
+    METHOD PUBLIC STATIC LOGICAL CheckReadOnly( INPUT poRequest AS IWebRequest, OUTPUT pcKode AS CHARACTER ):
+        DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
+        RETURN CheckToken(poRequest, FALSE, FALSE, OUTPUT pcKode, OUTPUT iNiveau).
+    END METHOD.
+
     METHOD PRIVATE STATIC LOGICAL CheckToken( INPUT poRequest AS IWebRequest,
         INPUT plRequireToken AS LOGICAL, INPUT plPruneExpired AS LOGICAL,
         OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER ):
