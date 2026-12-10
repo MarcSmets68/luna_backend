@@ -43,7 +43,7 @@ foreach ($name in $checkOnly) {
     $file = Join-Path (Join-Path $backendRoot 'scripts\pilots') $name
     if (Test-Path -LiteralPath $file -PathType Leaf) { $compileParam += ";$file" }
 }
-$output = & "$dlc\bin\_progres.exe" -b -p "$PSScriptRoot\compile.p" -param $compileParam -db LunaNew -H lhdc01 -S 4500 -N TCP 2>&1
+$output = & "$dlc\bin\_progres.exe" -b -p "$PSScriptRoot\compile.p" -param $compileParam -db LunaNew -H lhdc01 -S 4500 -N TCP -cpstream UTF-8 -cpinternal UTF-8 2>&1
 $output | Write-Output
 
 if ($output -match "ERROR compiling" -or $LASTEXITCODE -ne 0) {

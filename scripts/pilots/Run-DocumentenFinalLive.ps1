@@ -2,12 +2,12 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][switch]$ExclusiveMarcTestWindow,
-    [ValidatePattern('^run[0-9]+$')][string]$RunName = 'run4'
+    [ValidatePattern('^run[0-9]+$')][string]$RunName = 'run5'
 )
 
 $ErrorActionPreference = 'Stop'
 $worktree = 'C:\Users\Marc\docs-wt'
-$branch = 'devin/1796832638-documenten-printen'
+$branch = 'devin/1796891499-documenten-encoding'
 $root = 'C:\Users\Marc\docs-bewijs'
 $run3 = Join-Path $root 'run3'
 $evidence = Join-Path $root $RunName
@@ -61,20 +61,29 @@ foreach ($kind in $parameters.Keys) {
     }
 }
 
-$bytes = [IO.File]::ReadAllBytes($properties)
 $byteEncoding = [Text.Encoding]::GetEncoding(28591)
-$source = $byteEncoding.GetString($bytes)
-if ($source.Contains([char]0) -or $source -match '(?<!\r)\n|\r(?!\n)') { throw 'Expected byte-oriented CRLF openedge.properties.' }
-$bom = $byteEncoding.GetString([byte[]](239, 187, 191))
-$headers = [regex]::Matches($source, "(?m)^(?:$bom)?[ \t]*\[MarcTest\.ROOT\.WEB\][ \t]*\r\n")
-if ($headers.Count -ne 1) { throw 'Expected one [MarcTest.ROOT.WEB] section.' }
-$insert = $headers[0].Index + $headers[0].Length
-$web = ($source.Substring($insert) -split '(?m)^[ \t]*\[', 2)[0]
-if ($web -match '(?im)^[ \t]*handler0*38[ \t]*=' -or
-    $web -match '(?im)^[ \t]*handler[0-9]+[ \t]*=.*(?:DocumentenHandler|/documenten)') {
-    throw 'MarcTest handler38 or the /documenten route is already occupied; no changes made.'
+function Add-DocumentenMapping([string]$Source) {
+    if ($Source.Contains([char]0) -or $Source -match '(?<!\r)\n|\r(?!\n)') { throw 'Expected byte-oriented CRLF openedge.properties.' }
+    $bom = $byteEncoding.GetString([byte[]](239, 187, 191))
+    $headers = [regex]::Matches($Source, "(?im)^(?:$bom)?[ \t]*\[MarcTest\.ROOT\.WEB\][ \t]*\r\n")
+    if ($headers.Count -ne 1) { throw 'Expected one [MarcTest.ROOT.WEB] section.' }
+    $insert = $headers[0].Index + $headers[0].Length
+    $web = ($Source.Substring($insert) -split '(?m)^[ \t]*\[', 2)[0]
+    $entries = @([regex]::Matches($web, '(?im)^[ \t]*handler[0-9]+[ \t]*=[^\r\n]*') |
+        ForEach-Object { $_.Value })
+    $matchesForDocumenten = @($entries -match '^[ \t]*handler0*38[ \t]*=|DocumentenHandler|/documenten')
+    if ($matchesForDocumenten.Count -eq 0) {
+        return $Source.Insert($insert, "handler38=Luna.Web.DocumentenHandler: /documenten`r`n")
+    }
+    if ($matchesForDocumenten.Count -eq 1 -and $matchesForDocumenten[0] -cmatch $documentenMapping) { return $Source }
+    throw 'MarcTest handler38 or the /documenten route conflicts; no changes made.'
 }
-$updated = $byteEncoding.GetBytes($source.Insert($insert, "handler38=Luna.Web.DocumentenHandler: /documenten`r`n"))
+
+$documentenMapping = '^[ \t]*handler38[ \t]*=[ \t]*Luna\.Web\.DocumentenHandler:[ \t]*/documenten[ \t]*\r?$'
+$bytes = [IO.File]::ReadAllBytes($properties)
+$source = $byteEncoding.GetString($bytes)
+$mapped = Add-DocumentenMapping $source
+$updated = $byteEncoding.GetBytes($mapped)
 
 $startup = [regex]::Matches($source, '(?m)^\[AppServer\.SessMgr\.MarcTest\]\r\n(?:(?![ \t]*\[)[^\r\n]*\r\n)*?[ \t]*agentStartupParam[ \t]*=[ \t]*([^\r\n]+)')
 if ($startup.Count -ne 1) { throw 'Expected one MarcTest agentStartupParam.' }
@@ -122,7 +131,7 @@ if ($null -ne $change) { $mapping.SourceBytes = $change.Updated }
 $mapping.HasHandler = Test-Path -LiteralPath (Join-Path $build 'Luna\Web\ProjectPlaatsingHandler.r') -PathType Leaf
 $change = Get-MarcTestUitvoeringConfig @mapping -Route '/project' -HandlerClass 'Luna.Web.ProjectPlaatsingHandler' -DetailProbe '/1'
 $deployedProperties = if ($null -ne $change) { $change.Updated } else { $mapping.SourceBytes }
-if ($byteEncoding.GetString($deployedProperties) -cnotmatch '(?m)^handler38=Luna\.Web\.DocumentenHandler: /documenten\r$') {
+if ($byteEncoding.GetString($deployedProperties) -cnotmatch ('(?m)' + $documentenMapping)) {
     throw 'RestartMarcDev would renumber the document handler; no changes made.'
 }
 $wrapper = Join-Path $root ("$RunName-pdf-{0}.p" -f [guid]::NewGuid())
@@ -154,20 +163,24 @@ else { Write-Host 'No invoice with discount, Recupel and advance found on 4500; 
 $backup = Join-Path $root ("$RunName-openedge-{0}.bak" -f [guid]::NewGuid())
 $pending = "$properties-docs-$([guid]::NewGuid())"
 $original = [Convert]::ToBase64String($bytes)
-$modified = $false
 try {
     if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($properties)) -cne $original) {
         throw 'openedge.properties changed since preflight; no changes made.'
     }
-    [IO.File]::WriteAllBytes($backup, $bytes)
-    [IO.File]::WriteAllBytes($pending, $updated)
-    [IO.File]::Replace($pending, $properties, [NullString]::Value)
-    $modified = $true
+    if ($mapped -cne $source) {
+        [IO.File]::WriteAllBytes($pending, $updated)
+        [IO.File]::Replace($pending, $properties, $backup)
+        Write-Host "Installed permanent handler38. Original properties backup: $backup"
+    } else {
+        Write-Host 'Permanent handler38 already installed; no mapping changes needed.'
+    }
     $restartLog = Join-Path $root "$RunName-restart.log"
     & (Join-Path $worktree 'scripts\RestartMarcDev.ps1') -BuildPath $build -EnvFile $envFile *> $restartLog
     if (-not (Select-String -LiteralPath $restartLog -Pattern 'databaseConnected=true' -SimpleMatch -Quiet)) {
         throw "MarcTest did not confirm databaseConnected=true. See $restartLog."
     }
+    $deployedSource = $byteEncoding.GetString([IO.File]::ReadAllBytes($properties))
+    if ((Add-DocumentenMapping $deployedSource) -cne $deployedSource) { throw 'Permanent handler38 is missing after deploy.' }
     Write-Host "MarcTest serving $branch at $sha; LunaNew 4500 connected."
     try {
         & (Join-Path $PSScriptRoot 'Run-DocumentenReadOnlyPilot.ps1') @fixtures
@@ -179,14 +192,19 @@ try {
     }
     [IO.File]::WriteAllText((Join-Path $evidence 'deployed-commit.txt'), "$sha`r`n", $utf8)
     Get-Content -LiteralPath (Join-Path $evidence 'summary.txt') | Where-Object { $_ -match 'Bruno:|factuur-totalen-|WinAnsi:' }
+    $strictUtf8 = [Text.UTF8Encoding]::new($false, $true)
+    foreach ($file in Get-ChildItem -LiteralPath $evidence -Filter '*-preview.json' -File) {
+        $content = [IO.File]::ReadAllText($file.FullName, $strictUtf8)
+        if ($content.Contains([char]0x00C3) -or $content -match '\\u00c3') {
+            throw "Mojibake remains in $($file.Name). Keep evidence private."
+        }
+    }
+    $quote = [IO.File]::ReadAllText((Join-Path $evidence 'offerte-zonder-prijzen-preview.json'), $strictUtf8) | ConvertFrom-Json
+    if ($quote.labels.aantal -cne ('Quantit' + [char]0x00E9) -or
+        $quote.labels.vervaldatum -cne ([string][char]0x00C9 + 'ch' + [char]0x00E9 + 'ance')) {
+        throw 'The French quote labels do not contain the expected accented characters.'
+    }
+    Write-Host 'Encoding: no U+00C3 in saved preview JSON; French quote labels retain their accents.'
 } finally {
     if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
-    if ($modified) {
-        [IO.File]::Copy($backup, $pending)
-        [IO.File]::Replace($pending, $properties, [NullString]::Value)
-        if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($properties)) -cne $original) {
-            throw "openedge.properties restore verification failed. Backup: $backup"
-        }
-        Write-Host 'Original openedge.properties restored byte-for-byte. No additional restart.'
-    }
 }

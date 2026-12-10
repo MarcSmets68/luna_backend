@@ -74,27 +74,28 @@
    deploy de afgesproken build terug vanuit de aparte main-worktree;
    controleer opnieuw `/web/test`.
 
-### Afgesproken eindrun (run4, één Local Hands-opdracht)
+### Afgesproken eindrun (run5, één Local Hands-opdracht)
 
 Wacht tot de labels-test en andere MarcTest-operators het venster hebben
 vrijgegeven. Start in Git Bash op LH-BART, met Windows PowerShell 5.1 en
 Node.js en `npx.cmd` op PATH (de runner gebruikt Bruno CLI v4.4.0):
 
 ```bash
-powershell.exe -NoProfile -Command '$ErrorActionPreference = "Stop"; Set-Location "C:\Users\Marc\docs-wt"; if (@(git status --porcelain).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw "Expected clean docs-wt" }; git fetch origin devin/1796832638-documenten-printen; if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }; git switch --detach FETCH_HEAD; if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }; & ".\scripts\pilots\Run-DocumentenFinalLive.ps1" -ExclusiveMarcTestWindow'
+powershell.exe -NoProfile -Command '$ErrorActionPreference = "Stop"; Set-Location "C:\Users\Marc\docs-wt"; if (@(git status --porcelain).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw "Expected clean docs-wt" }; git fetch origin devin/1796891499-documenten-encoding; if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }; git switch --detach FETCH_HEAD; if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }; & ".\scripts\pilots\Run-DocumentenFinalLive.ps1" -ExclusiveMarcTestWindow'
 ```
 
-Gebruik `-RunName run5` als `run4` al bestaat. De run hergebruikt de
+Kies met `-RunName` een nieuwe map als `run5` al bestaat. De run hergebruikt de
 sleutels uit de privé-JSON van `docs-bewijs\run3`.
 Een bestaande factuur met korting, Recupel en voorschot wordt indien gevonden
 aan dezelfde snapshot toegevoegd en in beide prijslayouts getest. Bruno
 draait vóór de tweede snapshot; alleen de eerder bevestigde afwezige
 fixtures mogen 404 geven. De bestaande login maakt vooraf een sessietoken;
 de vergelijking geldt voor de document-GETs en de 25 gesnapshotte tabellen.
-`run4` bevat de onbewerkte werklijst/preview-JSON,
-PDF's, snapshots en het Bruno-rapport zonder headers en bodies. De tijdelijke
-handler wordt hersteld zonder extra restart; de gedocumenteerde commit blijft
-geladen. Behandel `run4` als privé en kopieer geen instellingenback-up mee.
+`run5` bevat de onbewerkte werklijst/preview-JSON, PDF's, snapshots en het
+Bruno-rapport zonder headers en bodies. De runner controleert de Franse
+accenten in de preview en laat handler38 permanent staan. Bij een nieuwe
+mapping blijft de originele instellingenback-up buiten de bewijsmap bewaard.
+Behandel `run5` als privé en kopieer geen instellingenback-up mee.
 
 Gebruik deze bestanden alleen op LH-BART met LunaNew **testpoort 4500**. Start
 de PowerShell-pilots zonder `-RunApprovedWrite` voor de alleen-lezen preflight.
