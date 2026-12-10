@@ -53,6 +53,8 @@ END PROCEDURE.
 PROCEDURE ICON:
 END PROCEDURE.
 
+IF SESSION:BATCH-MODE AND SESSION:PARAMETER EQ "v12-load-check" THEN RETURN "V12_DRIVER_OK".
+
 IF OS-GETENV("COMPUTERNAME") NE "LH-BART" OR OS-GETENV("COMPUTERNAME") EQ ?
     OR SESSION:DISPLAY-TYPE NE "GUI" OR SESSION:BATCH-MODE
     OR NUM-DBS NE 1 OR LDBNAME(1) NE "LunaNew"
@@ -71,7 +73,6 @@ IF LOOKUP(cMode, "artikel-met,artikel-zonder,prijs-met,prijs-zonder,doos") EQ 0
     OR LOOKUP(cPrinter, SESSION:GET-PRINTERS()) EQ 0 THEN
     UNDO, THROW NEW Progress.Lang.AppError("Unknown reference mode or unavailable printer.").
 
-PROPATH = "O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include," + PROPATH.
 IF SEARCH("VsPrint8.wrx") EQ ? THEN
     UNDO, THROW NEW Progress.Lang.AppError("VsPrint8.wrx not found; use the working V12 client's print-control path.").
 

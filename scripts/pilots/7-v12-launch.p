@@ -6,6 +6,7 @@ DEFINE VARIABLE i AS INTEGER NO-UNDO.
 DEFINE VARIABLE lOk AS LOGICAL NO-UNDO INITIAL TRUE.
 
 cDriver = OS-GETENV("LUNA_V12_REFERENCE_DRIVER").
+PROPATH = OS-GETENV("PROPATH") + "," + PROPATH.
 IF NOT SESSION:BATCH-MODE THEN DO:
     RUN VALUE(cDriver).
     QUIT.
@@ -24,29 +25,30 @@ ELSE DO:
     QUIT.
 END.
 
-PROPATH = "O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include," + PROPATH.
-DO i = 1 TO 5:
-    cPath = ENTRY(i, "Lijst/LstEtiket.p,Lijst/LstEtiket2.p,Lijst/LstPrijsEtiket.w,VsPrint8.w,VsPrint8.wrx").
-    cResolved = SEARCH(cPath).
-    IF cResolved EQ ? AND NOT cPath MATCHES "*.wrx" THEN
-        cResolved = SEARCH(SUBSTRING(cPath, 1, LENGTH(cPath) - 1) + "r").
+DO i = 1 TO 9:
+    cPath = ENTRY(i, "driver,Lijst/LstEtiket.r,Lijst/LstEtiket2.r,Lijst/LstPrijsEtiket.r,VsPrint8.r,MaakEan.r,CheckCAPS.r,Titel.r,VsPrint8.wrx").
+    cResolved = SEARCH(IF i EQ 1 THEN cDriver ELSE cPath).
     IF cResolved EQ ? THEN DO:
         PUT UNFORMATTED "SEARCH failed: " cPath SKIP.
         lOk = FALSE.
     END.
-    ELSE PUT UNFORMATTED "SEARCH " cPath " -> " cResolved SKIP.
+    ELSE IF i EQ 9 THEN PUT UNFORMATTED "SEARCH " cPath " -> " cResolved SKIP.
+    ELSE DO:
+        ASSIGN RCODE-INFO:FILE-NAME = cResolved NO-ERROR.
+        IF ERROR-STATUS:NUM-MESSAGES GT 0 OR RCODE-INFO:CRC-VALUE EQ ? THEN DO:
+            PUT UNFORMATTED "Runtime could not read r-code: " cResolved SKIP.
+            lOk = FALSE.
+        END.
+        ELSE PUT UNFORMATTED "R-code " cResolved " / CRC=" RCODE-INFO:CRC-VALUE SKIP.
+    END.
 END.
 
-PUT UNFORMATTED "Compiling (no save): " cDriver SKIP.
-COMPILE VALUE(cDriver) SAVE = FALSE NO-ERROR.
-IF COMPILER:ERROR OR ERROR-STATUS:ERROR THEN lOk = FALSE.
-DO i = 1 TO COMPILER:NUM-MESSAGES:
-    PUT UNFORMATTED "COMPILE " COMPILER:GET-NUMBER(i) " line " COMPILER:GET-ROW(i)
-        ": " COMPILER:GET-MESSAGE(i) SKIP.
-END.
+RUN VALUE(cDriver) NO-ERROR.
+IF ERROR-STATUS:ERROR OR RETURN-VALUE NE "V12_DRIVER_OK" THEN lOk = FALSE.
 DO i = 1 TO ERROR-STATUS:NUM-MESSAGES:
-    PUT UNFORMATTED "ERROR " ERROR-STATUS:GET-NUMBER(i) ": " ERROR-STATUS:GET-MESSAGE(i) SKIP.
+    PUT UNFORMATTED "Driver load " ERROR-STATUS:GET-NUMBER(i) ": " ERROR-STATUS:GET-MESSAGE(i) SKIP.
 END.
+PUT UNFORMATTED "Driver load result: " RETURN-VALUE SKIP.
 IF lOk THEN PUT UNFORMATTED "V12_PREFLIGHT_OK" SKIP.
 OUTPUT CLOSE.
 QUIT.

@@ -164,9 +164,15 @@ Het oorspronkelijke bewijs blijft ongewijzigd.
 ### V12-referenties vanaf dezelfde testfixtures
 
 Start op het interactieve Windows-bureaublad van LH-BART, vanuit de
-pilotworktree. De runner controleert eerst met de 32-bit OpenEdge-batchclient
-de testverbinding, de V12-printbestanden op PROPATH en de compilatie van de
-driver (zonder r-code op te slaan). Daarna gebruikt hij `prowin32.exe` zonder
+pilotworktree. De 32-bit OpenEdge-installatie is alleen runtime: de runner
+compileert de driver en launcher met `C:\Progress\OpenEdge\bin\prowin.exe`.
+Hij meldt welke V12-afhankelijkheden al als r-code bestaan en compileert
+ontbrekende r-code vanuit bron naar een tijdelijke map, nooit naar `O:\LunaV12`.
+Beide stappen gebruiken LunaNew op poort 4500 en ISO8859-15. De runner toont
+beide OpenEdge-versies. De 32-bit batchclient moet de nieuwe launcher en
+driver daadwerkelijk kunnen laden en de r-code van de afhankelijkheden
+kunnen lezen. Bij een incompatibiliteit stopt de runner vóór de labelstarts.
+Na die preflight gebruikt hij `prowin32.exe` zonder
 `-b`; `VsPrint8.w` gebruikt een Windows ActiveX-printcontrol en zijn
 `VsPrint8.wrx`. Bij een timeout bewaart de automatische runner per
 zichtbaar venster van zijn eigen V12-proces een PrintWindow-poging onder
@@ -177,28 +183,12 @@ diagnostiek direct in de uitvoer; deel deze ruwe bestanden niet in de PR.
 De driver wijzigt geen V12-bronbestanden, draait geen ontvangst en start
 `LstLabel.w` niet. Gebruik nooit `nstart.pf`: dat start een productieverbinding.
 
-```powershell
-Set-Location 'C:\Users\Marc\pilots-wt'
-$launcher = (Resolve-Path .\scripts\pilots\7-v12-launch.p).Path
-$env:LUNA_V12_REFERENCE_DRIVER = (Resolve-Path .\scripts\pilots\7-v12-referentie.p).Path
-$env:DLC = 'C:\Dlc12210-32'
-$env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
-$printer = 'Bullzip PDF Printer'
-foreach ($mode in 'artikel-met', 'artikel-zonder', 'prijs-met', 'prijs-zonder', 'doos') {
-    $arguments = '-basekey INI -ininame "O:\LunaV12\LunaNew32.ini" -mmax 6192 -cpinternal ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T C:\TEMP -p "{0}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -param "{1};{2}"' -f $launcher, $mode, $printer
-    Start-Process -FilePath "$env:DLC\bin\prowin32.exe" -ArgumentList $arguments -WorkingDirectory 'C:\Users\Marc\pilots-wt' -Wait
-}
-```
-
-Sla elk printresultaat buiten git op als `v12-<mode>.pdf`. Controleer de
+Controleer bij elk `v12-<mode>.pdf` de
 PDF-paginagrootte, uitsnede en barcodefonts: de originele procedures geven
 DYMO-papiercodes uit `syspara` door aan het gekozen Windows-printerstuurprogramma.
 Een PDF-stuurprogramma kan die codes weigeren of naar een ander formaat vertalen.
-Als Bullzip geen bruikbare referentie geeft, probeer `Microsoft Print to PDF`;
-als het formaat niet klopt, voer dezelfde opdracht uit met
-`$printer = 'DYMO LabelWriter 450'`. De driver opent dan uitsluitend de
-originele preview: maak een schermafbeelding en sluit het voorbeeld zonder
-op Afdrukken te klikken. Een PDF met een verkeerde paginagrootte is geen
+De runner rapporteert een verkeerd formaat en probeert geen terugval die
+handmatige kliks vereist. Een PDF met een verkeerde paginagrootte is geen
 bewijs van DYMO-formaatpariteit.
 
 De doosreferentie gebruikt de bestaande bestelde hoeveelheid voor regel

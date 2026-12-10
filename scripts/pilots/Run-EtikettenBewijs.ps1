@@ -405,11 +405,12 @@ function New-Comparison([string]$Mode) {
     } finally { $left.Dispose() }
 }
 
-function New-V12Launch([string]$Name, [string]$Executable, [string]$Parameters) {
+function New-V12Launch([string]$Name, [string]$Executable, [string]$Parameters, [string]$Program) {
     $clientLog = Join-Path $raw "v12-$Name.lg"
     $temp = (New-Item -ItemType Directory -Path (Join-Path $v12Temp $Name)).FullName
-    $arguments = '-basekey INI -ininame "{0}" -mmax 6192 -cpinternal ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T "{1}" -p "{2}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -clientlog "{3}" -logginglevel 4 -logentrytypes 4GLMessages,4GLTrace' -f
-        $v12Ini, $temp, (Join-Path $PSScriptRoot '7-v12-launch.p'), $clientLog
+    $arguments = '-mmax 6192 -cpinternal ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T "{0}" -p "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -clientlog "{2}" -logginglevel 4 -logentrytypes 4GLMessages,4GLTrace' -f
+        $temp, $Program, $clientLog
+    if ($Name -ne 'compile') { $arguments = ('-basekey INI -ininame "{0}" ' -f $v12Ini) + $arguments }
     if ($Parameters) { $arguments += $Parameters }
     $launch = [pscustomobject]@{
         mode = $Name; executable = $Executable; arguments = $arguments; pid = $null
@@ -449,13 +450,10 @@ function Write-V12StartupDiagnostics($Launch) {
     }
 }
 
-function Invoke-V12Preflight {
-    $batch = Join-Path $v12Dlc 'bin\_progres.exe'
-    if (-not (Test-Path -LiteralPath $batch -PathType Leaf)) { $batch = $prowin }
-    $report = Join-Path $raw 'v12-preflight-report.txt'
-    $stdout = Join-Path $raw 'v12-preflight-stdout.txt'
-    $stderr = Join-Path $raw 'v12-preflight-stderr.txt'
-    $launch = New-V12Launch 'preflight' $batch ''
+function Invoke-V12Batch($launch, [string]$SuccessMarker) {
+    $report = Join-Path $raw "v12-$($launch.mode)-report.txt"
+    $stdout = Join-Path $raw "v12-$($launch.mode)-stdout.txt"
+    $stderr = Join-Path $raw "v12-$($launch.mode)-stderr.txt"
     $launch.arguments = '-b ' + $launch.arguments
     $previousReport = $env:LUNA_V12_PREFLIGHT_REPORT
     $proc = $null
@@ -465,18 +463,18 @@ function Invoke-V12Preflight {
             -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
         $launch.pid = $proc.Id
         $launch.status = 'running'
-        if (-not $proc.WaitForExit(45000)) {
+        if (-not $proc.WaitForExit(90000)) {
             $launch.status = 'timed out'
-            throw 'V12 batch preflight timed out; no GUI client was launched.'
+            throw "V12 $($launch.mode) timed out; no label GUI was launched."
         }
         $launch.exitCode = $proc.ExitCode
         $launch.status = 'failed'
         if ($launch.exitCode -ne 0 -or -not (Test-Path -LiteralPath $report -PathType Leaf) -or
-            -not (Select-String -LiteralPath $report -Pattern '^V12_PREFLIGHT_OK$' -Quiet)) {
-            throw 'V12 batch preflight failed; no GUI client was launched.'
+            -not (Select-String -LiteralPath $report -Pattern ('^{0}$' -f $SuccessMarker) -Quiet)) {
+            throw "V12 $($launch.mode) failed; no label GUI was launched."
         }
         $launch.status = 'passed'
-        Write-V12LogTail $report
+        Get-Content -LiteralPath $report | ForEach-Object { Write-Host $_ }
     } finally {
         $env:LUNA_V12_PREFLIGHT_REPORT = $previousReport
         if ($proc) {
@@ -492,6 +490,33 @@ function Invoke-V12Preflight {
             Write-V12StartupDiagnostics $launch
         }
     }
+}
+
+function Initialize-V12Rcode {
+    $compiler = Join-Path $env:DLC 'bin\prowin.exe'
+    $batch = Join-Path $v12Dlc 'bin\_progres.exe'
+    if (-not (Test-Path -LiteralPath $batch -PathType Leaf)) { $batch = $prowin }
+    foreach ($exe in $compiler, $batch) {
+        if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "OpenEdge executable not found: $exe" }
+        $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+        $message = "OpenEdge $exe file version: $($version.FileVersion); product version: $($version.ProductVersion)"
+        $notes.Add($message)
+        Write-Host $message
+    }
+    $null = New-Item -ItemType Directory -Path (Join-Path $v12Rcode 'Lijst') -Force
+    $compileParams = ' -param "{0};{1}"' -f $PSScriptRoot, $v12Rcode
+    $compile = New-V12Launch 'compile' $compiler $compileParams (Join-Path $PSScriptRoot '7-v12-compile.p')
+    Invoke-V12Batch $compile 'V12_COMPILE_OK'
+
+    foreach ($file in '7-v12-launch.r', '7-v12-referentie.r') {
+        if (-not (Test-Path -LiteralPath (Join-Path $v12Rcode $file) -PathType Leaf)) {
+            throw "V12 compiler did not create $file."
+        }
+    }
+    $env:DLC = $v12Dlc
+    $env:LUNA_V12_REFERENCE_DRIVER = Join-Path $v12Rcode '7-v12-referentie.r'
+    $preflight = New-V12Launch 'preflight' $batch ' -param v12-load-check' (Join-Path $v12Rcode '7-v12-launch.r')
+    Invoke-V12Batch $preflight 'V12_PREFLIGHT_OK'
 }
 
 function Save-V12TimeoutCapture([Diagnostics.Process]$Process, [string]$Mode) {
@@ -523,7 +548,7 @@ function Invoke-V12([string]$Mode) {
     $content = "[PDF Printer]`r`nOutput=$pdf`r`nShowSaveAS=no`r`nShowPDF=no`r`nShowProgress=no`r`nShowProgressFinished=no`r`nConfirmOverwrite=no`r`nSuppressErrors=yes`r`n"
     $proc = $null
     $ownedSettings = $false
-    $launch = New-V12Launch $Mode $prowin (' -param "{0};{1}"' -f $Mode, $printer)
+    $launch = New-V12Launch $Mode $prowin (' -param "{0};{1}"' -f $Mode, $printer) (Join-Path $v12Rcode '7-v12-launch.r')
     try {
         $stream = [IO.File]::Open($once, [IO.FileMode]::CreateNew)
         $ownedSettings = $true
@@ -639,13 +664,12 @@ try {
     } else {
         Invoke-MarcTestEvidence
     }
-    $phase = 'V12 batch preflight'
+    $phase = 'V12 compilation and batch preflight'
     $v12Temp = (New-Item -ItemType Directory -Path (Join-Path 'C:\TEMP' "LunaLabel-$([guid]::NewGuid())")).FullName
     $oldV12Path = $env:PROPATH
-    $env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
-    $env:DLC = $v12Dlc
-    $env:LUNA_V12_REFERENCE_DRIVER = Join-Path $PSScriptRoot '7-v12-referentie.p'
-    Invoke-V12Preflight
+    $v12Rcode = Join-Path $v12Temp 'rcode'
+    $env:PROPATH = "$v12Rcode,O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include"
+    Initialize-V12Rcode
     $phase = 'V12 PDFs and comparisons'
     foreach ($mode in $modes) {
         $web = Convert-Pdf "nieuw-$mode" $webRaw
