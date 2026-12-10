@@ -1267,12 +1267,11 @@ reasoning):
   figure would be the real fix if this becomes a bottleneck.
 
 ## Auth-MVP (login/logout)
-See `docs/architecture/login-auth-ontwerp.md` for the full design (incl.
-two implementation-time deviations from the original design, documented
-in that doc's §1.4 and §1.5 - the `X-Auth-Token` header instead of
-`Authorization: Bearer`, and the `MTIME`-based token generator instead of
-`GENERATE-UUID()`). All DB access (`gebruiker.Password`,
-`authenticationToken`) lives exclusively in `Luna.BusinessLogic.AuthBE`.
+Sessions use 44 lowercase hexadecimal characters generated from the OpenEdge
+cryptographic random source. The client sends the session token in
+`X-Auth-Token`, not `Authorization: Bearer`. All DB access
+(`gebruiker.Password`, `authenticationToken`) lives exclusively in
+`Luna.BusinessLogic.AuthBE`.
 
 | Method | Path         | Purpose                                          |
 |--------|--------------|---------------------------------------------------|
