@@ -10,13 +10,12 @@ if (-not $ExclusiveMarcTestWindow -or $env:COMPUTERNAME -ine 'LH-BART') { throw 
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $mainSha = 'c09987ca2365a37490bf0d435eaf00ee6153256c'
 $root = 'C:\Users\Marc\docs-bewijs'
-$evidence = Join-Path $root $RunName
-$worktree = Join-Path $root "$RunName-main"
 $properties = 'C:\OpenEdge\MarcOepas\conf\openedge.properties'
 $target = 'C:\LunaWEB - Workspace\luna_backend\build'
 $envFile = Join-Path (Split-Path -Parent $target) 'scripts\luna-env.local'
 $env:DLC = 'C:\Progress\OpenEdge'
 $progress = Join-Path $env:DLC 'bin\_progres.exe'
+$dbArgs = '-db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA'
 $base = 'http://127.0.0.1:8080/web'
 $bonnen = @(2177759, 2177732, 5001024)
 $headers = @{ Accept = 'application/json' }
@@ -104,6 +103,47 @@ function Get-FixtureKey([string]$Soort, [switch]$AllowAbsent) {
     [int]$doc.nummer
 }
 
+function Invoke-AblBatch([string]$Arguments, [string]$Log) {
+    $process = [Diagnostics.Process]::new()
+    try {
+        $process.StartInfo.FileName = $progress
+        $process.StartInfo.Arguments = "-b $Arguments -cpinternal UTF-8 -cpstream UTF-8"
+        $process.StartInfo.UseShellExecute = $false
+        $process.StartInfo.CreateNoWindow = $true
+        $process.StartInfo.RedirectStandardOutput = $true
+        $process.StartInfo.RedirectStandardError = $true
+        $process.StartInfo.StandardOutputEncoding = $utf8
+        $process.StartInfo.StandardErrorEncoding = $utf8
+        if (-not $process.Start()) { throw "Could not start OpenEdge: $Log." }
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $finished = $process.WaitForExit(90000)
+        if (-not $finished -and -not $process.HasExited) { $process.Kill() }
+        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 2000)) {
+            throw "OpenEdge output did not close; no retry: $Log."
+        }
+        [IO.File]::WriteAllText($Log, $stdout.Result, $utf8)
+        [IO.File]::WriteAllText("$Log.err", $stderr.Result, $utf8)
+        if (-not $finished) { throw "OpenEdge timed out; no retry: $Log." }
+        if ($process.ExitCode -ne 0 -or $stderr.Result.Length -ne 0) {
+            throw "OpenEdge failed (exit=$($process.ExitCode), stderr chars=$($stderr.Result.Length)); no retry: $Log."
+        }
+        $stdout.Result -split '\r?\n' | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF).Trim() }
+    } finally { $process.Dispose() }
+}
+
+function Read-SnapshotMetrics([string[]]$Lines, [string]$Log) {
+    $tables = 'afkeur,artikel,artlijn,artlog,bellijst,betaal,betlijn,bon,bonlijn,faclijn,factuur,klant,lever,levering,leverlijn,off_doc,offerte,offlijn,order,ordlijn,pakbon,paklijn,proflijn,proforma,voorschot' -split ','
+    $metrics = @($Lines -cmatch '^[a-z_]+=[0-9]+\|[a-zA-Z0-9+/=]*$')
+    $keys = @($metrics | ForEach-Object { ($_ -split '=', 2)[0] })
+    $markers = @($Lines -ceq 'DOCUMENTEN_SNAPSHOT_OK').Count
+    if ($markers -ne 1 -or $metrics.Count -ne $tables.Count -or
+        @(Compare-Object -ReferenceObject $tables -DifferenceObject $keys -CaseSensitive).Count -ne 0) {
+        throw "Invalid snapshot (markers=$markers, metrics=$($metrics.Count), expected=$($tables.Count)); no retry: $Log."
+    }
+    $metrics
+}
+
 function Save-Snapshot([string]$Phase) {
     $snapshot = Join-Path $PSScriptRoot '2b-documenten-snapshot.p'
     $quote = [IO.File]::ReadAllText((Join-Path $root 'run3\offerte-preview.json')) | ConvertFrom-Json
@@ -113,20 +153,8 @@ function Save-Snapshot([string]$Phase) {
             (Get-FixtureKey 'proforma' -AllowAbsent), (Get-FixtureKey 'factuur'), (Get-FixtureKey 'leveranciersbestelling'),
             (Get-FixtureKey 'aflevernota' -AllowAbsent), (Get-FixtureKey 'aanmaning'), (Get-FixtureKey 'afkeurrapport')) -join ','
         $log = Join-Path $evidence "$Phase-$nr-snapshot.log"
-        $job = Start-Process -FilePath $progress -ArgumentList "-b -p `"$snapshot`" -param $keys -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8" `
-            -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-        try {
-            if (-not $job.WaitForExit(90000)) { $job.Kill(); throw 'Database snapshot timed out; no retry.' }
-            $job.WaitForExit()
-            $lines = @(Get-Content -LiteralPath $log)
-            $metrics = @($lines -cmatch '^[a-z_]+=[0-9]+\|[a-zA-Z0-9+/=]*$')
-            if ($job.ExitCode -ne 0 -or (Get-Item -LiteralPath "$log.err").Length -or
-                @($lines -ceq 'DOCUMENTEN_SNAPSHOT_OK').Count -ne 1 -or $metrics.Count -ne 25 -or
-                @($metrics | ForEach-Object { ($_ -split '=')[0] } | Sort-Object -Unique).Count -ne 25) {
-                throw "Snapshot failed; no retry. See $log and $log.err."
-            }
-            foreach ($metric in $metrics) { "$nr $metric" }
-        } finally { $job.Dispose() }
+        $lines = @(Invoke-AblBatch "-p `"$snapshot`" -param $keys $dbArgs" $log)
+        foreach ($metric in (Read-SnapshotMetrics $lines $log)) { "$nr $metric" }
     }
     [IO.File]::WriteAllLines((Join-Path $evidence "$Phase-db.txt"), [string[]]$rows, $utf8)
     $rows
@@ -144,10 +172,11 @@ IF btw-reg.sw1 EQ TRUE THEN DO:
 END.
 ELSE PUT UNFORMATTED "FIXTURE_VAT=0":u SKIP.
 '@ | Set-Content -LiteralPath $probe -Encoding ASCII
-    $output = @(& $progress -b -p $probe -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8 2>&1)
-    $rows = @($output -cmatch '^FIXTURE_VAT=[0-9.,]+$')
-    if ($LASTEXITCODE -ne 0 -or $rows.Count -ne 1) { throw 'Could not read fixture VAT regime/rate; no retry.' }
-    [decimal]::Parse(($rows[0].Substring(12).Replace(',', '.')), [Globalization.CultureInfo]::InvariantCulture)
+    $log = Join-Path $evidence 'vat-regime.log'
+    $output = @(Invoke-AblBatch "-p `"$probe`" $dbArgs" $log)
+    $rows = @($output -cmatch '^FIXTURE_VAT=[0-9]+(?:[.,][0-9]+)?$')
+    if ($rows.Count -ne 1) { throw "Could not read fixture VAT regime/rate; no retry: $log." }
+    [decimal]::Parse(($rows[0].Substring('FIXTURE_VAT='.Length).Replace(',', '.')), [Globalization.CultureInfo]::InvariantCulture)
 }
 
 function Assert-PdfTotals([int]$Nr, $Doc) {
@@ -182,7 +211,13 @@ function Deploy-Build([string]$Checkout, [string]$Phase) {
 
 Assert-Target
 Assert-Healthy
-if ((Test-Path -LiteralPath $evidence) -or (Test-Path -LiteralPath $worktree)) { throw 'Choose a new RunName.' }
+$evidence = Join-Path $root $RunName
+$worktree = Join-Path $root "$RunName-main"
+if ((Test-Path -LiteralPath $evidence) -or (Test-Path -LiteralPath $worktree)) {
+    $RunName += "-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    $evidence = Join-Path $root $RunName
+    $worktree = Join-Path $root "$RunName-main"
+}
 $flags = @(Get-ChildItem Env: | Where-Object Name -Like '*_WRITES_ENABLED' | ForEach-Object { $_.Value })
 if (Test-Path -LiteralPath $envFile -PathType Leaf) {
     foreach ($line in Get-Content -LiteralPath $envFile) {
@@ -197,6 +232,7 @@ if ($LASTEXITCODE -ne 0 -or $currentMain -cne $mainSha) { throw "Main changed fr
 $pilotSha = git -C $repo rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify candidate.' }
 New-Item -ItemType Directory -Path $evidence | Out-Null
+Write-Host "Private evidence: $evidence"
 
 try {
     $headers['X-Auth-Token'] = $env:LUNA_CI_AUTH_TOKEN
@@ -237,8 +273,8 @@ PROPATH = ENTRY(1, SESSION:PARAMETER, "|") + "," + PROPATH.
 RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|")).
 '@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
     $offlineLog = Join-Path $evidence 'offline-pdf.log'
-    & $progress -b -p $wrapper -param "$build|$PSScriptRoot\7-documenten-pdf-test.p" -cpinternal UTF-8 -cpstream UTF-8 *> $offlineLog
-    if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $offlineLog -Pattern '^\s*DOCUMENTEN_PDF_TEST_OK\s*$' -Quiet)) {
+    $offline = @(Invoke-AblBatch "-p `"$wrapper`" -param `"$build|$PSScriptRoot\7-documenten-pdf-test.p`"" $offlineLog)
+    if (@($offline -ceq 'DOCUMENTEN_PDF_TEST_OK').Count -ne 1) {
         throw "Offline PDF test failed: $offlineLog."
     }
     git -C $repo worktree add --detach $worktree $mainSha
