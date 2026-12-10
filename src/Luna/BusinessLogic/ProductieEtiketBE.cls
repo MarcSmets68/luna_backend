@@ -539,17 +539,26 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
                     WHEN "90":u THEN ASSIGN cCri = "CRI98":u cKleur = "2700K-6500K":u cVermogen = "9,1W":u cStroom = "500mA CC":u lVierDraads = TRUE.
                 END CASE.
             END.
-            IF NUM-ENTRIES(cArtnr, ".":u) GE 3 AND cVermogen EQ "":u THEN DO:
-                cCode = ENTRY(3, cArtnr, ".":u).
-                IF LENGTH(cCode) GE 2 THEN DO:
-                    FIND FIRST bSpot NO-LOCK WHERE bSpot.categorie EQ "IP":u
-                        AND bSpot.waarde EQ SUBSTRING(cCode, 1, 2) NO-ERROR.
-                    IF AVAILABLE bSpot THEN cIp = SafeChar(bSpot.omschr).
+            IF cVermogen EQ "":u THEN DO:
+                IF NUM-ENTRIES(cArtnr, ".":u) GE 3 THEN DO:
+                    cCode = ENTRY(3, cArtnr, ".":u).
+                    IF LENGTH(cCode) GE 2 THEN DO:
+                        FIND FIRST bSpot NO-LOCK WHERE bSpot.categorie EQ "IP":u
+                            AND bSpot.waarde EQ SUBSTRING(cCode, 1, 2) NO-ERROR.
+                        IF AVAILABLE bSpot THEN cIp = SafeChar(bSpot.omschr).
+                    END.
+                    IF INDEX(cArtnr, ".80":u) GT 0 OR INDEX(cArtnr, ".90":u) GT 0 THEN
+                        ASSIGN cVermogen = "9,1W":u cStroom = "500mA CC":u lVierDraads = TRUE.
                 END.
-                IF INDEX(cArtnr, ".80":u) GT 0 OR INDEX(cArtnr, ".90":u) GT 0 THEN
-                    ASSIGN cVermogen = "9,1W":u cStroom = "500mA CC":u lVierDraads = TRUE.
+                IF NUM-ENTRIES(cArtnr, ".":u) GE 4 THEN DO:
+                    cKleur = ENTRY(4, cArtnr, ".":u).
+                    IF cKleur EQ "80":u OR cKleur EQ "90":u THEN lVierDraads = TRUE.
+                END.
+                FIND FIRST bArt NO-LOCK WHERE bArt.artnr EQ cArtnr NO-ERROR.
+                IF AVAILABLE bArt AND INDEX(CAPS(bArt.omschr-n), "500MA":u) GT 0 THEN
+                    cStroom = "500mA CC":u.
+                IF cVermogen EQ "":u THEN cVermogen = IF cStroom BEGINS "500mA":u THEN "8,8W":u ELSE "6,4W":u.
             END.
-            IF cVermogen EQ "":u THEN cVermogen = "6,4W":u.
         END.
         ELSE IF cType EQ "FUR":u THEN DO:
             cIp = "IP20":u.
@@ -561,10 +570,23 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
             cStroom = "350mA CC":u.
         END.
         ELSE DO:
-            FIND FIRST bArt NO-LOCK WHERE bArt.artnr EQ cArtnr NO-ERROR.
-            IF AVAILABLE bArt THEN DO:
-                IF INDEX(CAPS(bArt.omschr-n), "500MA":u) GT 0 THEN cStroom = "500mA CC":u.
+            IF NUM-ENTRIES(cArtnr, ".":u) GE 3 THEN DO:
+                cCode = ENTRY(3, cArtnr, ".":u).
+                IF LENGTH(cCode) GE 2 THEN DO:
+                    FIND FIRST bSpot NO-LOCK WHERE bSpot.categorie EQ "IP":u
+                        AND bSpot.waarde EQ SUBSTRING(cCode, 1, 2) NO-ERROR.
+                    IF AVAILABLE bSpot THEN cIp = SafeChar(bSpot.omschr).
+                END.
+                IF INDEX(cArtnr, ".80":u) GT 0 OR INDEX(cArtnr, ".90":u) GT 0 THEN
+                    lVierDraads = TRUE.
             END.
+            IF NUM-ENTRIES(cArtnr, ".":u) GE 4 THEN DO:
+                cKleur = ENTRY(4, cArtnr, ".":u).
+                IF cKleur EQ "80":u OR cKleur EQ "90":u THEN lVierDraads = TRUE.
+            END.
+            FIND FIRST bArt NO-LOCK WHERE bArt.artnr EQ cArtnr NO-ERROR.
+            IF AVAILABLE bArt AND INDEX(CAPS(bArt.omschr-n), "500MA":u) GT 0 THEN
+                cStroom = "500mA CC":u.
             IF cVermogen EQ "":u THEN cVermogen = "1W":u.
         END.
 
