@@ -492,6 +492,7 @@ function Invoke-V12Batch($launch, [string]$SuccessMarker) {
     $launch.arguments = '-b ' + $launch.arguments
     $previousReport = $env:LUNA_V12_PREFLIGHT_REPORT
     $proc = $null
+    $foundMarker = $false
     try {
         $env:LUNA_V12_PREFLIGHT_REPORT = $report
         $proc = Start-Process -FilePath $launch.executable -ArgumentList $launch.arguments -PassThru -WorkingDirectory $backend `
@@ -502,11 +503,12 @@ function Invoke-V12Batch($launch, [string]$SuccessMarker) {
             $launch.status = 'timed out'
             throw "V12 $($launch.mode) timed out; no label GUI was launched."
         }
+        $proc.Refresh()
         $launch.exitCode = $proc.ExitCode
+        $foundMarker = (Test-Path -LiteralPath $report -PathType Leaf) -and
+            (Select-String -LiteralPath $report -Pattern ('^{0}$' -f [regex]::Escape($SuccessMarker)) -Quiet)
         $launch.status = 'failed'
-        if (($null -ne $launch.exitCode -and $launch.exitCode -ne 0) -or
-            -not (Test-Path -LiteralPath $report -PathType Leaf) -or
-            -not (Select-String -LiteralPath $report -Pattern ('^{0}$' -f $SuccessMarker) -Quiet)) {
+        if (($null -ne $launch.exitCode -and $launch.exitCode -ne 0) -or -not $foundMarker) {
             throw "V12 $($launch.mode) failed; no label GUI was launched."
         }
         $launch.status = 'passed'
@@ -516,9 +518,11 @@ function Invoke-V12Batch($launch, [string]$SuccessMarker) {
         if ($proc) {
             try {
                 if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(5000) }
-                if ($proc.HasExited) { $launch.exitCode = $proc.ExitCode }
+                if ($proc.HasExited -and $null -eq $launch.exitCode) { $launch.exitCode = $proc.ExitCode }
             } finally { $proc.Dispose() }
         }
+        $code = if ($null -eq $launch.exitCode) { 'unavailable' } else { $launch.exitCode }
+        Write-Host "V12 $($launch.mode): $($launch.status); exit code: $code; $SuccessMarker found: $foundMarker"
         if ($launch.status -ne 'passed') {
             Write-V12LogTail $report
             Write-V12LogTail $stdout
@@ -546,6 +550,29 @@ END.
     [IO.File]::WriteAllText((Join-Path $v12Rcode 'VsPrint8.w'), ($staged + [Environment]::NewLine + $adapter), $bytes)
 }
 
+function New-V12CompilerIni {
+    $path = Join-Path $v12Temp 'compiler-visuals.ini'
+    $reader = [IO.StreamReader]::new($v12Ini, [Text.Encoding]::GetEncoding(28591), $true)
+    try {
+        $sections = [Collections.Generic.List[string]]::new()
+        $keepSection = $false
+        $foundFonts = $false
+        while ($null -ne ($line = $reader.ReadLine())) {
+            if ($line -match '^\s*\[([^\]]+)\]\s*(?:;.*)?$') {
+                $section = $Matches[1].Trim()
+                $keepSection = $section -in 'Fonts', 'Colors'
+                if ($section -ieq 'Fonts') { $foundFonts = $true }
+                if ($keepSection) { $sections.Add("[$section]") }
+            } elseif ($keepSection -and $line -notmatch '^\s*(DLC|PROPATH)\s*=') {
+                $sections.Add($line)
+            }
+        }
+        if (-not $foundFonts) { throw "V12 INI has no [Fonts] section: $v12Ini" }
+        [IO.File]::WriteAllLines($path, $sections, $reader.CurrentEncoding)
+    } finally { $reader.Dispose() }
+    return $path
+}
+
 function Initialize-V12Rcode {
     $compilerDlc = $env:DLC
     $compiler = Join-Path $compilerDlc 'bin\prowin.exe'
@@ -560,8 +587,9 @@ function Initialize-V12Rcode {
     }
     $null = New-Item -ItemType Directory -Path (Join-Path $v12Rcode 'Lijst') -Force
     Stage-V12Preview
+    $compileIni = New-V12CompilerIni
     $compileParams = ' -param "{0};{1}"' -f $PSScriptRoot, $v12Rcode
-    $compile = New-V12Launch 'compile' $compiler $compileParams (Join-Path $PSScriptRoot '7-v12-compile.p')
+    $compile = New-V12Launch 'compile' $compiler $compileParams (Join-Path $PSScriptRoot '7-v12-compile.p') $compileIni
     Invoke-V12Batch $compile 'V12_COMPILE_OK'
 
     foreach ($file in '7-v12-launch.r', '7-v12-referentie.r', 'VsPrint8.r') {
@@ -585,7 +613,7 @@ function Initialize-V12Rcode {
         Write-Host $message
         $env:DLC = $compilerDlc
         $env:LUNA_V12_REFERENCE_DRIVER = Join-Path $PSScriptRoot '7-v12-referentie.p'
-        return [pscustomobject]@{ Executable = $compiler; Program = (Join-Path $PSScriptRoot '7-v12-launch.p'); Ini = $null }
+        return [pscustomobject]@{ Executable = $compiler; Program = (Join-Path $PSScriptRoot '7-v12-launch.p'); Ini = $compileIni }
     }
     return [pscustomobject]@{ Executable = $prowin; Program = $launcher; Ini = $v12Ini }
 }

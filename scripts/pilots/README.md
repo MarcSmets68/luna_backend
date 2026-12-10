@@ -166,6 +166,10 @@ Het oorspronkelijke bewijs blijft ongewijzigd.
 Start op het interactieve Windows-bureaublad van LH-BART, vanuit de
 pilotworktree. De 32-bit OpenEdge-installatie is alleen runtime: de runner
 compileert de driver en launcher met `C:\Progress\OpenEdge\bin\prowin.exe`.
+De 64-bit compiler gebruikt een tijdelijke INI met alleen `[Fonts]` en
+`[Colors]` uit `LunaNew32.ini`; de V12-instellingen voor DLC en PROPATH
+worden niet overgenomen. De uitvoer toont zowel de exitcode (indien
+beschikbaar) als de aanwezigheid van de succesmarker.
 Hij meldt welke V12-afhankelijkheden al als r-code bestaan en compileert
 ontbrekende r-code vanuit bron naar een tijdelijke map, nooit naar `O:\LunaV12`.
 Beide stappen gebruiken LunaNew op poort 4500 en ISO8859-15. De runner toont
