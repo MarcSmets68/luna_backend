@@ -19,7 +19,7 @@ if (-not $ExclusiveMarcTestWindow -or $env:COMPUTERNAME -ine 'LH-BART' -or
     throw 'Run from docs-wt on LH-BART only after MarcTest has been released and the exclusive window agreed.'
 }
 if (Test-Path -LiteralPath $run4) { throw 'run4 already exists; do not overwrite evidence.' }
-$null = Get-Command bru.cmd -CommandType Application
+$null = Get-Command npx.cmd -CommandType Application
 foreach ($file in @($credential, (Join-Path $run3 'deployment.txt'), (Join-Path $run3 'summary.txt'))) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required file not found: $file" }
 }

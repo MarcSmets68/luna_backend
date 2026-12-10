@@ -7,10 +7,10 @@ param(
     [switch]$AbsentAflevernota
 )
 $ErrorActionPreference = 'Stop'
-$bru = Get-Command bru.cmd -CommandType Application
+$npx = Get-Command npx.cmd -CommandType Application
 New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
 $reportPath = Join-Path $OutputDirectory 'results.json'
-$arguments = @('run', 'Documenten', '--noproxy', '--reporter-json', $reportPath,
+$arguments = @('--yes', '@usebruno/cli@2', 'run', 'Documenten', '--noproxy', '--reporter-json', $reportPath,
     '--reporter-skip-all-headers', '--reporter-skip-body',
     '--env-var', 'authToken={{process.env.LUNA_DOCUMENTEN_BRUNO_TOKEN}}')
 foreach ($entry in $Variables.GetEnumerator()) { $arguments += @('--env-var', "$($entry.Key)=$($entry.Value)") }
@@ -19,7 +19,7 @@ $previous = $env:LUNA_DOCUMENTEN_BRUNO_TOKEN
 Push-Location (Join-Path $PSScriptRoot '..\..\bruno')
 try {
     $env:LUNA_DOCUMENTEN_BRUNO_TOKEN = $Token
-    & $bru.Source @arguments *> $null
+    & $npx.Source @arguments *> $null
     $bruExit = $LASTEXITCODE
 } finally {
     $env:LUNA_DOCUMENTEN_BRUNO_TOKEN = $previous
