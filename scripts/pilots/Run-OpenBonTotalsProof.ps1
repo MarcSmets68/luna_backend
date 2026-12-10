@@ -7,6 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (-not $ExclusiveMarcTestWindow -or $env:COMPUTERNAME -ine 'LH-BART') { throw 'Use an exclusive MarcTest window on LH-BART.' }
+. (Join-Path $PSScriptRoot 'Invoke-DocumentenAblBatch.ps1')
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 $mainSha = 'c09987ca2365a37490bf0d435eaf00ee6153256c'
 $root = 'C:\Users\Marc\docs-bewijs'
@@ -103,35 +104,6 @@ function Get-FixtureKey([string]$Soort, [switch]$AllowAbsent) {
     [int]$doc.nummer
 }
 
-function Invoke-AblBatch([string]$Arguments, [string]$Log) {
-    $process = [Diagnostics.Process]::new()
-    try {
-        $process.StartInfo.FileName = $progress
-        $process.StartInfo.Arguments = "-b $Arguments -cpinternal UTF-8 -cpstream UTF-8"
-        $process.StartInfo.UseShellExecute = $false
-        $process.StartInfo.CreateNoWindow = $true
-        $process.StartInfo.RedirectStandardOutput = $true
-        $process.StartInfo.RedirectStandardError = $true
-        $process.StartInfo.StandardOutputEncoding = $utf8
-        $process.StartInfo.StandardErrorEncoding = $utf8
-        if (-not $process.Start()) { throw "Could not start OpenEdge: $Log." }
-        $stdout = $process.StandardOutput.ReadToEndAsync()
-        $stderr = $process.StandardError.ReadToEndAsync()
-        $finished = $process.WaitForExit(90000)
-        if (-not $finished -and -not $process.HasExited) { $process.Kill() }
-        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 2000)) {
-            throw "OpenEdge output did not close; no retry: $Log."
-        }
-        [IO.File]::WriteAllText($Log, $stdout.Result, $utf8)
-        [IO.File]::WriteAllText("$Log.err", $stderr.Result, $utf8)
-        if (-not $finished) { throw "OpenEdge timed out; no retry: $Log." }
-        if ($process.ExitCode -ne 0 -or $stderr.Result.Length -ne 0) {
-            throw "OpenEdge failed (exit=$($process.ExitCode), stderr chars=$($stderr.Result.Length)); no retry: $Log."
-        }
-        $stdout.Result -split '\r?\n' | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF).Trim() }
-    } finally { $process.Dispose() }
-}
-
 function Read-SnapshotMetrics([string[]]$Lines, [string]$Log) {
     $tables = 'afkeur,artikel,artlijn,artlog,bellijst,betaal,betlijn,bon,bonlijn,faclijn,factuur,klant,lever,levering,leverlijn,off_doc,offerte,offlijn,order,ordlijn,pakbon,paklijn,proflijn,proforma,voorschot' -split ','
     $metrics = @($Lines -cmatch '^[a-z_]+=[0-9]+\|[a-zA-Z0-9+/=]*$')
@@ -153,7 +125,7 @@ function Save-Snapshot([string]$Phase) {
             (Get-FixtureKey 'proforma' -AllowAbsent), (Get-FixtureKey 'factuur'), (Get-FixtureKey 'leveranciersbestelling'),
             (Get-FixtureKey 'aflevernota' -AllowAbsent), (Get-FixtureKey 'aanmaning'), (Get-FixtureKey 'afkeurrapport')) -join ','
         $log = Join-Path $evidence "$Phase-$nr-snapshot.log"
-        $lines = @(Invoke-AblBatch "-p `"$snapshot`" -param $keys $dbArgs" $log)
+        $lines = @(Invoke-DocumentenAblBatch $progress "-p `"$snapshot`" -param $keys $dbArgs" $log)
         foreach ($metric in (Read-SnapshotMetrics $lines $log)) { "$nr $metric" }
     }
     [IO.File]::WriteAllLines((Join-Path $evidence "$Phase-db.txt"), [string[]]$rows, $utf8)
@@ -173,7 +145,7 @@ END.
 ELSE PUT UNFORMATTED "FIXTURE_VAT=0":u SKIP.
 '@ | Set-Content -LiteralPath $probe -Encoding ASCII
     $log = Join-Path $evidence 'vat-regime.log'
-    $output = @(Invoke-AblBatch "-p `"$probe`" $dbArgs" $log)
+    $output = @(Invoke-DocumentenAblBatch $progress "-p `"$probe`" $dbArgs" $log)
     $rows = @($output -cmatch '^FIXTURE_VAT=[0-9]+(?:[.,][0-9]+)?$')
     if ($rows.Count -ne 1) { throw "Could not read fixture VAT regime/rate; no retry: $log." }
     [decimal]::Parse(($rows[0].Substring('FIXTURE_VAT='.Length).Replace(',', '.')), [Globalization.CultureInfo]::InvariantCulture)
@@ -273,7 +245,7 @@ PROPATH = ENTRY(1, SESSION:PARAMETER, "|") + "," + PROPATH.
 RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|")).
 '@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
     $offlineLog = Join-Path $evidence 'offline-pdf.log'
-    $offline = @(Invoke-AblBatch "-p `"$wrapper`" -param `"$build|$PSScriptRoot\7-documenten-pdf-test.p`"" $offlineLog)
+    $offline = @(Invoke-DocumentenAblBatch $progress "-p `"$wrapper`" -param `"$build|$PSScriptRoot\7-documenten-pdf-test.p`"" $offlineLog)
     if (@($offline -ceq 'DOCUMENTEN_PDF_TEST_OK').Count -ne 1) {
         throw "Offline PDF test failed: $offlineLog."
     }
