@@ -3,11 +3,14 @@
 param(
     [Parameter(ParameterSetName = 'Read')][switch]$FindCandidate,
     [Parameter(Mandatory, ParameterSetName = 'Cutover')][switch]$ListCutover,
+    [Parameter(Mandatory, ParameterSetName = 'DryRun')][switch]$DryRun,
     [Parameter(ParameterSetName = 'Read')]
+    [Parameter(Mandatory, ParameterSetName = 'DryRun')]
     [Parameter(Mandatory, ParameterSetName = 'Write')]
     [ValidateRange(1, 2147483647)][int]$Bonnr,
     [Parameter(Mandatory, ParameterSetName = 'Write')][switch]$RunApprovedWrite,
     [Parameter(Mandatory, ParameterSetName = 'Write')][string]$CredentialFile,
+    [Parameter(Mandatory, ParameterSetName = 'DryRun')]
     [Parameter(Mandatory, ParameterSetName = 'Write')][ValidatePattern('^[0-9A-Fa-f]{40}$')][string]$Approval,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
@@ -21,6 +24,7 @@ $envFile = Join-Path $backend 'scripts\luna-env.local'
 $src = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if ($env:COMPUTERNAME -ine 'LH-BART') { throw 'Run only on LH-BART.' }
 if ($PSCmdlet.ParameterSetName -eq 'Write' -and -not $RunApprovedWrite) { throw 'Explicit -RunApprovedWrite is required.' }
+if ($PSCmdlet.ParameterSetName -eq 'DryRun' -and -not $DryRun) { throw 'Explicit -DryRun is required.' }
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new evidence directory outside git.' }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if ($output -match '[|",]' -or $output.StartsWith($src.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) -or
@@ -102,26 +106,65 @@ function Get-DeployStamp {
     return ((Get-FileHash -LiteralPath $files | Select-Object -ExpandProperty Hash) -join ':')
 }
 
+$script:httpSequence = 0
+
+function Save-HttpResponse([string]$Method, [string]$Path, [string]$Status, [string]$Content) {
+    if ($Path -ieq 'login') { $Content = '[Login response redacted: may contain an authentication token.]' }
+    $script:httpSequence++
+    $name = 'http-{0:D3}.txt' -f $script:httpSequence
+    [IO.File]::WriteAllText((Join-Path $output $name), $Content, [Text.Encoding]::UTF8)
+    Report "$Method /web/${Path}: $Status (response: $name)."
+    Add-Content -LiteralPath $report -Encoding UTF8 -Value $Content
+}
+
 function Invoke-Local([string]$Method, [string]$Path, [int]$ExpectedStatus, [string]$Body, [string]$Plan) {
-    $headers = $auth.Clone()
-    if ($Plan) { $headers['X-Luna-Pilot-Approval'] = $Plan }
-    $opts = @{ Method = $Method; Uri = "http://127.0.0.1:8080/web/$Path"; Headers = $headers; UseBasicParsing = $true
-        MaximumRedirection = 0; TimeoutSec = 10; DisableKeepAlive = $true }
-    if ($Body) { $opts.ContentType = 'application/json; charset=utf-8'; $opts.Body = [Text.Encoding]::UTF8.GetBytes($Body) }
+    $request = New-LocalHttpRequest $Path
+    $request.Method = $Method.ToUpperInvariant()
+    $request.Accept = $auth.Accept
+    $request.AllowAutoRedirect = $false
+    $request.KeepAlive = $false
+    $request.Proxy = $null
+    $request.Timeout = 10000
+    $request.ReadWriteTimeout = 10000
+    if ($auth['X-Auth-Token']) { $request.Headers['X-Auth-Token'] = $auth['X-Auth-Token'] }
+    if ($Plan) { $request.Headers['X-Luna-Pilot-Approval'] = $Plan }
     try {
-        $response = Invoke-WebRequest @opts
-        $status = [int]$response.StatusCode
+        if ($Body) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($Body)
+            $request.ContentType = 'application/json; charset=utf-8'
+            $request.ContentLength = $bytes.Length
+            $stream = $request.GetRequestStream()
+            try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+        } elseif ($request.Method -in 'POST', 'PUT') { $request.ContentLength = 0 }
+        $response = $request.GetResponse()
     } catch {
-        if (-not $_.Exception.Response -or -not $_.Exception.Response.StatusCode) {
+        $response = $_.Exception.GetBaseException().Response
+        if (-not $response) {
+            Save-HttpResponse $Method $Path 'No HTTP response' '[No response body.]'
             throw "$Method $Path did not return HTTP; never retry a POST with unknown outcome."
         }
-        $status = [int]$_.Exception.Response.StatusCode
     }
+    try {
+        $status = [int]$response.StatusCode
+        $stream = $response.GetResponseStream()
+        try {
+            $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+            try { $content = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        } catch {
+            Save-HttpResponse $Method $Path "HTTP $status" '[Response body unavailable.]'
+            throw "$Method $Path returned HTTP $status but reading the body failed."
+        }
+    } finally { $response.Dispose() }
+    Save-HttpResponse $Method $Path "HTTP $status" $content
     if ($status -ne $ExpectedStatus) { throw "$Method $Path returned HTTP $status; expected $ExpectedStatus." }
     if ($status -lt 300) {
-        try { return ($response.Content | ConvertFrom-Json) }
+        try { return ($content | ConvertFrom-Json) }
         catch { throw "$Method $Path returned invalid JSON." }
     }
+}
+
+function New-LocalHttpRequest([string]$Path) {
+    return [Net.HttpWebRequest][Net.WebRequest]::Create("http://127.0.0.1:8080/web/$Path")
 }
 
 function Wait-Database {
@@ -160,34 +203,43 @@ function Assert-Writes([bool]$Enabled, [switch]$Probe) {
     }
 }
 
-function Read-Snapshot([int]$Number, [string]$Name) {
-    $snapshot = Join-Path $output "$Name.json"
-    $abl = Join-Path $pilot 'scripts\pilots\7-orderbevestiging-finalise-snapshot.p'
-    $param = "$(Join-Path $pilot 'build')|$abl|$Number|$snapshot"
+function Invoke-PilotBatch([int]$Number, [string]$Name, [string]$Payload, [switch]$Rollback) {
+    $procedure = if ($Rollback) { 'dryrun' } else { 'snapshot' }
+    $abl = Join-Path $pilot "scripts\pilots\7-orderbevestiging-finalise-$procedure.p"
+    $param = "$(Join-Path $pilot 'build')|$abl|$Number|$Payload"
+    if ($Rollback) { $param += '|compile' }
+    $log = Join-Path $output "$Name-abl.txt"
     $process = [Diagnostics.Process]::new()
     try {
         $process.StartInfo.FileName = Join-Path $dlc 'bin\_progres.exe'
         $process.StartInfo.Arguments = '-b -p "{0}" -param "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8' -f $wrapper, $param
         $process.StartInfo.EnvironmentVariables['DLC'] = $dlc
+        $process.StartInfo.EnvironmentVariables['DOCUMENTEN_WRITES_ENABLED'] = if ($Rollback) { 'true' } else { 'false' }
         $process.StartInfo.UseShellExecute = $false
         $process.StartInfo.CreateNoWindow = $true
         $process.StartInfo.RedirectStandardOutput = $true
         $process.StartInfo.RedirectStandardError = $true
-        if (-not $process.Start()) { throw 'Could not start read-only snapshot.' }
+        if (-not $process.Start()) { throw "Could not start batch $Name." }
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(60000)) {
+        $timedOut = -not $process.WaitForExit(60000)
+        if ($timedOut) {
             if (-not $process.HasExited) { $process.Kill() }
-            throw 'Read-only snapshot timed out; no retry.'
         }
-        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 2000)) { throw 'Snapshot output did not close.' }
-        ($stdout.Result, $stderr.Result) | Set-Content -LiteralPath (Join-Path $output "$Name-abl.txt") -Encoding UTF8
-        if ($process.ExitCode -ne 0 -or $stderr.Result.Trim() -or $stdout.Result -notmatch '(?m)^SNAPSHOT_OK\s*$' -or
-            -not (Test-Path -LiteralPath $snapshot -PathType Leaf)) {
-            throw "Snapshot failed; see $Name-abl.txt."
+        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 2000)) { throw "Batch output did not close: $Name." }
+        ($stdout.Result, $stderr.Result) | Set-Content -LiteralPath $log -Encoding UTF8
+        if ($timedOut) { throw "Batch $Name timed out; no retry. See $log." }
+        $marker = if ($Rollback) { 'DRYRUN_ROLLED_BACK' } else { 'SNAPSHOT_OK' }
+        if ($process.ExitCode -ne 0 -or $stderr.Result.Trim() -or $stdout.Result -notmatch "(?m)^${marker}\s*$") {
+            throw "Batch $Name failed; see $log."
         }
-        return (Get-Content -LiteralPath $snapshot -Raw -Encoding UTF8 | ConvertFrom-Json)
     } finally { $process.Dispose() }
+}
+
+function Read-Snapshot([int]$Number, [string]$Name) {
+    $snapshot = Join-Path $output "$Name.json"
+    Invoke-PilotBatch $Number $Name $snapshot
+    return (Get-Content -LiteralPath $snapshot -Raw -Encoding UTF8 | ConvertFrom-Json)
 }
 
 function Replace-Properties([byte[]]$Bytes) {
@@ -211,12 +263,30 @@ try {
     Invoke-Git @('worktree', 'add', '--detach', $pilot, $sha) | Out-Null
     Report "Pilot commit: $sha; LunaNew test 4500 only."
     Compile-Luna $pilot 'pilot'
-    $wrapper = Join-Path $output 'run-snapshot.p'
+    $wrapper = Join-Path $output 'run-pilot-batch.p'
     @'
+BLOCK-LEVEL ON ERROR UNDO, THROW.
+
 PROPATH = ENTRY(1, SESSION:PARAMETER, "|") + "," + PROPATH.
+IF NUM-ENTRIES(SESSION:PARAMETER, "|") EQ 5 THEN
+    COMPILE VALUE(ENTRY(2, SESSION:PARAMETER, "|")) SAVE = FALSE.
 RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|"))
     (INPUT INTEGER(ENTRY(3, SESSION:PARAMETER, "|")), INPUT ENTRY(4, SESSION:PARAMETER, "|")).
 '@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
+
+    if ($DryRun) {
+        Assert-TestConfig
+        $beforeDryRun = Read-Snapshot $Bonnr 'dryrun-before'
+        if ($beforeDryRun.approval -ine $Approval) { throw 'Approval does not match the dry-run snapshot; no finalisation attempted.' }
+        Report "Dry run for bon ${Bonnr}: batch-only finalisation, always rolled back; no MarcTest deploy or write flag change."
+        Invoke-PilotBatch $Bonnr 'dryrun' $Approval -Rollback
+        $afterDryRun = Read-Snapshot $Bonnr 'dryrun-after'
+        if ($afterDryRun.approval -ine $beforeDryRun.approval) {
+            throw 'Dry-run snapshots differ; inspect dryrun-before.json and dryrun-after.json before proceeding.'
+        }
+        Report 'Dry run rolled back; exact snapshots match. See dryrun-abl.txt for the result.'
+        return
+    }
 
     if (-not $RunApprovedWrite) {
         $cutover = Read-Snapshot -Number -1 -Name 'cutover-reconciliation'

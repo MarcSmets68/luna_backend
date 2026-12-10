@@ -37,6 +37,20 @@ in de gedeelde artikeltellers en kan eerdere boekingen missen als het
 reserveringssignaal inmiddels is gewijzigd of verwijderd. Een match is
 aanleiding tot controle, geen automatische correctie of bewijs van dubbeltelling.
 
+Bij een fout kan dezelfde goedgekeurde finalisatie eerst in batch getest worden:
+
+```powershell
+.\scripts\pilots\Run-OrderbevestigingFinalisePilot.ps1 -DryRun `
+  -Bonnr <goedgekeurd-bonnr> -Approval '<approval uit report.txt>' `
+  -OutputDirectory 'C:\Users\Marc\7-3-dryrun'
+```
+
+`-DryRun` wijzigt MarcTest niet. Het draait de Business Entity rechtstreeks
+op LunaNew test 4500 binnen een transactie die altijd wordt teruggedraaid.
+Het neemt kort dezelfde DB-locks als echte finalisatie; voer het alleen uit
+voor een goedgekeurde testbon. Zie `dryrun-abl.txt` voor het resultaat of de
+ABL-foutmeldingen en callstack; bij succes vergelijkt het script de snapshots.
+
 ```powershell
 .\scripts\pilots\Run-OrderbevestigingFinalisePilot.ps1 -RunApprovedWrite `
   -Bonnr <goedgekeurd-bonnr> -Approval '<approval uit report.txt>' `
@@ -47,7 +61,10 @@ aanleiding tot controle, geen automatische correctie of bewijs van dubbeltelling
 Deze run gebruikt aparte worktrees voor pilot en main, en herstelt na de
 POST-/PUT-403-controles de tijdelijke mapping en main. De goedkeuring koppelt
 de write aan de exacte momentopname, ook onder lock. Zie `report.txt`,
-`before.json`, `after.json` en `after-duplicate.json`. Bij een onbekende
+`before.json`, `after.json` en `after-duplicate.json`. HTTP-responsen staan
+ook in `http-NNN.txt` en het rapport, behalve de loginbody (bevat mogelijk
+een token). Onverwachte finalisatiefouten staan met ABL-details in het
+MarcTest-agentlog. Bij een onbekende
 POST-uitkomst niet opnieuw proberen: eerst de rijen lezen. Een cleanup-fout
 vereist onmiddellijk controle van MarcTest en de writeflag door de operator.
 

@@ -113,12 +113,27 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         END CATCH.
     END METHOD.
 
+    METHOD PRIVATE VOID LogFinalisatieFout(INPUT piBonnr AS INTEGER, INPUT poError AS Progress.Lang.Error):
+        DEFINE VARIABLE i AS INTEGER NO-UNDO.
+
+        LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("Finalisatie bon &1: onverwachte fout":u, piBonnr), "DocumentenHandler":u).
+        DO i = 1 TO poError:NumMessages:
+            LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("(&1) &2":u, poError:GetMessageNum(i), poError:GetMessage(i)),
+                "DocumentenHandler":u).
+        END.
+        LOG-MANAGER:WRITE-MESSAGE(IF poError:CallStack EQ ? OR poError:CallStack EQ "" THEN "Geen ABL-callstack beschikbaar.":u
+            ELSE poError:CallStack, "DocumentenHandler":u).
+    END METHOD.
+
     METHOD OVERRIDE PROTECTED INTEGER HandlePost(INPUT poRequest AS IWebRequest):
         DEFINE VARIABLE oService AS OrderbevestigingBE NO-UNDO.
         DEFINE VARIABLE oApproval AS HttpHeader NO-UNDO.
         DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lStackTrace AS LOGICAL NO-UNDO.
 
+        lStackTrace = SESSION:ERROR-STACK-TRACE.
+        SESSION:ERROR-STACK-TRACE = TRUE.
         IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
         OrderbevestigingBE:RequireWrites().
         cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u).
@@ -136,13 +151,20 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         CATCH oError AS AppError:
             IF oError:GetMessageNum(1) GE 400 AND oError:GetMessageNum(1) LT 500 THEN
                 Failure(oError:GetMessageNum(1), oError:GetMessage(1)).
-            ELSE Failure(500, "De orderbevestiging kon niet definitief worden gemaakt.":u).
+            ELSE DO:
+                LogFinalisatieFout(iNummer, oError).
+                Failure(500, "De orderbevestiging kon niet definitief worden gemaakt.":u).
+            END.
             RETURN 0.
         END CATCH.
         CATCH oUnexpected AS Progress.Lang.Error:
+            LogFinalisatieFout(iNummer, oUnexpected).
             Failure(500, "De orderbevestiging kon niet definitief worden gemaakt.":u).
             RETURN 0.
         END CATCH.
+        FINALLY:
+            SESSION:ERROR-STACK-TRACE = lStackTrace.
+        END FINALLY.
     END METHOD.
 
     METHOD OVERRIDE PROTECTED INTEGER HandlePut(INPUT poRequest AS IWebRequest):
