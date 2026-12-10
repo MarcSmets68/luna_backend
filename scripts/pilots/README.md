@@ -20,12 +20,13 @@ deployments en gebruikerswijzigingen buiten het meetvenster.
 ```
 
 De login maakt één sessietoken aan **vóór** de nulmeting; er is geen logout.
-Na de nulmeting zijn er alleen GETs. De voor-/nameting bevat aantallen en
-SHA-1-ketens over de gelezen tabellen en over `art-subcodes` (extra barcodebron),
-het aantal sessietokens en de beschikbare databasebrede `_TableStat`-totalen
-voor create/update/delete. Het script stopt bij enig verschil, ook als een
-andere sessie de wijziging heeft veroorzaakt. De snapshots lezen volledige
-tabellen en kunnen enkele minuten duren. Houd de onbewerkte JSON lokaal:
+Na de nulmeting zijn er alleen GETs. De voor-/nameting bevat SHA-1-hashes
+van de betrokken rijen, inclusief barcode- en klantgegevens, en het aantal
+sessietokens. Ze vergelijkt create/update/delete voor het gemeten
+`_TableStat`-bereik én voor de gehele database (`_ActRecord`), onafhankelijk
+van het ingestelde tabelbereik. Het script stopt bij enig verschil, ook als
+een andere sessie de wijziging heeft veroorzaakt, of als een snapshot meer
+dan 30 seconden duurt. Houd de onbewerkte JSON lokaal:
 het bestelregeletiket bevat klantgegevens.
 
 ## Ontvangst, pick en artikelverzending

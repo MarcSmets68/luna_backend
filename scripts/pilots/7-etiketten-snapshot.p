@@ -1,46 +1,44 @@
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-DEFINE VARIABLE cTables AS CHARACTER NO-UNDO INITIAL
-    "artikel,btw-kode,syspara,ordlijn,bon,bonlijn,order,art-subcodes,gebruiker,authenticationToken".
-DEFINE VARIABLE iTable AS INTEGER NO-UNDO.
+DEFINE BUFFER bArtikel FOR artikel.
+DEFINE BUFFER bBtw FOR btw-kode.
+DEFINE BUFFER bBarcode FOR art-subcodes.
+DEFINE BUFFER bSys FOR syspara.
+DEFINE BUFFER bOrdlijn FOR ordlijn.
+DEFINE BUFFER bOrder FOR order.
+DEFINE BUFFER bBon FOR bon.
+DEFINE BUFFER bBonlijn FOR bonlijn.
+DEFINE BUFFER bTitel FOR bonlijn.
+DEFINE BUFFER bKlant FOR klant.
+DEFINE VARIABLE cMet AS CHARACTER NO-UNDO.
+DEFINE VARIABLE cZonder AS CHARACTER NO-UNDO.
+DEFINE VARIABLE iOrdnr AS INTEGER NO-UNDO.
+DEFINE VARIABLE iLijnnr AS INTEGER NO-UNDO.
+DEFINE VARIABLE iGroep AS INTEGER NO-UNDO.
+DEFINE VARIABLE iTokens AS INT64 NO-UNDO.
 DEFINE VARIABLE iStats AS INTEGER NO-UNDO.
 DEFINE VARIABLE iCreates AS INT64 NO-UNDO.
 DEFINE VARIABLE iUpdates AS INT64 NO-UNDO.
 DEFINE VARIABLE iDeletes AS INT64 NO-UNDO.
 
-PROCEDURE SnapshotTable:
-    DEFINE INPUT PARAMETER pcTable AS CHARACTER NO-UNDO.
-    DEFINE VARIABLE hBuffer AS HANDLE NO-UNDO.
-    DEFINE VARIABLE hQuery AS HANDLE NO-UNDO.
+PROCEDURE SnapshotRow:
+    DEFINE INPUT PARAMETER pcKey AS CHARACTER NO-UNDO.
+    DEFINE INPUT PARAMETER phBuffer AS HANDLE NO-UNDO.
     DEFINE VARIABLE hField AS HANDLE NO-UNDO.
     DEFINE VARIABLE iField AS INTEGER NO-UNDO.
     DEFINE VARIABLE iElement AS INTEGER NO-UNDO.
     DEFINE VARIABLE iExtent AS INTEGER NO-UNDO.
-    DEFINE VARIABLE iRows AS INT64 NO-UNDO.
     DEFINE VARIABLE lcRow AS LONGCHAR NO-UNDO.
-    DEFINE VARIABLE cQualifiedTable AS CHARACTER NO-UNDO.
     DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.
     DEFINE VARIABLE cHash AS CHARACTER NO-UNDO INITIAL "-".
 
-    cQualifiedTable = "LunaNew." + pcTable.
-    CREATE BUFFER hBuffer FOR TABLE cQualifiedTable.
-    CREATE QUERY hQuery.
-    hQuery:SET-BUFFERS(hBuffer).
-    IF NOT hQuery:QUERY-PREPARE("FOR EACH " + hBuffer:NAME + " NO-LOCK") THEN
-        UNDO, THROW NEW Progress.Lang.AppError("Snapshot query preparation failed: " + pcTable).
-    hQuery:QUERY-OPEN().
-    REPEAT:
-        hQuery:GET-NEXT().
-        IF hQuery:QUERY-OFF-END THEN LEAVE.
-        iRows = iRows + 1.
-        IF pcTable EQ "authenticationToken" THEN NEXT.
-
-        lcRow = cHash + ":" + STRING(hBuffer:ROWID).
-        DO iField = 1 TO hBuffer:NUM-FIELDS:
-            hField = hBuffer:BUFFER-FIELD(iField).
+    IF phBuffer:AVAILABLE THEN DO:
+        lcRow = STRING(phBuffer:ROWID).
+        DO iField = 1 TO phBuffer:NUM-FIELDS:
+            hField = phBuffer:BUFFER-FIELD(iField).
             iExtent = hField:EXTENT.
             IF LOOKUP(hField:DATA-TYPE, "BLOB,CLOB,RAW,MEMPTR") GT 0 THEN
-                UNDO, THROW NEW Progress.Lang.AppError("Snapshot does not support field type: " + pcTable + "." + hField:NAME).
+                UNDO, THROW NEW Progress.Lang.AppError("Snapshot does not support field type: " + pcKey + "." + hField:NAME).
             DO iElement = 1 TO MAXIMUM(1, iExtent):
                 IF hField:DATA-TYPE EQ "DECIMAL" THEN DO:
                     IF iExtent EQ 0 THEN
@@ -48,7 +46,7 @@ PROCEDURE SnapshotTable:
                     ELSE
                         cValue = STRING(DECIMAL(hField:BUFFER-VALUE(iElement)), "->>>>>>>>>>>>>>>>>>>9.99999999999999999999").
                     IF INDEX(cValue, "*") GT 0 THEN
-                        UNDO, THROW NEW Progress.Lang.AppError("Snapshot decimal overflow: " + pcTable + "." + hField:NAME).
+                        UNDO, THROW NEW Progress.Lang.AppError("Snapshot decimal overflow: " + pcKey + "." + hField:NAME).
                 END.
                 ELSE IF iExtent EQ 0 THEN cValue = STRING(hField:BUFFER-VALUE).
                 ELSE cValue = STRING(hField:BUFFER-VALUE(iElement)).
@@ -57,21 +55,70 @@ PROCEDURE SnapshotTable:
         END.
         cHash = STRING(HEX-ENCODE(SHA1-DIGEST(lcRow))).
     END.
-    PUT UNFORMATTED pcTable ".count=" iRows SKIP.
-    IF pcTable NE "authenticationToken" THEN
-        PUT UNFORMATTED pcTable ".sha1=" cHash SKIP.
-    hQuery:QUERY-CLOSE().
-    DELETE OBJECT hQuery.
-    DELETE OBJECT hBuffer.
+    PUT UNFORMATTED pcKey ".sha1=" cHash SKIP.
+END PROCEDURE.
+
+PROCEDURE SnapshotArtikel:
+    DEFINE INPUT PARAMETER pcLabel AS CHARACTER NO-UNDO.
+    DEFINE INPUT PARAMETER pcArtnr AS CHARACTER NO-UNDO.
+
+    FIND FIRST bArtikel WHERE bArtikel.artnr EQ pcArtnr NO-LOCK NO-ERROR.
+    IF NOT AVAILABLE bArtikel THEN
+        UNDO, THROW NEW Progress.Lang.AppError("Snapshot article not found: " + pcLabel).
+    FIND FIRST bBtw WHERE bBtw.kode EQ bArtikel.btw-kode NO-LOCK NO-ERROR.
+    FIND FIRST bBarcode WHERE bBarcode.artnr EQ bArtikel.artnr NO-LOCK NO-ERROR.
+    RUN SnapshotRow("artikel-" + pcLabel, BUFFER bArtikel:HANDLE).
+    RUN SnapshotRow("btw-" + pcLabel, BUFFER bBtw:HANDLE).
+    RUN SnapshotRow("barcode-" + pcLabel, BUFFER bBarcode:HANDLE).
 END PROCEDURE.
 
 IF NUM-DBS NE 1 OR LDBNAME(1) NE "LunaNew" THEN
     UNDO, THROW NEW Progress.Lang.AppError("Expected only the LunaNew test connection.").
 
 SESSION:NUMERIC-FORMAT = "AMERICAN".
-DO iTable = 1 TO NUM-ENTRIES(cTables):
-    RUN SnapshotTable(ENTRY(iTable, cTables)).
+ASSIGN
+    cMet = OS-GETENV("LUNA_ETIKET_PILOT_RECUPEL")
+    cZonder = OS-GETENV("LUNA_ETIKET_PILOT_ZONDER")
+    iOrdnr = INTEGER(OS-GETENV("LUNA_ETIKET_PILOT_ORDNR"))
+    iLijnnr = INTEGER(OS-GETENV("LUNA_ETIKET_PILOT_LIJNNR")).
+IF cMet EQ ? OR cMet EQ "" OR cZonder EQ ? OR cZonder EQ "" OR cMet EQ cZonder
+    OR iOrdnr EQ ? OR iOrdnr LE 0 OR iLijnnr EQ ? OR iLijnnr LE 0 THEN
+    UNDO, THROW NEW Progress.Lang.AppError("Missing snapshot fixture parameters.").
+
+RUN SnapshotArtikel("met", cMet).
+RUN SnapshotArtikel("zonder", cZonder).
+FIND FIRST bSys NO-LOCK NO-ERROR.
+RUN SnapshotRow("syspara", BUFFER bSys:HANDLE).
+FIND FIRST bOrdlijn WHERE bOrdlijn.ordnr EQ iOrdnr AND bOrdlijn.lijnnr EQ iLijnnr NO-LOCK NO-ERROR.
+IF NOT AVAILABLE bOrdlijn THEN
+    UNDO, THROW NEW Progress.Lang.AppError("Snapshot purchase order line not found.").
+RUN SnapshotRow("ordlijn", BUFFER bOrdlijn:HANDLE).
+RUN SnapshotArtikel("doos", bOrdlijn.artnr).
+FIND FIRST bOrder WHERE bOrder.ordnr EQ iOrdnr NO-LOCK NO-ERROR.
+IF bOrdlijn.bonnr GT 0 AND bOrdlijn.bonnr NE ? THEN DO:
+    FIND FIRST bBon WHERE bBon.bonnr EQ bOrdlijn.bonnr NO-LOCK NO-ERROR.
+    FIND FIRST bBonlijn WHERE bBonlijn.bonnr EQ bOrdlijn.bonnr
+        AND bBonlijn.lijnnr EQ bOrdlijn.blijnnr NO-LOCK NO-ERROR.
+    IF AVAILABLE bBon AND bBon.klnr GT 0 AND bBon.klnr NE ? THEN
+        FIND FIRST bKlant WHERE bKlant.klnr EQ bBon.klnr NO-LOCK NO-ERROR.
+    IF AVAILABLE bBonlijn THEN DO:
+        iGroep = IF bBonlijn.groepnr NE 0 AND bBonlijn.groepnr NE ?
+            THEN bBonlijn.groepnr ELSE bBonlijn.subgroepnr.
+        IF iGroep GT 0 AND iGroep NE ? AND NOT bBonlijn.swLed THEN
+            FIND FIRST bTitel WHERE bTitel.bonnr EQ bBonlijn.bonnr AND bTitel.groepnr EQ iGroep
+                AND bTitel.kolomtitel NO-LOCK NO-ERROR.
+    END.
 END.
+RUN SnapshotRow("order", BUFFER bOrder:HANDLE).
+RUN SnapshotRow("bon", BUFFER bBon:HANDLE).
+RUN SnapshotRow("bonlijn", BUFFER bBonlijn:HANDLE).
+RUN SnapshotRow("bonlijn-titel", BUFFER bTitel:HANDLE).
+RUN SnapshotRow("klant", BUFFER bKlant:HANDLE).
+
+FOR EACH authenticationToken NO-LOCK:
+    iTokens = iTokens + 1.
+END.
+PUT UNFORMATTED "authenticationToken.count=" iTokens SKIP.
 
 FOR EACH _TableStat NO-LOCK:
     IF _TableStat._TableStat-Create EQ ? OR _TableStat._TableStat-Update EQ ? OR _TableStat._TableStat-Delete EQ ? THEN NEXT.
@@ -83,9 +130,16 @@ FOR EACH _TableStat NO-LOCK:
 END.
 IF iStats EQ 0 THEN
     UNDO, THROW NEW Progress.Lang.AppError("No usable _TableStat rows.").
+FIND FIRST _ActRecord NO-LOCK NO-ERROR.
+IF NOT AVAILABLE _ActRecord OR _ActRecord._Record-RecCreat EQ ?
+    OR _ActRecord._Record-RecUpd EQ ? OR _ActRecord._Record-RecDel EQ ? THEN
+    UNDO, THROW NEW Progress.Lang.AppError("Missing database-wide _ActRecord counters.").
 PUT UNFORMATTED
     "_TableStat.rows=" iStats SKIP
     "_TableStat.create=" iCreates SKIP
     "_TableStat.update=" iUpdates SKIP
     "_TableStat.delete=" iDeletes SKIP
+    "_ActRecord.create=" _ActRecord._Record-RecCreat SKIP
+    "_ActRecord.update=" _ActRecord._Record-RecUpd SKIP
+    "_ActRecord.delete=" _ActRecord._Record-RecDel SKIP
     "ETIKET_SNAPSHOT_OK" SKIP.

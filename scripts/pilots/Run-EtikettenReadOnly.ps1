@@ -100,10 +100,15 @@ function Save-Evidence([string]$Name, [string]$Text) {
 
 function Read-Snapshot([string]$Name) {
     $process = [Diagnostics.Process]::new()
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     try {
         $process.StartInfo.FileName = 'C:\Progress\OpenEdge\bin\_progres.exe'
         $process.StartInfo.Arguments = '-b -p "{0}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8' -f $abl
         $process.StartInfo.EnvironmentVariables['DLC'] = 'C:\Progress\OpenEdge'
+        $process.StartInfo.EnvironmentVariables['LUNA_ETIKET_PILOT_RECUPEL'] = $RecupelArtnr
+        $process.StartInfo.EnvironmentVariables['LUNA_ETIKET_PILOT_ZONDER'] = $ZonderRecupelArtnr
+        $process.StartInfo.EnvironmentVariables['LUNA_ETIKET_PILOT_ORDNR'] = [string]$Ordnr
+        $process.StartInfo.EnvironmentVariables['LUNA_ETIKET_PILOT_LIJNNR'] = [string]$Lijnnr
         $process.StartInfo.UseShellExecute = $false
         $process.StartInfo.CreateNoWindow = $true
         $process.StartInfo.RedirectStandardOutput = $true
@@ -112,9 +117,9 @@ function Read-Snapshot([string]$Name) {
         if (-not $process.Start()) { throw 'Could not start the ABL snapshot.' }
         $out = $process.StandardOutput.ReadToEndAsync()
         $err = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(600000)) {
+        if (-not $process.WaitForExit(30000)) {
             if (-not $process.HasExited) { $process.Kill() }
-            throw 'ABL snapshot timed out; no retry.'
+            throw 'ABL snapshot timed out after 30 seconds; no retry.'
         }
         if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($out, $err), 2000)) {
             throw 'ABL snapshot output did not close.'
@@ -123,18 +128,20 @@ function Read-Snapshot([string]$Name) {
         if ($process.ExitCode -ne 0 -or $err.Result.Trim() -or @($lines -ceq 'ETIKET_SNAPSHOT_OK').Count -ne 1) {
             throw "ABL snapshot failed; no retry. $($err.Result.Trim()) $($out.Result.Trim())"
         }
-        foreach ($tableName in @('artikel', 'btw-kode', 'syspara', 'ordlijn', 'bon', 'bonlijn', 'order', 'art-subcodes', 'gebruiker')) {
-            $table = [regex]::Escape($tableName)
-            if (@($lines -cmatch "^$table\.count=\d+$").Count -ne 1 -or
-                @($lines -cmatch "^$table\.sha1=(?:-|[a-fA-F0-9]{40})$").Count -ne 1) {
-                throw "Missing snapshot evidence for $tableName."
+        $hashes = @('artikel-met', 'artikel-zonder', 'artikel-doos', 'btw-met', 'btw-zonder', 'btw-doos',
+            'barcode-met', 'barcode-zonder', 'barcode-doos', 'syspara', 'ordlijn', 'order', 'bon', 'bonlijn', 'bonlijn-titel', 'klant')
+        foreach ($row in $hashes) {
+            if (@($lines -cmatch "^$row\.sha1=(?:-|[a-fA-F0-9]{40})$").Count -ne 1) {
+                throw "Missing snapshot evidence for $row."
             }
         }
-        foreach ($key in @('authenticationToken.count', '_TableStat.rows', '_TableStat.create', '_TableStat.update', '_TableStat.delete')) {
+        foreach ($key in @('authenticationToken.count', '_TableStat.rows', '_TableStat.create', '_TableStat.update', '_TableStat.delete',
+            '_ActRecord.create', '_ActRecord.update', '_ActRecord.delete')) {
             if (@($lines -cmatch ('^' + [regex]::Escape($key) + '=\d+$')).Count -ne 1) { throw "Missing snapshot evidence for $key." }
         }
-        $metrics = @($lines | Where-Object { $_ -cmatch '^(?:[\w-]+\.(?:count|sha1)|_TableStat\.(?:rows|create|update|delete))=' } | Sort-Object)
+        $metrics = @($lines | Where-Object { $_ -cmatch '^(?:[\w-]+\.(?:count|sha1)|_(?:TableStat|ActRecord)\.(?:rows|create|update|delete))=' } | Sort-Object)
         Save-Evidence $Name ($metrics -join "`r`n")
+        Write-Host ('Snapshot {0}: {1:F1} s' -f $Name, $timer.Elapsed.TotalSeconds)
         return $metrics
     } finally { $process.Dispose() }
 }
@@ -197,5 +204,5 @@ Save-Evidence 'snapshot-diff.txt' (($diff | ForEach-Object { "$($_.SideIndicator
 if ($diff.Count -ne 0) { throw "Database snapshots differ; inspect $evidence\snapshot-diff.txt." }
 if ((Get-TestStamp) -cne $stamp) { throw 'MarcTest deployment or listener changed during the pilot.' }
 if ($readError) { throw $readError }
-Write-Host 'PASS: three label GETs; writes disabled; identical before/after row counts, hashes, token count and _TableStat C/U/D totals.'
+Write-Host 'PASS: three label GETs; writes disabled; identical fixture hashes, token count and _TableStat/_ActRecord C/U/D totals.'
 Write-Host "Evidence: $evidence"
