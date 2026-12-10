@@ -8,12 +8,23 @@
    `AppServer.SessMgr.MarcTest` in `C:\OpenEdge\MarcOepas\conf\openedge.properties`:
    uitsluitend LunaNew op `lhdc01:4500`. Stop bij afwijking.
 2. Draai `powershell.exe -NoProfile -File .\scripts\compile.ps1` vanuit de
-   worktree. Test de PDF-renderer daarna zonder DB:
+   worktree. Test de PDF-renderer daarna zonder DB. De tijdelijke ABL-wrapper
+   zet `PROPATH` in de sessie; `_progres -b` neemt de omgevingsvariabele op
+   LH-BART niet over:
 
    ```powershell
-   $env:PROPATH = "$PWD\build"
-   & 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\7-documenten-pdf-test.p" -cpinternal UTF-8 -cpstream UTF-8
-   Remove-Item Env:PROPATH
+   $wrapper = Join-Path $env:TEMP ("luna-documenten-pdf-{0}.p" -f [guid]::NewGuid())
+   @'
+   PROPATH = ENTRY(1, SESSION:PARAMETER, "|") + "," + PROPATH.
+   RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|")).
+   '@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
+   try {
+       & 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p $wrapper `
+           -param "$PWD\build|$PWD\scripts\pilots\7-documenten-pdf-test.p" `
+           -cpinternal UTF-8 -cpstream UTF-8
+   } finally {
+       Remove-Item -LiteralPath $wrapper
+   }
    ```
 
    Verwacht `DOCUMENTEN_PDF_TEST_OK`.
@@ -27,9 +38,15 @@
    r-code-hashes.
 4. Kies bestaande, afgeschermde testdocumenten voor alle negen types;
    kies waar mogelijk O, een ongevalideerde pakbon en een klant met
-   onbetaalde betaalregels. Gebruik V12 Scherm **niet**. Vul de sleutels
-   hieronder in; aflevernota gebruikt `levering.bonnr`, aanmaning
-   `klant.klnr`, offerte gebruikt beide sleutels.
+   onbetaalde betaalregels. Gebruik V12 Scherm **niet**. Zoek sleutels en
+   aantallen voor de 7-1 werklijst met de lees-only kandidaatzoeker:
+
+   ```powershell
+   & 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\7-documenten-kandidaten.p" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
+   ```
+
+   Neem per type één van de getoonde kandidaten; aflevernota gebruikt
+   `levering.bonnr`, aanmaning `klant.klnr`, offerte gebruikt beide sleutels.
 
    ```powershell
    .\scripts\pilots\Run-DocumentenReadOnlyPilot.ps1 `

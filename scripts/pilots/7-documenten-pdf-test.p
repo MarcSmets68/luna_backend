@@ -1,12 +1,12 @@
-USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Luna.BusinessLogic.DocumentenPdf.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-DEFINE VARIABLE oParser AS ObjectModelParser NO-UNDO.
 DEFINE VARIABLE oDoc AS JsonObject NO-UNDO.
+DEFINE VARIABLE oAdres AS JsonArray NO-UNDO.
+DEFINE VARIABLE oLabels AS JsonObject NO-UNDO.
 DEFINE VARIABLE oRow AS JsonObject NO-UNDO.
 DEFINE VARIABLE oRows AS JsonArray NO-UNDO.
 DEFINE VARIABLE oOut AS JsonObject NO-UNDO.
@@ -17,9 +17,28 @@ DEFINE VARIABLE cPdf AS CHARACTER NO-UNDO.
 DEFINE VARIABLE i AS INTEGER NO-UNDO.
 DEFINE VARIABLE iXref AS INTEGER NO-UNDO.
 
-oParser = NEW ObjectModelParser().
-oDoc = CAST(oParser:Parse('{"soort":"offerte","nummer":8,"versie":2,"titel":"Offre","datum":"2026-12-09","merk":"nomaled","taal":"fr","stempel":"O","metPrijs":false,"adres":["Client"],"leveradres":[],"info":[],"regels":[],"ontbrekendeV12Layouts":[],"labels":{"open":"Document ouvert","aantal":"Quantité","artikel":"Article","bedrag":"Montant"}}'), JsonObject).
-oRows = oDoc:GetJsonArray("regels").
+ASSIGN oDoc = NEW JsonObject() oAdres = NEW JsonArray()
+    oLabels = NEW JsonObject() oRows = NEW JsonArray().
+oAdres:Add("Client").
+oLabels:Add("open", "Document ouvert").
+oLabels:Add("aantal", "Quantité").
+oLabels:Add("artikel", "Article").
+oLabels:Add("bedrag", "Montant").
+oDoc:Add("soort", "offerte").
+oDoc:Add("nummer", 8).
+oDoc:Add("versie", 2).
+oDoc:Add("titel", "Offre").
+oDoc:Add("datum", "2026-12-09").
+oDoc:Add("merk", "nomaled").
+oDoc:Add("taal", "fr").
+oDoc:Add("stempel", "O").
+oDoc:Add("metPrijs", FALSE).
+oDoc:Add("adres", oAdres).
+oDoc:Add("leveradres", NEW JsonArray()).
+oDoc:Add("info", NEW JsonArray()).
+oDoc:Add("regels", oRows).
+oDoc:Add("ontbrekendeV12Layouts", NEW JsonArray()).
+oDoc:Add("labels", oLabels).
 DO i = 1 TO 52:
     oRow = NEW JsonObject().
     oRow:Add("type", "artikel").
