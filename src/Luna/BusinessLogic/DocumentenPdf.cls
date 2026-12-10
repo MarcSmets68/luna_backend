@@ -73,8 +73,9 @@ CLASS Luna.BusinessLogic.DocumentenPdf:
     END METHOD.
 
     METHOD PRIVATE CHARACTER NumberText(INPUT poRow AS JsonObject, INPUT pcKey AS CHARACTER):
-        RETURN IF NOT poRow:Has(pcKey) OR poRow:IsNull(pcKey) THEN ""
-            ELSE TRIM(STRING(poRow:GetDecimal(pcKey), "->>>>>>>>>>>>>9.9999":u)).
+        IF NOT poRow:Has(pcKey) OR poRow:IsNull(pcKey) THEN RETURN "".
+        IF pcKey EQ "aantal":u THEN RETURN TRIM(STRING(poRow:GetDecimal(pcKey), "->>>>>>>>>>>>>9.9999":u)).
+        RETURN TRIM(STRING(ROUND(poRow:GetDecimal(pcKey), 2), "->>>>>>>>>>>>>9.99":u)).
     END METHOD.
 
     METHOD PUBLIC JsonObject Render(INPUT poDoc AS JsonObject):

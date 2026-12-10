@@ -78,13 +78,14 @@
 
 Wacht tot de labels-test en andere MarcTest-operators het venster hebben
 vrijgegeven. Start in Git Bash op LH-BART, met Windows PowerShell 5.1 en
-Bruno CLI (`bru.cmd`, v4.4.0) op PATH:
+Node.js en `npx.cmd` op PATH (de runner gebruikt Bruno CLI v4.4.0):
 
 ```bash
 powershell.exe -NoProfile -Command '$ErrorActionPreference = "Stop"; Set-Location "C:\Users\Marc\docs-wt"; if (@(git status --porcelain).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw "Expected clean docs-wt" }; git fetch origin devin/1796832638-documenten-printen; if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }; git switch --detach FETCH_HEAD; if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }; & ".\scripts\pilots\Run-DocumentenFinalLive.ps1" -ExclusiveMarcTestWindow'
 ```
 
-De run hergebruikt de sleutels uit de privé-JSON van `docs-bewijs\run3`.
+Gebruik `-RunName run5` als `run4` al bestaat. De run hergebruikt de
+sleutels uit de privé-JSON van `docs-bewijs\run3`.
 Een bestaande factuur met korting, Recupel en voorschot wordt indien gevonden
 aan dezelfde snapshot toegevoegd en in beide prijslayouts getest. Bruno
 draait vóór de tweede snapshot; alleen de eerder bevestigde afwezige

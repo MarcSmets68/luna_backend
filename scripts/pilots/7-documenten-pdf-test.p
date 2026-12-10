@@ -15,7 +15,7 @@ DEFINE VARIABLE oBedragen AS JsonObject NO-UNDO.
 DEFINE VARIABLE oPdf AS DocumentenPdf NO-UNDO.
 DEFINE VARIABLE mBytes AS MEMPTR NO-UNDO.
 DEFINE VARIABLE cPdf AS CHARACTER NO-UNDO.
-DEFINE VARIABLE cFormat AS CHARACTER NO-UNDO INITIAL "->>>>>>>>>>>>>9.9999".
+DEFINE VARIABLE cFormat AS CHARACTER NO-UNDO INITIAL "->>>>>>>>>>>>>9.99".
 DEFINE VARIABLE cExpected AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cGross AS CHARACTER NO-UNDO.
 DEFINE VARIABLE i AS INTEGER NO-UNDO.
@@ -31,6 +31,7 @@ oLabels:Add("open", "Document ouvert — € – “texte” 中").
 oLabels:Add("aantal", "Quantité").
 oLabels:Add("artikel", "Article").
 oLabels:Add("bedrag", "Montant").
+oLabels:Add("eenheidsprijs", "Prix unitaire").
 oLabels:Add("netto", "Hors TVA").
 oLabels:Add("recupel", "Recupel").
 oLabels:Add("btw", "TVA").
@@ -85,7 +86,14 @@ oDoc:Add("titel", "Facture").
 oDoc:Remove("metPrijs").
 oDoc:Add("metPrijs", TRUE).
 oDoc:Remove("regels").
-oDoc:Add("regels", NEW JsonArray()).
+ASSIGN oRows = NEW JsonArray() oRow = NEW JsonObject().
+oRow:Add("type", "artikel").
+oRow:Add("aantal", 1.2345).
+oRow:Add("prijs", 2.5678).
+oRow:Add("bedrag", -3.4567).
+oRow:Add("munt", "EUR").
+oRows:Add(oRow).
+oDoc:Add("regels", oRows).
 oBedragen = NEW JsonObject().
 oBedragen:Add("munt", "EUR").
 oBedragen:Add("netto", 90.00).
@@ -120,6 +128,10 @@ DO i = 1 TO 8:
     ASSIGN cPdf = GET-STRING(mBytes, 1, GET-SIZE(mBytes))
         iGross = INDEX(cPdf, cGross).
     SET-SIZE(mBytes) = 0.
+    IF INDEX(cPdf, " " + TRIM(STRING(1.2345, "9.9999"))
+        + "   Prix unitaire: " + TRIM(STRING(2.57, cFormat))
+        + " EUR   Montant: " + TRIM(STRING(-3.46, cFormat)) + " EUR)") EQ 0 THEN
+        UNDO, THROW NEW Progress.Lang.AppError("PDF currency or quantity precision failed.", 0).
     IF INDEX(cPdf, cExpected) EQ 0 OR INDEX(cPdf, cGross, iGross + 1) GT 0 OR
         ((i GT 4 OR NOT lRecupel) AND INDEX(cPdf, "(Recupel: ") GT 0) OR
         (i GT 4 AND (INDEX(cPdf, "(Hors TVA: ") GT 0 OR INDEX(cPdf, "(TVA: ") GT 0)) OR

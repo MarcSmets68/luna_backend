@@ -1,13 +1,16 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
-param([Parameter(Mandatory)][switch]$ExclusiveMarcTestWindow)
+param(
+    [Parameter(Mandatory)][switch]$ExclusiveMarcTestWindow,
+    [ValidatePattern('^run[0-9]+$')][string]$RunName = 'run4'
+)
 
 $ErrorActionPreference = 'Stop'
 $worktree = 'C:\Users\Marc\docs-wt'
 $branch = 'devin/1796832638-documenten-printen'
 $root = 'C:\Users\Marc\docs-bewijs'
 $run3 = Join-Path $root 'run3'
-$run4 = Join-Path $root 'run4'
+$evidence = Join-Path $root $RunName
 $credential = 'C:\Users\Marc\.luna-pilot-cred.xml'
 $instance = 'C:\OpenEdge\MarcOepas'
 $properties = Join-Path $instance 'conf\openedge.properties'
@@ -18,7 +21,7 @@ if (-not $ExclusiveMarcTestWindow -or $env:COMPUTERNAME -ine 'LH-BART' -or
     $PSScriptRoot -ine (Join-Path $worktree 'scripts\pilots')) {
     throw 'Run from docs-wt on LH-BART only after MarcTest has been released and the exclusive window agreed.'
 }
-if (Test-Path -LiteralPath $run4) { throw 'run4 already exists; do not overwrite evidence.' }
+if (Test-Path -LiteralPath $evidence) { throw "$RunName already exists; do not overwrite evidence." }
 $null = Get-Command npx.cmd -CommandType Application
 foreach ($file in @($credential, (Join-Path $run3 'deployment.txt'), (Join-Path $run3 'summary.txt'))) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required file not found: $file" }
@@ -37,7 +40,7 @@ if (-not $fetchOk -or $LASTEXITCODE -ne 0 -or
     throw 'First fetch the documenten origin branch and check out FETCH_HEAD as shown in the pilot README.'
 }
 
-$fixtures = @{ CredentialFile = $credential; OutputDirectory = $run4; RunBruno = $true }
+$fixtures = @{ CredentialFile = $credential; OutputDirectory = $evidence; RunBruno = $true }
 $parameters = [ordered]@{ offerte = 'Offnr'; orderbevestiging = 'Bonnr'; verzendnota = 'Paknr'; factuur = 'Facnr'
     leveranciersbestelling = 'Ordnr'; aanmaning = 'AanmaningKlnr'; afkeurrapport = 'AfkeurRapnr'
     proforma = 'ProformaNr'; aflevernota = 'AflevernotaNr' }
@@ -98,7 +101,7 @@ if (Test-Path -LiteralPath $envFile -PathType Leaf) {
 }
 if (@($flags | Where-Object { $_ -notin @('', '0', 'false') }).Count) { throw 'A write flag is enabled or unrecognized; no changes made.' }
 
-$compileLog = Join-Path $root 'run4-compile.log'
+$compileLog = Join-Path $root "$RunName-compile.log"
 $env:DLC = $openEdge
 & powershell.exe -NoProfile -File (Join-Path $worktree 'scripts\compile.ps1') *> $compileLog
 if ($LASTEXITCODE -ne 0) { throw "Compile failed. See $compileLog." }
@@ -122,13 +125,13 @@ $deployedProperties = if ($null -ne $change) { $change.Updated } else { $mapping
 if ($byteEncoding.GetString($deployedProperties) -cnotmatch '(?m)^handler38=Luna\.Web\.DocumentenHandler: /documenten\r$') {
     throw 'RestartMarcDev would renumber the document handler; no changes made.'
 }
-$wrapper = Join-Path $root ("run4-pdf-{0}.p" -f [guid]::NewGuid())
+$wrapper = Join-Path $root ("$RunName-pdf-{0}.p" -f [guid]::NewGuid())
 try {
     @'
 PROPATH = ENTRY(1, SESSION:PARAMETER, "|") + "," + PROPATH.
 RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|")).
 '@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
-    $offlineLog = Join-Path $root 'run4-pdf-test.log'
+    $offlineLog = Join-Path $root "$RunName-pdf-test.log"
     & $progress -b -p $wrapper -param "$build|$PSScriptRoot\7-documenten-pdf-test.p" -cpinternal UTF-8 -cpstream UTF-8 *> $offlineLog
     if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $offlineLog -Pattern '^\s*DOCUMENTEN_PDF_TEST_OK\s*$' -Quiet)) {
         throw "Offline PDF test failed. See $offlineLog."
@@ -138,7 +141,7 @@ RUN VALUE(ENTRY(2, SESSION:PARAMETER, "|")).
     if (Test-Path -LiteralPath $wrapper) { Remove-Item -LiteralPath $wrapper }
 }
 
-$candidateLog = Join-Path $root 'run4-candidates.log'
+$candidateLog = Join-Path $root "$RunName-candidates.log"
 & $progress -b -p (Join-Path $PSScriptRoot '7-documenten-kandidaten.p') -param 'factuur-totalen' `
     -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8 *> $candidateLog
 if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $candidateLog -Pattern '^\s*DOCUMENTEN_TOTALEN_KANDIDATEN_OK\s*$' -Quiet)) {
@@ -148,7 +151,7 @@ $candidate = Select-String -LiteralPath $candidateLog -Pattern '^\s*DOCUMENTEN_T
 if ($candidate) { $fixtures.ExtraFacnr = [int]$candidate.Matches[0].Groups[1].Value }
 else { Write-Host 'No invoice with discount, Recupel and advance found on 4500; targeted coverage is offline only.' }
 
-$backup = Join-Path $root ("run4-openedge-{0}.bak" -f [guid]::NewGuid())
+$backup = Join-Path $root ("$RunName-openedge-{0}.bak" -f [guid]::NewGuid())
 $pending = "$properties-docs-$([guid]::NewGuid())"
 $original = [Convert]::ToBase64String($bytes)
 $modified = $false
@@ -160,7 +163,7 @@ try {
     [IO.File]::WriteAllBytes($pending, $updated)
     [IO.File]::Replace($pending, $properties, [NullString]::Value)
     $modified = $true
-    $restartLog = Join-Path $root 'run4-restart.log'
+    $restartLog = Join-Path $root "$RunName-restart.log"
     & (Join-Path $worktree 'scripts\RestartMarcDev.ps1') -BuildPath $build -EnvFile $envFile *> $restartLog
     if (-not (Select-String -LiteralPath $restartLog -Pattern 'databaseConnected=true' -SimpleMatch -Quiet)) {
         throw "MarcTest did not confirm databaseConnected=true. See $restartLog."
@@ -169,13 +172,13 @@ try {
     try {
         & (Join-Path $PSScriptRoot 'Run-DocumentenReadOnlyPilot.ps1') @fixtures
     } finally {
-        $diffPath = Join-Path $run4 'diff.txt'
+        $diffPath = Join-Path $evidence 'diff.txt'
         if (Test-Path -LiteralPath $diffPath -PathType Leaf) {
             Write-Host "DB diff lines: $(@(Get-Content -LiteralPath $diffPath).Count)"
         }
     }
-    [IO.File]::WriteAllText((Join-Path $run4 'deployed-commit.txt'), "$sha`r`n", $utf8)
-    Get-Content -LiteralPath (Join-Path $run4 'summary.txt') | Where-Object { $_ -match 'Bruno:|factuur-totalen-|WinAnsi:' }
+    [IO.File]::WriteAllText((Join-Path $evidence 'deployed-commit.txt'), "$sha`r`n", $utf8)
+    Get-Content -LiteralPath (Join-Path $evidence 'summary.txt') | Where-Object { $_ -match 'Bruno:|factuur-totalen-|WinAnsi:' }
 } finally {
     if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
     if ($modified) {
