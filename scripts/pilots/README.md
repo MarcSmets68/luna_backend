@@ -153,6 +153,9 @@ de andere maat wordt niet geforceerd en een verzendoptie wordt alleen gebruikt
 als de bestaande fixture daar zichtbaar is. Bullzip gebruikt een tijdelijke
 per-user `runonce.ini`; een terugval die handmatige kliks nodig heeft wordt als
 overgeslagen vastgelegd. Ontbrekende V12-vergelijkingen geven een foutstatus.
+De eenmalige instellingen staan onder `%LOCALAPPDATA%\PDF Writer\Bullzip PDF Printer`.
+Per label bewaart de runner de Bullzip-wachtrij vóór en na de start en bij
+afronding, plus het statusbestand als Bullzip dat aanmaakt.
 
 Zijn de browser-PDF's al opgeslagen, geef dan `-ResumeEvidenceDirectory
 <bestaande uitvoermap>` in plaats van `-EvidenceDirectory` mee. Deze optie

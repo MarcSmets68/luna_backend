@@ -138,6 +138,8 @@ ELSE DO:
         RUN disable_UI IN hPrijs.
     END.
 END.
+IF LOG-MANAGER:LOGFILE-NAME NE ? AND LOG-MANAGER:LOGFILE-NAME NE "" THEN
+    LOG-MANAGER:WRITE-MESSAGE("Layout returned: " + cMode, "V12-REF").
 QUIT.
 
 CATCH e AS Progress.Lang.Error:

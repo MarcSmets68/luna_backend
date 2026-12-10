@@ -423,7 +423,11 @@ function New-V12Launch([string]$Name, [string]$Executable, [string]$Parameters, 
 function Write-V12LogTail([string]$Path) {
     if (Test-Path -LiteralPath $Path -PathType Leaf) {
         Write-Host "--- $Path (last 35 lines) ---"
-        try { Get-Content -LiteralPath $Path -Tail 35 | ForEach-Object { Write-Host $_ } }
+        try {
+            $lines = @(Get-Content -LiteralPath $Path -Tail 35)
+            if (-not $lines.Count) { Write-Host '(empty)' }
+            $lines | ForEach-Object { Write-Host $_ }
+        }
         catch { Write-Host "Could not read diagnostic log: $($_.Exception.Message)" }
     } else { Write-Host "--- No log created: $Path ---" }
 }
@@ -556,15 +560,24 @@ function Save-V12TimeoutCapture([Diagnostics.Process]$Process, [string]$Mode) {
     }
 }
 
+function Save-V12PrintQueue([string]$Printer, [string]$Mode, [string]$Stage) {
+    $jobs = @(Get-PrintJob -PrinterName $Printer | Select-Object Id, JobStatus, SubmittedTime)
+    $snapshot = [pscustomobject]@{ printer = $Printer; observedUtc = [DateTime]::UtcNow; jobs = $jobs }
+    Write-Text (Join-Path $raw "v12-$Mode-queue-$Stage.json") ($snapshot | ConvertTo-Json -Depth 4)
+    Write-Host "V12 ${Mode}: Bullzip queue $Stage has $($jobs.Count) job(s)."
+    return $jobs.Count
+}
+
 function Invoke-V12([string]$Mode, $Client) {
     $printer = 'Bullzip PDF Printer'
+    if ((Save-V12PrintQueue $printer $Mode 'before') -gt 0) { throw 'Bullzip queue is not empty; refusing to modify per-user settings.' }
     $settings = Join-Path $env:LOCALAPPDATA "PDF Writer\$printer"
     if (-not (Test-Path -LiteralPath $settings)) { $null = New-Item -ItemType Directory -Path $settings -Force }
     $once = Join-Path $settings 'runonce.ini'
     if (@(Get-ChildItem -LiteralPath $settings -Filter 'runonce*.ini').Count) { throw 'Bullzip already has a pending runonce job.' }
-    if (@(Get-PrintJob -PrinterName $printer).Count) { throw 'Bullzip queue is not empty; refusing to modify per-user settings.' }
     $pdf = Join-Path $raw "v12-$Mode.pdf"
-    $content = "[PDF Printer]`r`nOutput=$pdf`r`nShowSaveAS=no`r`nShowPDF=no`r`nShowProgress=no`r`nShowProgressFinished=no`r`nConfirmOverwrite=no`r`nSuppressErrors=yes`r`n"
+    $statusFile = Join-Path $raw "v12-$Mode-bullzip-status.ini"
+    $content = "[PDF Printer]`r`nOutput=$pdf`r`nShowSaveAS=never`r`nShowSettings=never`r`nShowPDF=no`r`nShowProgress=no`r`nShowProgressFinished=no`r`nConfirmOverwrite=no`r`nSuppressErrors=yes`r`nStatusFile=$statusFile`r`n"
     $proc = $null
     $ownedSettings = $false
     $launch = New-V12Launch $Mode $Client.Executable (' -param "{0};{1}"' -f $Mode, $printer) $Client.Program $Client.Ini
@@ -586,6 +599,8 @@ function Invoke-V12([string]$Mode, $Client) {
         }
         $launch.exitCode = $proc.ExitCode
         $launch.status = 'failed'
+        try { $null = Save-V12PrintQueue $printer $Mode 'after-client' }
+        catch { $notes.Add("${Mode}: could not sample Bullzip queue after client exit: $($_.Exception.Message)") }
         if ($null -ne $launch.exitCode -and $launch.exitCode -ne 0) { throw "V12 client returned $($launch.exitCode)." }
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
@@ -608,11 +623,21 @@ function Invoke-V12([string]$Mode, $Client) {
             }
         } finally {
             try {
-                if ($ownedSettings -and (Test-Path -LiteralPath $once) -and [IO.File]::ReadAllText($once) -ceq $content) {
-                    Remove-Item -LiteralPath $once
+                try { $null = Save-V12PrintQueue $printer $Mode 'after' }
+                catch { $notes.Add("${Mode}: could not sample Bullzip queue at end of case: $($_.Exception.Message)") }
+                if ($ownedSettings) {
+                    if (Test-Path -LiteralPath $once) {
+                        Write-Host "V12 ${Mode}: Bullzip runonce.ini still exists at $once."
+                        if ([IO.File]::ReadAllText($once) -ceq $content) { Remove-Item -LiteralPath $once }
+                    } else {
+                        Write-Host "V12 ${Mode}: Bullzip runonce.ini no longer exists at $once."
+                    }
                 }
             } finally {
-                if ($launch.status -ne 'passed') { Write-V12StartupDiagnostics $launch }
+                if ($launch.status -ne 'passed') {
+                    Write-V12StartupDiagnostics $launch
+                    Write-V12LogTail $statusFile
+                }
             }
         }
     }
