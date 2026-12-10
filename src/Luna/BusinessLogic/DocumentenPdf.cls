@@ -141,20 +141,16 @@ CLASS Luna.BusinessLogic.DocumentenPdf:
             oRow = poDoc:GetJsonObject("bedragen":u).
             cCurrency = TextValue(oRow, "munt":u).
             Line("").
-            IF TextValue(poDoc, "prijsBasis":u) EQ "inclusief-btw":u THEN DO:
-                IF NOT oRow:IsNull("inclusiefBtw":u) THEN
-                    Line(oLabels:GetCharacter("inclusiefBtw":u) + ": " + NumberText(oRow, "inclusiefBtw":u) + " " + cCurrency).
+            IF TextValue(poDoc, "prijsBasis":u) NE "inclusief-btw":u THEN DO:
+                IF NOT oRow:IsNull("netto":u) THEN Line(oLabels:GetCharacter("netto":u) + ": " + NumberText(oRow, "netto":u) + " " + cCurrency).
+                IF NOT oRow:IsNull("btw":u) THEN Line(oLabels:GetCharacter("btw":u) + ": " + NumberText(oRow, "btw":u) + " " + cCurrency).
             END.
+            IF NOT oRow:IsNull("inclusiefBtw":u) THEN
+                Line(oLabels:GetCharacter("inclusiefBtw":u) + ": " + NumberText(oRow, "inclusiefBtw":u) + " " + cCurrency).
             IF oRow:Has("voorschot":u) THEN DO:
                 Line(oLabels:GetCharacter("voorschot":u) + ": " + NumberText(oRow, "voorschot":u) + " " + cCurrency).
                 IF NOT oRow:IsNull("teBetalen":u) THEN
                     Line(oLabels:GetCharacter("teBetalen":u) + ": " + NumberText(oRow, "teBetalen":u) + " " + cCurrency).
-            END.
-            ELSE DO:
-                IF NOT oRow:IsNull("netto":u) THEN Line(oLabels:GetCharacter("netto":u) + ": " + NumberText(oRow, "netto":u) + " " + cCurrency).
-                IF NOT oRow:IsNull("btw":u) THEN Line(oLabels:GetCharacter("btw":u) + ": " + NumberText(oRow, "btw":u) + " " + cCurrency).
-                IF NOT oRow:IsNull("inclusiefBtw":u) THEN
-                    Line(oLabels:GetCharacter("inclusiefBtw":u) + ": " + NumberText(oRow, "inclusiefBtw":u) + " " + cCurrency).
             END.
         END.
         oRows = poDoc:GetJsonArray("ontbrekendeV12Layouts":u).
