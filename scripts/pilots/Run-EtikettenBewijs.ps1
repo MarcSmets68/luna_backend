@@ -59,10 +59,13 @@ $raw = (New-Item -ItemType Directory -Path (Join-Path $run 'private')).FullName
 $share = (New-Item -ItemType Directory -Path (Join-Path $run 'share')).FullName
 if (-not $resume) { $webRaw = $raw }
 $notes = [Collections.Generic.List[string]]::new()
+$v12Launches = [Collections.Generic.List[object]]::new()
+$v12Temp = $null
 $phase = 'setup'
 $outcome = 'failed'
 $oldDlc = $env:DLC
 $oldWrites = $env:ONTVANGST_PICK_WRITES_ENABLED
+$oldV12Driver = $env:LUNA_V12_REFERENCE_DRIVER
 
 function Write-Text([string]$Path, [string]$Value) {
     [IO.File]::WriteAllText($Path, $Value, $utf8)
@@ -402,6 +405,95 @@ function New-Comparison([string]$Mode) {
     } finally { $left.Dispose() }
 }
 
+function New-V12Launch([string]$Name, [string]$Executable, [string]$Parameters) {
+    $clientLog = Join-Path $raw "v12-$Name.lg"
+    $temp = (New-Item -ItemType Directory -Path (Join-Path $v12Temp $Name)).FullName
+    $arguments = '-basekey INI -ininame "{0}" -mmax 6192 -cpinternal ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T "{1}" -p "{2}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -clientlog "{3}" -logginglevel 4 -logentrytypes 4GLMessages,4GLTrace' -f
+        $v12Ini, $temp, (Join-Path $PSScriptRoot '7-v12-launch.p'), $clientLog
+    if ($Parameters) { $arguments += $Parameters }
+    $launch = [pscustomobject]@{
+        mode = $Name; executable = $Executable; arguments = $arguments; pid = $null
+        exitCode = $null; status = 'not started'; clientLog = $clientLog; temp = $temp; startedUtc = [DateTime]::UtcNow
+    }
+    $v12Launches.Add($launch)
+    return $launch
+}
+
+function Write-V12LogTail([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        Write-Host "--- $Path (last 35 lines) ---"
+        try { Get-Content -LiteralPath $Path -Tail 35 | ForEach-Object { Write-Host $_ } }
+        catch { Write-Host "Could not read diagnostic log: $($_.Exception.Message)" }
+    } else { Write-Host "--- No log created: $Path ---" }
+}
+
+function Write-V12StartupDiagnostics($Launch) {
+    Write-Host ("V12 {0}: {1}; exit code: {2}" -f $Launch.mode, $Launch.status, $Launch.exitCode)
+    Write-Host ('"{0}" {1}' -f $Launch.executable, $Launch.arguments)
+    Write-V12LogTail $Launch.clientLog
+    $logs = @(Get-ChildItem -LiteralPath $Launch.temp -File | Where-Object {
+        $_.Extension -ieq '.lg' -or $_.Name -like 'protrace.*'
+    })
+    if ($Launch.pid) {
+        foreach ($folder in 'C:\TEMP', $backend) {
+            $logs += @(Get-ChildItem -LiteralPath $folder -File -Filter "protrace.$($Launch.pid)" |
+                Where-Object { $_.CreationTimeUtc -ge $Launch.startedUtc })
+        }
+    }
+    foreach ($log in $logs) {
+        $saved = Join-Path $raw "v12-$($Launch.mode)-$($log.Name)"
+        try {
+            Copy-Item -LiteralPath $log.FullName -Destination $saved
+            Write-V12LogTail $saved
+        } catch { Write-Host "Could not collect diagnostic log: $($_.Exception.Message)" }
+    }
+}
+
+function Invoke-V12Preflight {
+    $batch = Join-Path $v12Dlc 'bin\_progres.exe'
+    if (-not (Test-Path -LiteralPath $batch -PathType Leaf)) { $batch = $prowin }
+    $report = Join-Path $raw 'v12-preflight-report.txt'
+    $stdout = Join-Path $raw 'v12-preflight-stdout.txt'
+    $stderr = Join-Path $raw 'v12-preflight-stderr.txt'
+    $launch = New-V12Launch 'preflight' $batch ''
+    $launch.arguments = '-b ' + $launch.arguments
+    $previousReport = $env:LUNA_V12_PREFLIGHT_REPORT
+    $proc = $null
+    try {
+        $env:LUNA_V12_PREFLIGHT_REPORT = $report
+        $proc = Start-Process -FilePath $launch.executable -ArgumentList $launch.arguments -PassThru -WorkingDirectory $backend `
+            -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $launch.pid = $proc.Id
+        $launch.status = 'running'
+        if (-not $proc.WaitForExit(45000)) {
+            $launch.status = 'timed out'
+            throw 'V12 batch preflight timed out; no GUI client was launched.'
+        }
+        $launch.exitCode = $proc.ExitCode
+        $launch.status = 'failed'
+        if ($launch.exitCode -ne 0 -or -not (Test-Path -LiteralPath $report -PathType Leaf) -or
+            -not (Select-String -LiteralPath $report -Pattern '^V12_PREFLIGHT_OK$' -Quiet)) {
+            throw 'V12 batch preflight failed; no GUI client was launched.'
+        }
+        $launch.status = 'passed'
+        Write-V12LogTail $report
+    } finally {
+        $env:LUNA_V12_PREFLIGHT_REPORT = $previousReport
+        if ($proc) {
+            try {
+                if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(5000) }
+                if ($proc.HasExited) { $launch.exitCode = $proc.ExitCode }
+            } finally { $proc.Dispose() }
+        }
+        if ($launch.status -ne 'passed') {
+            Write-V12LogTail $report
+            Write-V12LogTail $stdout
+            Write-V12LogTail $stderr
+            Write-V12StartupDiagnostics $launch
+        }
+    }
+}
+
 function Save-V12TimeoutCapture([Diagnostics.Process]$Process, [string]$Mode) {
     $prefix = "v12-$Mode-timeout-$($Process.Id)"
     $helper = Join-Path $PSScriptRoot 'Save-V12TimeoutWindows.ps1'
@@ -429,10 +521,9 @@ function Invoke-V12([string]$Mode) {
     if (@(Get-PrintJob -PrinterName $printer).Count) { throw 'Bullzip queue is not empty; refusing to modify per-user settings.' }
     $pdf = Join-Path $raw "v12-$Mode.pdf"
     $content = "[PDF Printer]`r`nOutput=$pdf`r`nShowSaveAS=no`r`nShowPDF=no`r`nShowProgress=no`r`nShowProgressFinished=no`r`nConfirmOverwrite=no`r`nSuppressErrors=yes`r`n"
-    $oldPath = $env:PROPATH
-    $priorDlc = $env:DLC
     $proc = $null
     $ownedSettings = $false
+    $launch = New-V12Launch $Mode $prowin (' -param "{0};{1}"' -f $Mode, $printer)
     try {
         $stream = [IO.File]::Open($once, [IO.FileMode]::CreateNew)
         $ownedSettings = $true
@@ -441,22 +532,23 @@ function Invoke-V12([string]$Mode) {
             $bytes = $encoding.GetPreamble() + $encoding.GetBytes($content)
             $stream.Write($bytes, 0, $bytes.Length)
         } finally { $stream.Dispose() }
-        $env:DLC = $v12Dlc
-        $env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
-        $args = '-ini "{0}" -mmax 6192 -charset ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T C:\TEMP -p "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -param "{2};{3}"' -f
-            $v12Ini, (Join-Path $PSScriptRoot '7-v12-referentie.p'), $Mode, $printer
-        $proc = Start-Process -FilePath $prowin -ArgumentList $args -PassThru -WorkingDirectory $backend
+        $proc = Start-Process -FilePath $launch.executable -ArgumentList $launch.arguments -PassThru -WorkingDirectory $backend
+        $launch.pid = $proc.Id
+        $launch.status = 'running'
         if (-not $proc.WaitForExit(70000)) {
+            $launch.status = 'timed out'
             try { Save-V12TimeoutCapture $proc $Mode } catch { $notes.Add("${Mode}: PrintWindow diagnostics failed: $($_.Exception.Message)") }
             throw "prowin32 timed out (PID $($proc.Id)); see private timeout captures and logs."
         }
-        if ($proc.ExitCode -ne 0) { throw "prowin32 returned $($proc.ExitCode)." }
+        $launch.exitCode = $proc.ExitCode
+        $launch.status = 'failed'
+        if ($launch.exitCode -ne 0) { throw "prowin32 returned $($launch.exitCode)." }
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
             if (Test-Path -LiteralPath $pdf -PathType Leaf) {
                 try {
                     $ready = [IO.File]::Open($pdf, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
-                    try { if ($ready.Length -gt 0) { return } } finally { $ready.Dispose() }
+                    try { if ($ready.Length -gt 0) { $launch.status = 'passed'; return } } finally { $ready.Dispose() }
                 } catch [IO.IOException] {}
             }
             Start-Sleep -Seconds 1
@@ -467,6 +559,7 @@ function Invoke-V12([string]$Mode) {
             if ($proc) {
                 try {
                     if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(5000) }
+                    if ($proc.HasExited) { $launch.exitCode = $proc.ExitCode }
                 } finally { $proc.Dispose() }
             }
         } finally {
@@ -475,8 +568,7 @@ function Invoke-V12([string]$Mode) {
                     Remove-Item -LiteralPath $once
                 }
             } finally {
-                $env:PROPATH = $oldPath
-                $env:DLC = $priorDlc
+                if ($launch.status -ne 'passed') { Write-V12StartupDiagnostics $launch }
             }
         }
     }
@@ -547,6 +639,13 @@ try {
     } else {
         Invoke-MarcTestEvidence
     }
+    $phase = 'V12 batch preflight'
+    $v12Temp = (New-Item -ItemType Directory -Path (Join-Path 'C:\TEMP' "LunaLabel-$([guid]::NewGuid())")).FullName
+    $oldV12Path = $env:PROPATH
+    $env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
+    $env:DLC = $v12Dlc
+    $env:LUNA_V12_REFERENCE_DRIVER = Join-Path $PSScriptRoot '7-v12-referentie.p'
+    Invoke-V12Preflight
     $phase = 'V12 PDFs and comparisons'
     foreach ($mode in $modes) {
         $web = Convert-Pdf "nieuw-$mode" $webRaw
@@ -574,10 +673,17 @@ try {
     throw
 } finally {
     $env:DLC = $oldDlc
+    if ($v12Temp) {
+        $env:PROPATH = $oldV12Path
+        $env:LUNA_V12_REFERENCE_DRIVER = $oldV12Driver
+        try { Remove-Item -LiteralPath $v12Temp -Recurse -Force }
+        catch { $notes.Add("Could not remove V12 temp directory: $v12Temp") }
+    }
     if (-not $resume) { $env:ONTVANGST_PICK_WRITES_ENABLED = $oldWrites }
     $manifest = [ordered]@{
         status = $outcome; backend = $backendHead; frontend = $frontendHead; notes = $notes.ToArray()
         sourceEvidence = $(if ($resume) { $root })
+        v12Launches = $v12Launches.ToArray()
         files = @(Get-ChildItem -LiteralPath $run -Recurse -File | ForEach-Object { $_.FullName.Substring($run.Length + 1) })
     }
     Write-Text (Join-Path $run 'manifest.json') ($manifest | ConvertTo-Json -Depth 4)

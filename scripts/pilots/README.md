@@ -164,22 +164,28 @@ Het oorspronkelijke bewijs blijft ongewijzigd.
 ### V12-referenties vanaf dezelfde testfixtures
 
 Start op het interactieve Windows-bureaublad van LH-BART, vanuit de
-pilotworktree. Gebruik de 32-bit V12-runtime (`prowin32.exe`) zonder
+pilotworktree. De runner controleert eerst met de 32-bit OpenEdge-batchclient
+de testverbinding, de V12-printbestanden op PROPATH en de compilatie van de
+driver (zonder r-code op te slaan). Daarna gebruikt hij `prowin32.exe` zonder
 `-b`; `VsPrint8.w` gebruikt een Windows ActiveX-printcontrol en zijn
 `VsPrint8.wrx`. Bij een timeout bewaart de automatische runner per
 zichtbaar venster van zijn eigen V12-proces een PrintWindow-poging onder
 `private\v12-*-timeout-*`, voordat hij dat proces stopt.
+Elke start staat met argumenten en exitcode in het manifest. Bij fouten
+toont de runner de staarten van het clientlog en de bijbehorende tijdelijke
+diagnostiek direct in de uitvoer; deel deze ruwe bestanden niet in de PR.
 De driver wijzigt geen V12-bronbestanden, draait geen ontvangst en start
 `LstLabel.w` niet. Gebruik nooit `nstart.pf`: dat start een productieverbinding.
 
 ```powershell
 Set-Location 'C:\Users\Marc\pilots-wt'
-$driver = (Resolve-Path .\scripts\pilots\7-v12-referentie.p).Path
+$launcher = (Resolve-Path .\scripts\pilots\7-v12-launch.p).Path
+$env:LUNA_V12_REFERENCE_DRIVER = (Resolve-Path .\scripts\pilots\7-v12-referentie.p).Path
 $env:DLC = 'C:\Dlc12210-32'
 $env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
 $printer = 'Bullzip PDF Printer'
 foreach ($mode in 'artikel-met', 'artikel-zonder', 'prijs-met', 'prijs-zonder', 'doos') {
-    $arguments = '-ini "O:\LunaV12\LunaNew32.ini" -mmax 6192 -charset ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T C:\TEMP -p "{0}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -param "{1};{2}"' -f $driver, $mode, $printer
+    $arguments = '-basekey INI -ininame "O:\LunaV12\LunaNew32.ini" -mmax 6192 -cpinternal ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T C:\TEMP -p "{0}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -param "{1};{2}"' -f $launcher, $mode, $printer
     Start-Process -FilePath "$env:DLC\bin\prowin32.exe" -ArgumentList $arguments -WorkingDirectory 'C:\Users\Marc\pilots-wt' -Wait
 }
 ```
