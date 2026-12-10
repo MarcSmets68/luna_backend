@@ -11,7 +11,9 @@ if ($env:COMPUTERNAME -ine 'LH-BART') { throw 'Run only on LH-BART.' }
 $backend = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $frontend = 'C:\Users\Marc\etiket-fe-wt'
 $envFile = 'C:\LunaWEB - Workspace\luna_backend\scripts\luna-env.local'
-$prowin = 'C:\Progress\OpenEdge\bin\prowin.exe'
+$v12Dlc = 'C:\Dlc12210-32'
+$prowin = Join-Path $v12Dlc 'bin\prowin32.exe'
+$v12Ini = 'O:\LunaV12\LunaNew32.ini'
 $utf8 = [Text.UTF8Encoding]::new($false)
 $resume = $PSCmdlet.ParameterSetName -eq 'Resume'
 $root = [IO.Path]::GetFullPath($(if ($resume) { $ResumeEvidenceDirectory } else { $EvidenceDirectory }))
@@ -24,6 +26,8 @@ foreach ($checkout in @($backend, $frontend, 'C:\LunaWEB - Workspace', 'C:\actio
 }
 if (-not (Test-Path -LiteralPath $prowin -PathType Leaf)) { throw "Required file missing: $prowin" }
 if (-not (Test-Path -LiteralPath 'O:\LunaV12' -PathType Container)) { throw 'O:\LunaV12 is not mapped for this user.' }
+if (-not (Test-Path -LiteralPath $v12Ini -PathType Leaf)) { throw "Required V12 INI missing: $v12Ini" }
+if (-not (Test-Path -LiteralPath 'C:\TEMP' -PathType Container)) { throw 'Required V12 temp directory C:\TEMP is missing.' }
 $backendHead = (& git -C $backend rev-parse --short HEAD)
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify backend HEAD.' }
 $frontendHead = $null
@@ -398,6 +402,24 @@ function New-Comparison([string]$Mode) {
     } finally { $left.Dispose() }
 }
 
+function Save-V12TimeoutCapture([Diagnostics.Process]$Process, [string]$Mode) {
+    $prefix = "v12-$Mode-timeout-$($Process.Id)"
+    $helper = Join-Path $PSScriptRoot 'Save-V12TimeoutWindows.ps1'
+    $args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -OwnerId {1} -OwnerStartUtcTicks {2} -OutputDirectory "{3}" -Prefix {4}' -f
+        $helper, $Process.Id, $Process.StartTime.ToUniversalTime().Ticks, $raw, $prefix
+    $capture = Start-Process -FilePath "$PSHOME\powershell.exe" -ArgumentList $args -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $raw "$prefix.log") -RedirectStandardError (Join-Path $raw "$prefix-error.log")
+    try {
+        if (-not $capture.WaitForExit(12000)) {
+            $notes.Add("${Mode}: PrintWindow diagnostics exceeded 12 seconds; partial captures may be present.")
+        } elseif ($capture.ExitCode -ne 0) {
+            $notes.Add("${Mode}: PrintWindow diagnostics failed; see $prefix-error.log.")
+        }
+    } finally {
+        try { if (-not $capture.HasExited) { $capture.Kill() } } finally { $capture.Dispose() }
+    }
+}
+
 function Invoke-V12([string]$Mode) {
     $printer = 'Bullzip PDF Printer'
     $settings = Join-Path $env:LOCALAPPDATA "PDF Writer\$printer"
@@ -408,6 +430,7 @@ function Invoke-V12([string]$Mode) {
     $pdf = Join-Path $raw "v12-$Mode.pdf"
     $content = "[PDF Printer]`r`nOutput=$pdf`r`nShowSaveAS=no`r`nShowPDF=no`r`nShowProgress=no`r`nShowProgressFinished=no`r`nConfirmOverwrite=no`r`nSuppressErrors=yes`r`n"
     $oldPath = $env:PROPATH
+    $priorDlc = $env:DLC
     $proc = $null
     $ownedSettings = $false
     try {
@@ -418,12 +441,17 @@ function Invoke-V12([string]$Mode) {
             $bytes = $encoding.GetPreamble() + $encoding.GetBytes($content)
             $stream.Write($bytes, 0, $bytes.Length)
         } finally { $stream.Dispose() }
-        $env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include' + $(if ($oldPath) { ",$oldPath" })
-        $args = '-p "{0}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -param "{1};{2}"' -f (Join-Path $PSScriptRoot '7-v12-referentie.p'), $Mode, $printer
+        $env:DLC = $v12Dlc
+        $env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
+        $args = '-ini "{0}" -mmax 6192 -charset ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T C:\TEMP -p "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -param "{2};{3}"' -f
+            $v12Ini, (Join-Path $PSScriptRoot '7-v12-referentie.p'), $Mode, $printer
         $proc = Start-Process -FilePath $prowin -ArgumentList $args -PassThru -WorkingDirectory $backend
-        if (-not $proc.WaitForExit(60000)) { throw 'prowin timed out (possibly a desktop dialog or printer/OCX error).' }
-        if ($proc.ExitCode -ne 0) { throw "prowin returned $($proc.ExitCode)." }
-        $deadline = [DateTime]::UtcNow.AddSeconds(20)
+        if (-not $proc.WaitForExit(70000)) {
+            try { Save-V12TimeoutCapture $proc $Mode } catch { $notes.Add("${Mode}: PrintWindow diagnostics failed: $($_.Exception.Message)") }
+            throw "prowin32 timed out (PID $($proc.Id)); see private timeout captures and logs."
+        }
+        if ($proc.ExitCode -ne 0) { throw "prowin32 returned $($proc.ExitCode)." }
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
             if (Test-Path -LiteralPath $pdf -PathType Leaf) {
                 try {
@@ -435,15 +463,22 @@ function Invoke-V12([string]$Mode) {
         } while ([DateTime]::UtcNow -lt $deadline)
         throw 'Bullzip did not create a complete PDF.'
     } finally {
-        if ($proc) {
-            if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(5000) }
-            $proc.Dispose()
-        }
         try {
-            if ($ownedSettings -and (Test-Path -LiteralPath $once) -and [IO.File]::ReadAllText($once) -ceq $content) {
-                Remove-Item -LiteralPath $once
+            if ($proc) {
+                try {
+                    if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(5000) }
+                } finally { $proc.Dispose() }
             }
-        } finally { $env:PROPATH = $oldPath }
+        } finally {
+            try {
+                if ($ownedSettings -and (Test-Path -LiteralPath $once) -and [IO.File]::ReadAllText($once) -ceq $content) {
+                    Remove-Item -LiteralPath $once
+                }
+            } finally {
+                $env:PROPATH = $oldPath
+                $env:DLC = $priorDlc
+            }
+        }
     }
 }
 
@@ -527,7 +562,7 @@ try {
         } catch {
             if ($_.Exception.Message -match 'pending runonce|queue is not empty') { throw }
             $notes.Add("${mode}: $($_.Exception.Message) No manual-click fallback was attempted.")
-            if ($_.Exception.Message -match '^prowin |^Bullzip did not') { break }
+            if ($_.Exception.Message -match '^prowin32 |^Bullzip did not') { break }
         }
     }
     if (Test-Path -LiteralPath (Join-Path $webRaw 'nieuw-verzending.pdf')) { $null = Convert-Pdf 'nieuw-verzending' $webRaw }
