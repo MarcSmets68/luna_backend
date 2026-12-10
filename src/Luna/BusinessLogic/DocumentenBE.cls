@@ -213,7 +213,8 @@ CLASS Luna.BusinessLogic.DocumentenBE:
                     dDatum = bon.datum
                     cPrintCode = "Bon":u
                     cMunt = bon.munt
-                    dNetto = bon.n-bedrag - bon.kort-bedrag
+                    dNetto = bon.n-bedrag
+                    dRecupel = bon.recupel-bedrag
                     dTotaal = bon.b-bedrag
                     dBtw = bon.tot-btw.
                 Address(oAdres, bon.naam, bon.naam1, bon.adres, bon.postnr, bon.stad, bon.land).

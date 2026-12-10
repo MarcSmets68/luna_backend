@@ -316,7 +316,6 @@ CLASS Luna.BusinessLogic.BonBE:
             CREATE bon.
             ASSIGN bon.bonnr = iNewBonnr.
 
-            /* UpdateBon books klant.besteld after the lines have been saved. */
             ApplyFields( INPUT poBody, BUFFER bon ).
 
             CREATE ttBon.
@@ -332,7 +331,8 @@ CLASS Luna.BusinessLogic.BonBE:
                  are changed (partial update); `bonnr`/`bedrag`/`btw` are never
                  written here - see ApplyFields.
         Errors : AppError code 404 - bonnr not found.
-                 AppError code 409 - customer changed on a non-open bon.
+                 AppError code 409 - customer changed on a non-open bon,
+                 or an open bon is being moved to V, B or D.
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateBon( INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject ):
 
@@ -358,7 +358,9 @@ CLASS Luna.BusinessLogic.BonBE:
                     SUBSTITUTE("Customer cannot be changed on bon &1 unless its status is 'O'":u, piBonnr), 409).
 
             IF cOldStempel EQ "O":u AND LOOKUP(bon.stempel, "V,B,D":u) GT 0 THEN
-                AdjustKlantBesteld( BUFFER bon, INPUT SumNettoBonlijnen(piBonnr), INPUT 1 ).
+                UNDO, THROW NEW Progress.Lang.AppError(
+                    SUBSTITUTE("Maak de orderbevestiging definitief via POST /web/documenten/orderbevestiging/&1/definitief.":u,
+                        piBonnr), 409).
 
             CREATE ttBon.
             CopyToTt( BUFFER bon, BUFFER ttBon ).
@@ -463,13 +465,15 @@ CLASS Luna.BusinessLogic.BonBE:
                  the legacy Bprijs.p routine. Returns 0 if the currency code
                  isn't found in `munt`.
     ------------------------------------------------------------------------------*/
-    METHOD PRIVATE DECIMAL ConvertToOrderCurrency( INPUT pdBedrag AS DECIMAL, INPUT pcMunt AS CHARACTER ):
+    METHOD PUBLIC STATIC DECIMAL ConvertToOrderCurrency( INPUT pdBedrag AS DECIMAL, INPUT pcMunt AS CHARACTER ):
 
-        FIND FIRST munt NO-LOCK WHERE munt.kode EQ pcMunt NO-ERROR.
-        IF NOT AVAILABLE munt THEN
+        DEFINE BUFFER bMunt FOR munt.
+
+        FIND FIRST bMunt NO-LOCK WHERE bMunt.kode EQ pcMunt NO-ERROR.
+        IF NOT AVAILABLE bMunt THEN
             RETURN 0.
 
-        RETURN ROUND(pdBedrag * munt.koers, munt.afrond).
+        RETURN ROUND(pdBedrag * bMunt.koers, bMunt.afrond).
 
     END METHOD.
 
@@ -630,7 +634,7 @@ CLASS Luna.BusinessLogic.BonBE:
                  rejected the `bonlijn.gereserv-bevestigd` field - see
                  design doc §2.1), so this cannot know exactly how much of
                  `bonlijn.gereserv` sits in besteld-kl vs. gereserveerd.
-                 It releases the FULL bonlijn.gereserv amount from BOTH
+                 On a non-open bon it releases the FULL bonlijn.gereserv amount from BOTH
                  fields, each independently clamped at 0 - deliberately
                  permissive/safe-by-overcorrection (a never-confirmed line
                  releases 0 extra from gereserveerd; a fully-confirmed line
@@ -638,7 +642,8 @@ CLASS Luna.BusinessLogic.BonBE:
                  confirm step). A partially-confirmed line that already
                  caused gereserveerd to be over-counted by a double-confirm
                  (§2.1) is NOT retroactively corrected here - this only
-                 prevents this release from making the drift worse.
+                 prevents this release from making the drift worse. On an
+                 open bon only the confirmed bucket is released.
                  Caller must hold pbBonlijn under EXCLUSIVE-LOCK (this
                  writes bonlijn.gereserv = 0) inside an active transaction.
     ------------------------------------------------------------------------------*/
@@ -652,13 +657,12 @@ CLASS Luna.BusinessLogic.BonBE:
                 UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF AVAILABLE artikel THEN
             DO:
-                ASSIGN
-                    artikel.besteld-kl   = MAX(0, artikel.besteld-kl   - pbBonlijn.gereserv)
-                    artikel.gereserveerd = MAX(0, artikel.gereserveerd - pbBonlijn.gereserv)
-                    .
-
-                IF artikel.soort THEN
-                    ReleaseBomReservations( BUFFER artikel, BUFFER pbBonlijn, BUFFER pbBon ).
+                artikel.gereserveerd = MAX(0, artikel.gereserveerd - pbBonlijn.gereserv).
+                IF pbBon.stempel NE "O":u THEN DO:
+                    artikel.besteld-kl = MAX(0, artikel.besteld-kl - pbBonlijn.gereserv).
+                    IF artikel.soort THEN
+                        ReleaseBomReservations( BUFFER artikel, BUFFER pbBonlijn, BUFFER pbBon ).
+                END.
             END.
             RELEASE artikel.
         END.
@@ -708,27 +712,6 @@ CLASS Luna.BusinessLogic.BonBE:
 
             ReleaseReservationForLijn( BUFFER bonlijn, BUFFER pbBon ).
         END.
-
-    END METHOD.
-
-    /*------------------------------------------------------------------------------
-        Purpose: Sums the persisted net line amounts
-                 (ws-nettofac in the normal LstBon.p save path).
-    ------------------------------------------------------------------------------*/
-    METHOD PRIVATE DECIMAL SumNettoBonlijnen( INPUT piBonnr AS INTEGER ):
-
-        DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
-
-        FOR EACH bonlijn NO-LOCK WHERE bonlijn.bonnr EQ piBonnr:
-            FIND CURRENT bonlijn SHARE-LOCK NO-WAIT NO-ERROR.
-            IF LOCKED bonlijn THEN
-                UNDO, THROW NEW Progress.Lang.AppError("bonlijn is in gebruik. Probeer opnieuw.":u, 409).
-            IF NOT AVAILABLE bonlijn THEN NEXT.
-            IF bonlijn.bonnr NE piBonnr THEN NEXT.
-            dNetto = dNetto + bonlijn.bedrag.
-        END.
-
-        RETURN dNetto.
 
     END METHOD.
 

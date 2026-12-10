@@ -4,8 +4,8 @@
                   (Iteratie C, "automatische voorraadreservering bij POST
                   /web/bon/{bonnr}/lijn"). Separate class from the existing
                   manual reservation flow (Luna.BusinessLogic.
-                  BonLijnReserveringBE, which remains unchanged and is
-                  still used for the explicit/manual reservation endpoint)
+                  BonLijnReserveringBE, used for the explicit/manual
+                  reservation endpoint)
                   - this class only fires from BonLijnBE:CreateBonLijn, is
                   never invoked directly from a WebHandler, and never opens
                   its own transaction (it always runs inside the caller's
@@ -74,6 +74,7 @@ CLASS Luna.BusinessLogic.BonLijnAutoReserveringBE:
     /*------------------------------------------------------------------------------
         Purpose: Automatically reserves stock for a newly created bonlijn.
                  Skips silently (no error) when:
+                   - the parent bon is open (stempel = "O"),
                    - the line is a non-item line (subtotaal/kolomtitel/
                      infolijn),
                    - the line is on hold (hold = TRUE),
@@ -99,6 +100,7 @@ CLASS Luna.BusinessLogic.BonLijnAutoReserveringBE:
         DEFINE VARIABLE dBeschikbaarTop AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dReserveerTop   AS DECIMAL NO-UNDO.
 
+        IF pbBon.stempel EQ "O":u THEN RETURN.
         IF pbBonlijn.subtotaal OR pbBonlijn.kolomtitel OR pbBonlijn.infolijn THEN RETURN.
         IF pbBonlijn.hold THEN RETURN.
         IF pbBon.geparkeerd THEN RETURN.

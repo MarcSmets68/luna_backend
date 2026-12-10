@@ -1,0 +1,65 @@
+meta {
+  name: OpenBonLijnDoesNotAutoReserve
+  type: http
+  seq: 103
+}
+
+post {
+  url: {{baseUrl}}/web/bon
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "type": "TEST",
+    "klnr": 7629,
+    "naam": "ZTEST-OPEN-GEEN-AUTORESERVERING",
+    "munt": "EUR"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.stempel: eq O
+}
+
+script:post-response {
+  if (res.status !== 201) throw new Error("Could not create a test bon");
+
+  const axios = require("axios");
+  const api = axios.create({
+    baseURL: bru.getEnvVar("baseUrl") + "/web",
+    headers: { "X-Auth-Token": bru.getVar("authToken") }
+  });
+  const bon = "/bon/" + res.body.bonnr;
+  let line;
+  try {
+    const { data: created } = await api.post(bon + "/lijn", {
+      artnr: "NOMALED.FUR1.2700.M.AB", aantal: 1, teLeveren: 1, vprijs: 10
+    });
+    line = bon + "/lijn/" + created.lijnnr;
+    if (created.gereserv !== 0) throw new Error("Open bon must not auto-reserve on create");
+    const { data: updated } = await api.put(line, { teLeveren: 2 });
+    if (updated.teLeveren !== 2 || updated.gereserv !== 0) {
+      throw new Error("Open bon quantity edit must not auto-reserve");
+    }
+    await api.delete(line);
+    line = undefined;
+  } finally {
+    if (line) await api.delete(line);
+    await api.delete(bon);
+  }
+}
+
+docs {
+  Test DB 4500 only. Creates and removes an open test bon and a stock/BOM
+  line. Its companion AutoReserveringHappyPathBom covers immediate
+  reservation on a V bon. Exact article counters are checked in the ABL pilot.
+}

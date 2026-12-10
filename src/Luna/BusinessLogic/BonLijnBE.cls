@@ -107,15 +107,23 @@ CLASS Luna.BusinessLogic.BonLijnBE:
 
     /*------------------------------------------------------------------------------
         Purpose: Throws AppError 404 if the parent bon (bonnr) doesn't
-                 exist. Called at the start of every method here so bonlijn
-                 CRUD never silently operates on/under a non-existent
-                 order.
+                 exist.
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE VOID EnsureBonExists( INPUT piBonnr AS INTEGER ):
 
         FIND FIRST bon NO-LOCK
             WHERE bon.bonnr EQ piBonnr NO-ERROR.
 
+        IF NOT AVAILABLE bon THEN
+            UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
+
+    END METHOD.
+
+    METHOD PRIVATE VOID LockBon( INPUT piBonnr AS INTEGER ):
+
+        FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+        IF LOCKED bon THEN
+            UNDO, THROW NEW Progress.Lang.AppError("bon is in gebruik. Probeer opnieuw.":u, 409).
         IF NOT AVAILABLE bon THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
 
@@ -371,8 +379,6 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         DEFINE VARIABLE lKolomtitel AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lInfolijn   AS LOGICAL NO-UNDO.
 
-        EnsureBonExists( piBonnr ).
-
         EMPTY TEMP-TABLE ttBonLijn.
 
         IF poBody:Has("subtotaal":u)  THEN lSubtotaal  = poBody:GetLogical("subtotaal":u).
@@ -384,6 +390,8 @@ CLASS Luna.BusinessLogic.BonLijnBE:
                 "A line can be at most one of subtotaal/kolomtitel/infolijn":u, 400).
 
         DO TRANSACTION:
+            LockBon( piBonnr ).
+
             IF piExplicitLijnnr GT 0 THEN
                 iNewLijnnr = piExplicitLijnnr.
             ELSE
@@ -441,15 +449,6 @@ CLASS Luna.BusinessLogic.BonLijnBE:
             IF piExplicitLijnnr GT 0 THEN
                 ApplyFieldsExtended( INPUT poBody, BUFFER bonlijn ).
 
-            /* Iteratie C - automatische voorraadreservering: reserves
-               stock (and, for a BOM article, its artlijn components) for
-               the newly created line. Runs inside this same transaction
-               (no own DO TRANSACTION - see Luna.BusinessLogic.
-               BonLijnAutoReserveringBE) and is called before the ttBonLijn
-               snapshot copy below so bonlijn.gereserv (set by
-               ReserveerBijCreate) is included in the response. The `bon`
-               buffer used here was already populated (NO-LOCK) by
-               EnsureBonExists above - reused as-is, no new lookup. */
             NEW Luna.BusinessLogic.BonLijnAutoReserveringBE():ReserveerBijCreate( BUFFER bonlijn, BUFFER bon ).
 
             IF bon.type EQ "HERSTELLING":u THEN
@@ -457,6 +456,7 @@ CLASS Luna.BusinessLogic.BonLijnBE:
 
             CREATE ttBonLijn.
             CopyToTt( BUFFER bonlijn, BUFFER ttBonLijn ).
+            RELEASE bon.
         END.
 
         RETURN TEMP-TABLE ttBonLijn:HANDLE.
@@ -483,11 +483,11 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         INPUT piLijnnr AS INTEGER,
         INPUT poBody   AS JsonObject ):
 
-        EnsureBonExists( piBonnr ).
-
         EMPTY TEMP-TABLE ttBonLijn.
 
         DO TRANSACTION:
+            LockBon( piBonnr ).
+
             FIND FIRST bonlijn EXCLUSIVE-LOCK
                 WHERE bonlijn.bonnr EQ piBonnr
                   AND bonlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
@@ -510,6 +510,7 @@ CLASS Luna.BusinessLogic.BonLijnBE:
 
             CREATE ttBonLijn.
             CopyToTt( BUFFER bonlijn, BUFFER ttBonLijn ).
+            RELEASE bon.
         END.
 
         RETURN TEMP-TABLE ttBonLijn:HANDLE.
@@ -540,19 +541,19 @@ CLASS Luna.BusinessLogic.BonLijnBE:
 
         DEFINE VARIABLE oBonBE AS BonBE NO-UNDO.
 
-        EnsureBonExists( piBonnr ).
-
-        IF CAN-FIND(FIRST bonlijn_productie
-            WHERE bonlijn_productie.bonnr  EQ piBonnr
-              AND bonlijn_productie.blijnnr EQ piLijnnr
-              AND bonlijn_productie.besteld NE 0) THEN
-            UNDO, THROW NEW Progress.Lang.AppError(
-                SUBSTITUTE("Bonlijn &1/&2 has a productie sublijn with besteld <> 0 and cannot be deleted":u,
-                    piBonnr, piLijnnr), 409).
-
         oBonBE = NEW BonBE().
 
         DO TRANSACTION:
+            LockBon( piBonnr ).
+
+            IF CAN-FIND(FIRST bonlijn_productie
+                WHERE bonlijn_productie.bonnr  EQ piBonnr
+                  AND bonlijn_productie.blijnnr EQ piLijnnr
+                  AND bonlijn_productie.besteld NE 0) THEN
+                UNDO, THROW NEW Progress.Lang.AppError(
+                    SUBSTITUTE("Bonlijn &1/&2 has a productie sublijn with besteld <> 0 and cannot be deleted":u,
+                        piBonnr, piLijnnr), 409).
+
             FIND FIRST bonlijn EXCLUSIVE-LOCK
                 WHERE bonlijn.bonnr EQ piBonnr
                   AND bonlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
@@ -562,11 +563,10 @@ CLASS Luna.BusinessLogic.BonLijnBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Bonlijn &1/&2 not found":u, piBonnr, piLijnnr), 404).
 
-            /* `bon` is the default buffer already populated (NO-LOCK) by
-               EnsureBonExists above for this bonnr - reused as-is. */
             oBonBE:ReleaseReservationForLijn( BUFFER bonlijn, BUFFER bon ).
 
             DELETE bonlijn.
+            RELEASE bon.
         END.
 
     END METHOD.
