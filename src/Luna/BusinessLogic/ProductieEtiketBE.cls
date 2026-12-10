@@ -579,7 +579,10 @@ CLASS Luna.BusinessLogic.ProductieEtiketBE:
         IF NOT AVAILABLE bLijn THEN
             UNDO, THROW NEW AppError("Bonlijn niet gevonden op bon ":u + STRING(piBonnr) + ".":u, 404).
 
-        cOmschr = ResolveSiktaOmschrijving(SafeChar(bLijn.artnr), SafeChar(bLijn.SiktaKleurKodes), SafeChar(bLijn.omschr)).
+        cOmschr = ResolveSiktaOmschrijving(
+            SafeChar(bLijn.artnr),
+            SafeChar(bLijn.SiktaKleurKodes[1]) + "|":u + SafeChar(bLijn.SiktaKleurKodes[2]) + "|":u + SafeChar(bLijn.SiktaKleurKodes[3]) + "|":u + SafeChar(bLijn.SiktaKleurKodes[4]) + "|":u + SafeChar(bLijn.SiktaKleurKodes[5]),
+            SafeChar(bLijn.omschr)).
         IF bLijn.aantal NE ? AND bLijn.aantal GT 0 THEN iAantal = INTEGER(ROUND(bLijn.aantal, 0)).
 
         oExtra = NEW JsonArray().
