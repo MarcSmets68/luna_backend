@@ -125,6 +125,35 @@ een andere sessie de wijziging heeft veroorzaakt, of als een snapshot meer
 dan 30 seconden duurt. Houd de onbewerkte JSON lokaal:
 het bestelregeletiket bevat klantgegevens.
 
+### Eén LH-BART-opdracht voor het etikettenbewijs
+
+Start in Local Hands Git Bash, ingelogd op de interactieve Windows-desktop als
+de gebruiker van het DPAPI-bestand. Stem het MarcTest-venster af met de andere
+sessies. Gebruik de bestaande backend- en frontend-pilotworktrees.
+
+```bash
+wt=/c/Users/Marc/pilots-wt; test -z "$(git -C "$wt" status --porcelain)" && git -C "$wt" fetch origin devin/1796832665-label-pdfs && git -C "$wt" switch --detach FETCH_HEAD && powershell.exe -NoProfile -ExecutionPolicy Bypass -File 'C:\Users\Marc\pilots-wt\scripts\pilots\Run-EtikettenBewijs.ps1' -EvidenceDirectory 'C:\Users\Marc\etiketten-bewijs'
+```
+
+Iedere uitvoering schrijft naar een nieuwe submap. De runner hergebruikt de
+frontend-installatie als `npm ls --depth=0` slaagt en wacht vóór de deployment
+op een lokaal inactieve GitHub Actions-worker; lokaal wachten ziet geen nog
+niet toegewezen jobs. Het script controleert de MarcTest-listener, configuratie
+en label-r-code rond de browsercontrole; een wissel maakt het bewijs ongeldig.
+De API-snapshot meet alleen het venster rond de drie GETs, niet de logins.
+De browser gebruikt expliciet `API_BASE_URL=http://localhost:8080/web` en
+`AUTH_COOKIE_SECURE=false` voor localhost, zonder frontend-envbestanden te lezen.
+MarcTest blijft na afloop op deze build met ontvangst/pick/verzending uit.
+
+Open `manifest.json` na afloop. `private\` bevat de logs, ruwe JSON, UI-shots
+en PDF's; deel ze niet. `share\` bevat uitsluitend vergelijkingen op gelijke
+mediamaten; controleer ze visueel voordat je ze deelt. Het klantblok wordt met
+een ondoorzichtig masker afgedekt. De actuele artikelmedia volgen de database:
+de andere maat wordt niet geforceerd en een verzendoptie wordt alleen gebruikt
+als de bestaande fixture daar zichtbaar is. Bullzip gebruikt een tijdelijke
+per-user `runonce.ini`; een terugval die handmatige kliks nodig heeft wordt als
+overgeslagen vastgelegd. Ontbrekende V12-vergelijkingen geven een foutstatus.
+
 ### V12-referenties vanaf dezelfde testfixtures
 
 Start op het interactieve Windows-bureaublad van LH-BART, vanuit de

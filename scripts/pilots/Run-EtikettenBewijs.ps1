@@ -1,0 +1,515 @@
+﻿#requires -Version 5.1
+[CmdletBinding(DefaultParameterSetName = 'Read')]
+param(
+    [Parameter(Mandatory)][string]$EvidenceDirectory,
+    [string]$CredentialFile = 'C:\Users\Marc\.luna-pilot-cred.xml'
+)
+
+$ErrorActionPreference = 'Stop'
+if ($env:COMPUTERNAME -ine 'LH-BART') { throw 'Run only on LH-BART.' }
+$backend = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$frontend = 'C:\Users\Marc\etiket-fe-wt'
+$envFile = 'C:\LunaWEB - Workspace\luna_backend\scripts\luna-env.local'
+$prowin = 'C:\Progress\OpenEdge\bin\prowin.exe'
+$utf8 = [Text.UTF8Encoding]::new($false)
+$root = [IO.Path]::GetFullPath($EvidenceDirectory)
+if ($backend -ine 'C:\Users\Marc\pilots-wt') { throw 'Use the dedicated backend worktree at C:\Users\Marc\pilots-wt.' }
+foreach ($checkout in @($backend, $frontend, 'C:\LunaWEB - Workspace', 'C:\actions-runner')) {
+    if (($root.TrimEnd('\') + '\').StartsWith(($checkout + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'EvidenceDirectory must be outside the worktrees, workspace and runner.'
+    }
+}
+foreach ($file in @($CredentialFile, $envFile, $prowin, (Join-Path $frontend 'package-lock.json'))) {
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Required file missing: $file" }
+}
+if (-not (Test-Path -LiteralPath 'O:\LunaV12' -PathType Container)) { throw 'O:\LunaV12 is not mapped for this user.' }
+$node = (Get-Command node.exe -ErrorAction Stop).Source
+$npm = (Get-Command npm.cmd -ErrorAction Stop).Source
+$backendHead = (& git -C $backend rev-parse --short HEAD)
+if ($LASTEXITCODE -ne 0) { throw 'Could not identify backend HEAD.' }
+$frontendHead = (& git -C $frontend rev-parse --short=7 HEAD)
+if ($LASTEXITCODE -ne 0 -or $frontendHead -ne 'aec6951') { throw 'Expected frontend worktree at aec6951.' }
+if (Test-Path -LiteralPath (Join-Path $backend 'scripts\luna-env.local')) { throw 'Unexpected local env in the pilot worktree.' }
+$credential = Import-Clixml -LiteralPath $CredentialFile
+if ($credential -isnot [PSCredential]) { throw 'Expected a DPAPI-encrypted PSCredential.' }
+$root = (New-Item -ItemType Directory -Path $root -Force).FullName
+$run = (New-Item -ItemType Directory -Path (Join-Path $root ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')))).FullName
+$raw = (New-Item -ItemType Directory -Path (Join-Path $run 'private')).FullName
+$share = (New-Item -ItemType Directory -Path (Join-Path $run 'share')).FullName
+$notes = [Collections.Generic.List[string]]::new()
+$phase = 'setup'
+$outcome = 'failed'
+$server = $null
+$oldDlc = $env:DLC
+$oldWrites = $env:ONTVANGST_PICK_WRITES_ENABLED
+
+function Write-Text([string]$Path, [string]$Value) {
+    [IO.File]::WriteAllText($Path, $Value, $utf8)
+}
+
+function Invoke-LoggedChild([string]$Name, [string]$Script, [string[]]$Options) {
+    $log = Join-Path $raw "$Name.log"
+    & "$PSHOME\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script @Options *> $log
+    if ($LASTEXITCODE -ne 0) { throw "$Name failed (exit $LASTEXITCODE); see $log." }
+}
+
+function Wait-Http([string]$Url, [int]$Seconds, [scriptblock]$Accept) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    do {
+        try {
+            $result = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 10 -MaximumRedirection 0
+            if (& $Accept $result) { return $result.Content }
+        } catch {
+            if ($Url -like '*/web/test' -and $_.Exception -is [Net.WebException] -and
+                $_.Exception.Status -eq [Net.WebExceptionStatus]::ConnectFailure) {
+                throw 'MarcTest connection refused; stopping without retry.'
+            }
+        }
+        Start-Sleep -Seconds 2
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Readiness timed out: $Url"
+}
+
+function Start-Frontend {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    try { $listener.Start(); $port = $listener.LocalEndpoint.Port } finally { $listener.Stop() }
+    if ($port -eq 3000) { throw 'Refusing to use port 3000.' }
+    $oldUrl = $env:API_BASE_URL
+    $oldSecure = $env:AUTH_COOKIE_SECURE
+    try {
+        $env:API_BASE_URL = 'http://localhost:8080/web'
+        $env:AUTH_COOKIE_SECURE = 'false'
+        $proc = Start-Process -FilePath $node -ArgumentList "node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port $port" `
+            -WorkingDirectory $frontend -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $raw 'next.log') `
+            -RedirectStandardError (Join-Path $raw 'next-error.log')
+        return @{ Process = $proc; Url = "http://127.0.0.1:$port" }
+    } finally {
+        $env:API_BASE_URL = $oldUrl
+        $env:AUTH_COOKIE_SECURE = $oldSecure
+    }
+}
+
+function Stop-Frontend($DevServer) {
+    if ($DevServer -and -not $DevServer.Process.HasExited) {
+        & "$env:SystemRoot\System32\taskkill.exe" /PID $DevServer.Process.Id /T /F *> $null
+        if (-not $DevServer.Process.WaitForExit(5000)) { throw 'Could not stop the pilot Next.js process.' }
+    }
+}
+
+$browserDriver = @'
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const cfg = JSON.parse(fs.readFileSync(0, 'utf8'));
+const file = name => path.join(cfg.output, name);
+const write = (name, data) => fs.writeFileSync(file(name), JSON.stringify(data, null, 2));
+let step = 'browser launch';
+const notes = [];
+
+async function launch() {
+  for (const channel of [undefined, 'msedge', 'chrome']) {
+    try { return await chromium.launch({ channel, headless: true, timeout: 15000 }); } catch {}
+  }
+  throw Error('No browser');
+}
+
+(async () => {
+  const browser = await launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(25000);
+    page.setDefaultNavigationTimeout(60000);
+    let loginPost = true;
+    await page.route('**/*', route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin !== cfg.url) return route.abort();
+      if (['GET', 'HEAD'].includes(req.method())) return route.continue();
+      if (loginPost && req.method() === 'POST' && url.pathname === '/login' && req.headers()['next-action']) {
+        loginPost = false;
+        return route.continue();
+      }
+      return route.abort();
+    });
+    step = 'UI login';
+    await page.goto(cfg.url + '/login');
+    await page.getByLabel('Gebruikerskode').fill(cfg.kode);
+    await page.getByLabel('Wachtwoord').fill(cfg.password);
+    await Promise.all([page.waitForURL(url => url.pathname !== '/login'), page.getByRole('button', { name: 'Inloggen', exact: true }).click()]);
+
+    async function read(api) {
+      const response = await context.request.get(cfg.url + '/api/backend/' + api);
+      if (!response.ok()) throw Error('Read API failed');
+      return response.json();
+    }
+    async function writesOff(name) {
+      const config = await read('bestelorder/ontvangst-pick-config');
+      if (config.writesEnabled !== false) throw Error('Writes are not off');
+      write(name, { writesEnabled: false });
+    }
+    async function download(button, name) {
+      await button.waitFor({ state: 'visible' });
+      const [item] = await Promise.all([page.waitForEvent('download'), button.click()]);
+      await item.saveAs(file(name + '.pdf'));
+    }
+    step = 'writes-off before browser checks';
+    await writesOff('writes-off-before.json');
+    const labelProbe = await read('artikel?mode=etiket&artnr=FORM.F6.107.81');
+    if (labelProbe.artnr !== 'FORM.F6.107.81') throw Error('Unexpected label response after backend pilot');
+    write('backend-label-probe.json', { status: 200, artnr: labelProbe.artnr });
+    try {
+      for (const [tag, sku] of [['met', 'FORM.F6.107.81'], ['zonder', 'FORM.F9.116.06']]) {
+        step = 'article and price ' + tag;
+        await page.goto(cfg.url + '/voorraad/' + sku);
+        const article = page.getByRole('button', { name: 'Artikeletiket-PDF', exact: true });
+        await article.waitFor();
+        await page.screenshot({ path: file('ui-artikel-' + tag + '.png') });
+        await download(article, 'nieuw-artikel-' + tag);
+        await download(page.getByRole('button', { name: 'Prijsetiket-PDF', exact: true }), 'nieuw-prijs-' + tag);
+      }
+      step = 'receipt fixture';
+      const boxArticle = await read('artikel?mode=etiket&artnr=' + encodeURIComponent('LOD.15942 3527'));
+      if (boxArticle.artnr !== 'LOD.15942 3527' || boxArticle.dozen !== 1) throw Error('Unexpected box article or box count');
+      await page.goto(cfg.url + '/bestellingen/2169063');
+      const row = page.getByRole('row').filter({ has: page.getByRole('cell', { name: '2000', exact: true }) })
+        .filter({ has: page.getByRole('link', { name: 'LOD.15942 3527', exact: true }) });
+      const box = row.getByRole('button', { name: 'Etiket besteld aantal', exact: true });
+      await box.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: file('ui-ontvangst.png') });
+      await download(box, 'nieuw-doos');
+
+      step = 'shipment fixture';
+      const order = await read('bestelorder/2169063');
+      if (Number(order.levnr) > 0) {
+        await page.goto(cfg.url + '/bestellingen/verzending?levnr=' + order.levnr);
+        const heading = page.getByRole('heading', { name: 'Artikelverzending' });
+        await heading.waitFor();
+        const shipment = page.getByRole('row').filter({ has: page.getByRole('link', { name: '2169063/2000', exact: true }) })
+          .getByRole('button', { name: 'Doosetiket-PDF', exact: true });
+        if (await shipment.count() === 1) {
+          await shipment.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: file('ui-verzending.png') });
+          await download(shipment, 'nieuw-verzending');
+        } else notes.push('No unique existing shipment action for 2169063/2000; no transaction submitted.');
+      } else notes.push('Order response did not expose a supplier; shipment comparison skipped.');
+      notes.push('Article labels use live syspara media; the other article size is not forced.');
+    } finally {
+      const failedStep = step;
+      step = 'writes-off after browser checks';
+        await writesOff('writes-off-after.json');
+        const article = await read('artikel?mode=etiket&artnr=FORM.F6.107.81');
+        if (article.artnr !== 'FORM.F6.107.81') throw Error('Unexpected final label response');
+        write('browser-label-probe.json', { status: 200, artnr: article.artnr });
+      step = failedStep;
+      write('browser-notes.json', notes);
+    }
+  } finally { await browser.close(); }
+})().catch(() => { console.error('Browser evidence failed: ' + step); process.exitCode = 1; });
+'@
+
+function Install-BrowserDriver {
+    $tools = Join-Path $root 'tools'
+    if (-not (Test-Path -LiteralPath (Join-Path $tools 'node_modules\playwright\package.json'))) {
+        & $npm install --prefix $tools --no-save --no-package-lock --no-audit --no-fund playwright@1.57.0 *> (Join-Path $raw 'playwright-install.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Playwright installation failed; see playwright-install.log.' }
+    }
+    $js = Join-Path $tools 'etiket-evidence.cjs'
+    Write-Text $js $browserDriver
+    return $js
+}
+
+function Invoke-Browser([string]$Url, [string]$Driver) {
+    $proc = [Diagnostics.Process]::new()
+    $started = $false
+    try {
+        $proc.StartInfo.FileName = $node
+        $proc.StartInfo.Arguments = '"{0}"' -f $Driver
+        $proc.StartInfo.UseShellExecute = $false
+        $proc.StartInfo.CreateNoWindow = $true
+        $proc.StartInfo.RedirectStandardInput = $true
+        if (-not $proc.Start()) { throw 'Could not start the browser driver.' }
+        $started = $true
+        $payload = @{ output = $raw; url = $Url; kode = $credential.UserName; password = $credential.GetNetworkCredential().Password }
+        try {
+            $data = $utf8.GetBytes(($payload | ConvertTo-Json -Compress))
+            $proc.StandardInput.BaseStream.Write($data, 0, $data.Length)
+        } finally {
+            Remove-Variable payload, data -ErrorAction SilentlyContinue
+            $proc.StandardInput.Close()
+        }
+        if (-not $proc.WaitForExit(300000)) { throw 'Browser evidence timed out after five minutes.' }
+        if ($proc.ExitCode -ne 0) { throw 'Browser evidence failed; partial artifacts remain private.' }
+    } finally {
+        if ($started -and -not $proc.HasExited) { & "$env:SystemRoot\System32\taskkill.exe" /PID $proc.Id /T /F *> $null }
+        $proc.Dispose()
+    }
+}
+
+function Test-CiActive {
+    $null -ne (Get-Process -Name 'Runner.Worker' -ErrorAction SilentlyContinue)
+}
+
+function Wait-CiIdle {
+    $deadline = [DateTime]::UtcNow.AddMinutes(30)
+    $idle = 0
+    do {
+        if (Test-CiActive) { $idle = 0 } else { $idle++ }
+        if ($idle -ge 3) { return }
+        Start-Sleep -Seconds 5
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw 'LH-BART GitHub Actions Runner.Worker did not become idle; no MarcTest redeploy attempted.'
+}
+
+function Get-DeploymentStamp {
+    if (Test-CiActive) { throw 'LH-BART CI worker started during evidence capture; discard this run.' }
+    $section = ''
+    $entries = @()
+    $properties = 'C:\OpenEdge\MarcOepas\conf\openedge.properties'
+    foreach ($line in [IO.File]::ReadLines($properties)) {
+        if ($line -match '^\s*\[([^\]]+)\]\s*$') { $section = $Matches[1] }
+        elseif ($section -eq 'AppServer.Agent.MarcTest' -and $line -match '^\s*PROPATH\s*=\s*(.+)$') {
+            $entries += @($Matches[1] -split ',' | ForEach-Object { $_.Trim().Trim('"').Replace('/', '\').TrimEnd('\') })
+        }
+    }
+    $paths = @($entries | Where-Object { $_ -match '^[A-Za-z]:\\.+\\build$' -and $entries -icontains ($_ -replace 'build$', 'src') })
+    if ($paths.Count -ne 1) { throw 'Cannot identify the deployed MarcTest build.' }
+    $listener = @(Get-NetTCPConnection -LocalPort 8080 -State Listen | Select-Object -ExpandProperty OwningProcess -Unique)
+    if ($listener.Count -ne 1) { throw 'Expected exactly one MarcTest listener.' }
+    $process = Get-Process -Id $listener[0]
+    $parts = @($process.Id, $process.StartTime.ToUniversalTime().Ticks, (Get-FileHash -LiteralPath $properties).Hash)
+    foreach ($name in 'Luna\BusinessLogic\EtiketBE.r','Luna\Web\ArtikelHandler.r','Luna\Web\BestelorderHandler.r') {
+        $expected = (Get-FileHash -LiteralPath (Join-Path $backend "build\$name")).Hash
+        $deployed = Join-Path $paths[0] $name
+        if (-not (Test-Path -LiteralPath $deployed -PathType Leaf) -or (Get-FileHash -LiteralPath $deployed).Hash -cne $expected) {
+            throw "MarcTest build replaced or incomplete: $name. Discard this run."
+        }
+        $parts += $expected
+    }
+    return ($parts -join ':')
+}
+
+function Assert-Deployment([string]$Stamp) {
+    if ((Get-DeploymentStamp) -cne $Stamp) { throw 'MarcTest restarted or changed during evidence capture; discard this run.' }
+}
+
+function Initialize-PdfRenderer {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime, System.Drawing
+    [void][Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
+    [void][Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
+    [void][Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType=WindowsRuntime]
+    [void][Windows.Data.Pdf.PdfPageRenderOptions, Windows.Data.Pdf, ContentType=WindowsRuntime]
+    $script:asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and $_.GetParameters().Count -eq 1 -and
+        $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+    }
+}
+
+function Receive-WinRt($Operation, [type]$ResultType) {
+    $task = $asTask.MakeGenericMethod($ResultType).Invoke($null, @($Operation))
+    if (-not $task.Wait(30000)) { throw 'Windows PDF operation timed out.' }
+    return $task.Result
+}
+
+function Convert-Pdf([string]$Name) {
+    $path = Join-Path $raw "$Name.pdf"
+    $file = Receive-WinRt ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+    $pdf = Receive-WinRt ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+    if ($pdf.PageCount -ne 1) { throw "$Name PDF has $($pdf.PageCount) pages; expected one." }
+    $page = $pdf.GetPage(0)
+    $stream = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
+    try {
+        $size = $page.Size
+        $options = [Windows.Data.Pdf.PdfPageRenderOptions]::new()
+        $options.DestinationWidth = [uint32][Math]::Round($size.Width * 203 / 96)
+        $options.DestinationHeight = [uint32][Math]::Round($size.Height * 203 / 96)
+        $task = [System.WindowsRuntimeSystemExtensions]::AsTask($page.RenderToStreamAsync($stream, $options))
+        if (-not $task.Wait(30000)) { throw 'Windows PDF rendering timed out.' }
+        $source = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream.GetInputStreamAt(0))
+        try {
+            $image = [Drawing.Image]::FromStream($source)
+            try { $image.Save((Join-Path $raw "$Name.png"), [Drawing.Imaging.ImageFormat]::Png) } finally { $image.Dispose() }
+        } finally { $source.Dispose() }
+        return @{ Width = [Math]::Round($size.Width * 25.4 / 96, 2); Height = [Math]::Round($size.Height * 25.4 / 96, 2) }
+    } finally {
+        $stream.Dispose()
+        $page.Dispose()
+    }
+}
+
+function New-Comparison([string]$Mode) {
+    $left = [Drawing.Bitmap]::new((Join-Path $raw "v12-$Mode.png"))
+    try {
+        $right = [Drawing.Bitmap]::new((Join-Path $raw "nieuw-$Mode.png"))
+        try {
+            $gap = 20
+            $top = 36
+            $bitmap = [Drawing.Bitmap]::new(($left.Width + $right.Width + $gap * 3), ([Math]::Max($left.Height, $right.Height) + $top + $gap))
+            try {
+                $drawing = [Drawing.Graphics]::FromImage($bitmap)
+                try {
+                    $drawing.Clear([Drawing.Color]::WhiteSmoke)
+                    $xRight = $left.Width + $gap * 2
+                    $font = [Drawing.Font]::new('Arial', 12)
+                    try {
+                        $drawing.DrawString('Luna V12', $font, [Drawing.Brushes]::Black, $gap, 6)
+                        $drawing.DrawString('Luna Web', $font, [Drawing.Brushes]::Black, $xRight, 6)
+                    } finally { $font.Dispose() }
+                    $drawing.DrawImageUnscaled($left, $gap, $top)
+                    $drawing.DrawImageUnscaled($right, $xRight, $top)
+                    $bitmap.Save((Join-Path $raw "vergelijk-$Mode.png"), [Drawing.Imaging.ImageFormat]::Png)
+                    if ($Mode -eq 'doos') {
+                        # Opaque masks prevent recovery of the customer name and (sub)reference.
+                        $drawing.FillRectangle([Drawing.Brushes]::Black, $gap, $top, $left.Width, [int][Math]::Ceiling($left.Height * 0.38))
+                        $drawing.FillRectangle([Drawing.Brushes]::Black, $xRight, $top, $right.Width, [int][Math]::Ceiling($right.Height * 0.36))
+                    }
+                    $bitmap.Save((Join-Path $share "vergelijk-$Mode.png"), [Drawing.Imaging.ImageFormat]::Png)
+                } finally { $drawing.Dispose() }
+            } finally { $bitmap.Dispose() }
+        } finally { $right.Dispose() }
+    } finally { $left.Dispose() }
+}
+
+function Invoke-V12([string]$Mode) {
+    $printer = 'Bullzip PDF Printer'
+    $settings = Join-Path $env:LOCALAPPDATA "PDF Writer\$printer"
+    if (-not (Test-Path -LiteralPath $settings)) { $null = New-Item -ItemType Directory -Path $settings -Force }
+    $once = Join-Path $settings 'runonce.ini'
+    if (@(Get-ChildItem -LiteralPath $settings -Filter 'runonce*.ini').Count) { throw 'Bullzip already has a pending runonce job.' }
+    if (@(Get-PrintJob -PrinterName $printer).Count) { throw 'Bullzip queue is not empty; refusing to modify per-user settings.' }
+    $pdf = Join-Path $raw "v12-$Mode.pdf"
+    $content = "[PDF Printer]`r`nOutput=$pdf`r`nShowSaveAS=no`r`nShowPDF=no`r`nShowProgress=no`r`nShowProgressFinished=no`r`nConfirmOverwrite=no`r`nSuppressErrors=yes`r`n"
+    $oldPath = $env:PROPATH
+    $proc = $null
+    $ownedSettings = $false
+    try {
+        $stream = [IO.File]::Open($once, [IO.FileMode]::CreateNew)
+        $ownedSettings = $true
+        try {
+            $encoding = [Text.Encoding]::Unicode
+            $bytes = $encoding.GetPreamble() + $encoding.GetBytes($content)
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
+        $env:PROPATH = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include' + $(if ($oldPath) { ",$oldPath" })
+        $args = '-p "{0}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -param "{1};{2}"' -f (Join-Path $PSScriptRoot '7-v12-referentie.p'), $Mode, $printer
+        $proc = Start-Process -FilePath $prowin -ArgumentList $args -PassThru -WorkingDirectory $backend
+        if (-not $proc.WaitForExit(60000)) { throw 'prowin timed out (possibly a desktop dialog or printer/OCX error).' }
+        if ($proc.ExitCode -ne 0) { throw "prowin returned $($proc.ExitCode)." }
+        $deadline = [DateTime]::UtcNow.AddSeconds(20)
+        do {
+            if (Test-Path -LiteralPath $pdf -PathType Leaf) {
+                try {
+                    $ready = [IO.File]::Open($pdf, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+                    try { if ($ready.Length -gt 0) { return } } finally { $ready.Dispose() }
+                } catch [IO.IOException] {}
+            }
+            Start-Sleep -Seconds 1
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw 'Bullzip did not create a complete PDF.'
+    } finally {
+        if ($proc) {
+            if (-not $proc.HasExited) { $proc.Kill(); $null = $proc.WaitForExit(5000) }
+            $proc.Dispose()
+        }
+        try {
+            if ($ownedSettings -and (Test-Path -LiteralPath $once) -and [IO.File]::ReadAllText($once) -ceq $content) {
+                Remove-Item -LiteralPath $once
+            }
+        } finally { $env:PROPATH = $oldPath }
+    }
+}
+
+try {
+    Initialize-PdfRenderer
+    if (-not (Get-Printer -Name 'Bullzip PDF Printer' -ErrorAction SilentlyContinue)) { throw 'Bullzip PDF Printer is not installed.' }
+    $env:DLC = 'C:\Progress\OpenEdge'
+    $env:ONTVANGST_PICK_WRITES_ENABLED = 'false'
+    $phase = 'frontend dependencies'
+    Push-Location -LiteralPath $frontend
+    try {
+        $npmProcesses = @(Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -match 'npm-cli\.js"?\s+ci(?:\s|$)' })
+        if ($npmProcesses.Count) { throw 'An npm ci process is still running. Let it finish before retrying; no redeploy attempted.' }
+        & $npm ls --depth=0 *> (Join-Path $raw 'npm-ls.log')
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath 'node_modules\next\dist\bin\next')) {
+            & $npm ci --no-audit --no-fund *> (Join-Path $raw 'npm-ci.log')
+            if ($LASTEXITCODE -ne 0) { throw 'npm ci failed; see npm-ci.log.' }
+        }
+    } finally { Pop-Location }
+    $driver = Install-BrowserDriver
+
+    $phase = 'backend compile'
+    Invoke-LoggedChild 'compile' (Join-Path $backend 'scripts\compile.ps1') @('-BackendRoot', $backend)
+    $phase = 'wait for CI, then deploy'
+    Wait-CiIdle
+    if (Test-CiActive) { throw 'CI worker acquired LH-BART just before restart; no redeploy attempted.' }
+    Invoke-LoggedChild 'restart' (Join-Path $backend 'scripts\RestartMarcDev.ps1') @('-BuildPath', (Join-Path $backend 'build'), '-EnvFile', $envFile)
+    $stamp = Get-DeploymentStamp
+    $ready = Wait-Http 'http://127.0.0.1:8080/web/test' 60 {
+        param($Response)
+        $candidate = $Response.Content | ConvertFrom-Json
+        $candidate.database -ceq 'LunaNew' -and $candidate.databaseConnected -is [bool] -and $candidate.databaseConnected
+    }
+    Write-Text (Join-Path $raw 'marctest-ready.json') $ready
+
+    $phase = 'backend read-only pilot'
+    $api = Join-Path $raw 'api'
+    Invoke-LoggedChild 'read-only' (Join-Path $PSScriptRoot 'Run-EtikettenReadOnly.ps1') @(
+        '-RecupelArtnr', 'FORM.F6.107.81', '-ZonderRecupelArtnr', 'FORM.F9.116.06', '-Ordnr', '2169063', '-Lijnnr', '2000',
+        '-CredentialFile', $CredentialFile, '-EvidenceDirectory', $api)
+    Assert-Deployment $stamp
+    $r = Get-Content -LiteralPath (Join-Path $api 'artikel-met-recupel.json') -Raw | ConvertFrom-Json
+    $z = Get-Content -LiteralPath (Join-Path $api 'artikel-zonder-recupel.json') -Raw | ConvertFrom-Json
+    $order = Get-Content -LiteralPath (Join-Path $api 'bestelregel-etiket.json') -Raw | ConvertFrom-Json
+    if ($null -eq $z.recupelIncl -or [decimal]$r.totaalIncl -ne 481.59 -or [decimal]$r.recupelIncl -ne 0.01 -or
+        [decimal]$z.totaalIncl -ne 73.81 -or [decimal]$z.recupelIncl -ne 0 -or $order.bonnr -ne 2177618) {
+        throw 'Live label fixture values changed; check private API evidence before proceeding.'
+    }
+    $notes.Add('Backend: three HTTP 200 label GETs, writes off, empty snapshot diff; totals 481.59 and 73.81.')
+
+    $phase = 'browser capture'
+    $server = Start-Frontend
+    $null = Wait-Http "$($server.Url)/login" 120 { param($Response) $Response.StatusCode -eq 200 }
+    try { Invoke-Browser $server.Url $driver } finally { Stop-Frontend $server; $server = $null }
+    Assert-Deployment $stamp
+    foreach ($note in (Get-Content -LiteralPath (Join-Path $raw 'browser-notes.json') -Raw | ConvertFrom-Json)) { $notes.Add($note) }
+    $notes.Add('Browser: authenticated article label HTTP 200 after capture; writes off before and after. Browser login is outside the snapshot window.')
+    Write-Host 'MarcTest evidence complete; no subsequent phase uses PASOE. MarcTest remains running with writes off.'
+
+    $phase = 'V12 PDFs and comparisons'
+    foreach ($mode in 'artikel-met', 'artikel-zonder', 'prijs-met', 'prijs-zonder', 'doos') {
+        $web = Convert-Pdf "nieuw-$mode"
+        try {
+            Invoke-V12 $mode
+            $v12 = Convert-Pdf "v12-$mode"
+            $notes.Add("$mode media (mm): V12 $($v12.Width) x $($v12.Height), web $($web.Width) x $($web.Height).")
+            if ([Math]::Abs($v12.Width - $web.Width) -gt 1 -or [Math]::Abs($v12.Height - $web.Height) -gt 1) {
+                $notes.Add("${mode}: Bullzip remapped or rotated the page. DYMO preview/Microsoft Print to PDF require interactive capture; mode skipped.")
+                continue
+            }
+            New-Comparison $mode
+        } catch {
+            if ($_.Exception.Message -match 'pending runonce|queue is not empty') { throw }
+            $notes.Add("${mode}: $($_.Exception.Message) No manual-click fallback was attempted.")
+            if ($_.Exception.Message -match '^prowin |^Bullzip did not') { break }
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $raw 'nieuw-verzending.pdf')) { $null = Convert-Pdf 'nieuw-verzending' }
+    $count = @(Get-ChildItem -LiteralPath $share -Filter 'vergelijk-*.png').Count
+    if ($count -ne 5) { throw "Only $count of 5 same-media comparisons rendered; review manifest before any PR." }
+    $outcome = 'captured; review clipping, fonts and privacy before sharing'
+} catch {
+    $notes.Add("Failed during ${phase}: $($_.Exception.Message)")
+    throw
+} finally {
+    Stop-Frontend $server
+    $env:DLC = $oldDlc
+    $env:ONTVANGST_PICK_WRITES_ENABLED = $oldWrites
+    $manifest = [ordered]@{
+        status = $outcome; backend = $backendHead; frontend = $frontendHead; notes = $notes.ToArray()
+        files = @(Get-ChildItem -LiteralPath $run -Recurse -File | ForEach-Object { $_.FullName.Substring($run.Length + 1) })
+    }
+    Write-Text (Join-Path $run 'manifest.json') ($manifest | ConvertTo-Json -Depth 4)
+    Write-Host "Evidence: $run"
+    $notes | ForEach-Object { Write-Host $_ }
+    Write-Host $outcome
+}
