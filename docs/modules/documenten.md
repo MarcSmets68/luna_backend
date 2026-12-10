@@ -30,10 +30,16 @@ standaard uit van de opgeslagen document-/klantvlag of het bedrijfsprofiel.
 Bon, pakbon, proforma en leveranciersbestelling gebruiken de bestaande
 `sysprint.swPrijs` als die aanwezig en bekend is. De optie 'zonder' laat de
 gestructureerde prijsvelden helemaal weg, maar redigeert geen vrije tekst.
-De optie 'inclusief-btw' toont alleen het bestaande incl.-btw-koptotaal;
-regelprijzen blijven zoals opgeslagen. Er wordt niet herberekend met
-actuele tarieven: open documenten kunnen nog niet-geactualiseerde
-bedragen bevatten en worden als niet definitief aangeduid.
+De optie 'inclusief-btw' toont alleen het incl.-btw-totaal. Regelprijzen en
+regelbedragen blijven zoals opgeslagen. Voor open orderbevestigingen
+berekent LunaWeb de totalen in geheugen zoals V12 `LstBon.p` voor
+Standaard/Netto: het telt de opgeslagen regelbedragen en Recupel op,
+past de bonkorting toe op de regelbasis en rondt BTW af per BTW-code
+volgens het BTW-regime. Regelkorting en `meer_min` worden niet opnieuw
+toegepast op het reeds opgeslagen regelbedrag. Netto is na bonkorting
+en exclusief Recupel. De berekening schrijft niet naar de bon.
+Afgesloten orderbevestigingen en andere documenten blijven opgeslagen
+totalen gebruiken. Open documenten worden als niet definitief aangeduid.
 
 **Ontbrekende V12-layouts uit de contractanalyse:**
 - Orderbevestiging: `bon-kort (prijs)`, `bon-zonder-kort (prijs)`,

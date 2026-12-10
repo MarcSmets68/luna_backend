@@ -142,6 +142,16 @@ vereist onmiddellijk controle van MarcTest en de writeflag door de operator.
    deploy de afgesproken build terug vanuit de aparte main-worktree;
    controleer opnieuw `/web/test`.
 
+### Open orderbevestigingen: bewijs vóór en na
+
+`Run-OpenBonTotalsProof.ps1 -ExclusiveMarcTestWindow` bewaart de JSON en
+PDF voor de drie orderfixtures eerst op de draaiende main, en daarna op
+de kandidaat. De pilot gebruikt de overige fixtures van `run3` voor de
+25-tabellensnapshot per bon, vereist een lege `diff.txt` en zet main
+terug, ook als een controle faalt. Handler38 moet al aanwezig zijn. Bewaar
+de uitvoer onder `C:\Users\Marc\docs-bewijs\open-bon-totalen` privé. Een
+herhaling kiest een nieuwe map met suffix en behoudt de vorige logs.
+
 ### Afgesproken eindrun (run5, één Local Hands-opdracht)
 
 Wacht tot de labels-test en andere MarcTest-operators het venster hebben
