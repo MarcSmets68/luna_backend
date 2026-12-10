@@ -405,12 +405,12 @@ function New-Comparison([string]$Mode) {
     } finally { $left.Dispose() }
 }
 
-function New-V12Launch([string]$Name, [string]$Executable, [string]$Parameters, [string]$Program) {
+function New-V12Launch([string]$Name, [string]$Executable, [string]$Parameters, [string]$Program, [string]$Ini) {
     $clientLog = Join-Path $raw "v12-$Name.lg"
     $temp = (New-Item -ItemType Directory -Path (Join-Path $v12Temp $Name)).FullName
     $arguments = '-mmax 6192 -cpinternal ISO8859-15 -cpstream ISO8859-15 -s 2500 -d dmy -E -T "{0}" -p "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -clientlog "{2}" -logginglevel 4 -logentrytypes 4GLMessages,4GLTrace' -f
         $temp, $Program, $clientLog
-    if ($Name -ne 'compile') { $arguments = ('-basekey INI -ininame "{0}" ' -f $v12Ini) + $arguments }
+    if ($Ini) { $arguments = ('-basekey INI -ininame "{0}" ' -f $Ini) + $arguments }
     if ($Parameters) { $arguments += $Parameters }
     $launch = [pscustomobject]@{
         mode = $Name; executable = $Executable; arguments = $arguments; pid = $null
@@ -429,7 +429,8 @@ function Write-V12LogTail([string]$Path) {
 }
 
 function Write-V12StartupDiagnostics($Launch) {
-    Write-Host ("V12 {0}: {1}; exit code: {2}" -f $Launch.mode, $Launch.status, $Launch.exitCode)
+    $code = if ($null -eq $Launch.exitCode) { 'unavailable' } else { $Launch.exitCode }
+    Write-Host ("V12 {0}: {1}; exit code: {2}" -f $Launch.mode, $Launch.status, $code)
     Write-Host ('"{0}" {1}' -f $Launch.executable, $Launch.arguments)
     Write-V12LogTail $Launch.clientLog
     $logs = @(Get-ChildItem -LiteralPath $Launch.temp -File | Where-Object {
@@ -469,7 +470,8 @@ function Invoke-V12Batch($launch, [string]$SuccessMarker) {
         }
         $launch.exitCode = $proc.ExitCode
         $launch.status = 'failed'
-        if ($launch.exitCode -ne 0 -or -not (Test-Path -LiteralPath $report -PathType Leaf) -or
+        if (($null -ne $launch.exitCode -and $launch.exitCode -ne 0) -or
+            -not (Test-Path -LiteralPath $report -PathType Leaf) -or
             -not (Select-String -LiteralPath $report -Pattern ('^{0}$' -f $SuccessMarker) -Quiet)) {
             throw "V12 $($launch.mode) failed; no label GUI was launched."
         }
@@ -493,7 +495,8 @@ function Invoke-V12Batch($launch, [string]$SuccessMarker) {
 }
 
 function Initialize-V12Rcode {
-    $compiler = Join-Path $env:DLC 'bin\prowin.exe'
+    $compilerDlc = $env:DLC
+    $compiler = Join-Path $compilerDlc 'bin\prowin.exe'
     $batch = Join-Path $v12Dlc 'bin\_progres.exe'
     if (-not (Test-Path -LiteralPath $batch -PathType Leaf)) { $batch = $prowin }
     foreach ($exe in $compiler, $batch) {
@@ -515,8 +518,24 @@ function Initialize-V12Rcode {
     }
     $env:DLC = $v12Dlc
     $env:LUNA_V12_REFERENCE_DRIVER = Join-Path $v12Rcode '7-v12-referentie.r'
-    $preflight = New-V12Launch 'preflight' $batch ' -param v12-load-check' (Join-Path $v12Rcode '7-v12-launch.r')
-    Invoke-V12Batch $preflight 'V12_PREFLIGHT_OK'
+    $launcher = Join-Path $v12Rcode '7-v12-launch.r'
+    $preflight = New-V12Launch 'preflight' $batch ' -param v12-load-check' $launcher $v12Ini
+    try {
+        Invoke-V12Batch $preflight 'V12_PREFLIGHT_OK'
+    } catch {
+        $diagnostics = @(Get-ChildItem -LiteralPath $raw -File -Filter 'v12-preflight*')
+        if ($preflight.status -ne 'failed' -or -not $diagnostics.Count -or
+            -not (Select-String -LiteralPath $diagnostics.FullName -Pattern '\(2888\)|(?:load|RCODE-INFO) 2888:' -Quiet)) { throw }
+
+        $message = 'V12 32-bit preflight rejected the r-code version (OpenEdge 2888); trying the licensed 64-bit GUI with source.'
+        $notes.Add($message)
+        Write-Host $message
+        $env:DLC = $compilerDlc
+        $env:PROPATH = $v12LegacyPath
+        $env:LUNA_V12_REFERENCE_DRIVER = Join-Path $PSScriptRoot '7-v12-referentie.p'
+        return [pscustomobject]@{ Executable = $compiler; Program = (Join-Path $PSScriptRoot '7-v12-launch.p'); Ini = $null }
+    }
+    return [pscustomobject]@{ Executable = $prowin; Program = $launcher; Ini = $v12Ini }
 }
 
 function Save-V12TimeoutCapture([Diagnostics.Process]$Process, [string]$Mode) {
@@ -537,7 +556,7 @@ function Save-V12TimeoutCapture([Diagnostics.Process]$Process, [string]$Mode) {
     }
 }
 
-function Invoke-V12([string]$Mode) {
+function Invoke-V12([string]$Mode, $Client) {
     $printer = 'Bullzip PDF Printer'
     $settings = Join-Path $env:LOCALAPPDATA "PDF Writer\$printer"
     if (-not (Test-Path -LiteralPath $settings)) { $null = New-Item -ItemType Directory -Path $settings -Force }
@@ -548,7 +567,7 @@ function Invoke-V12([string]$Mode) {
     $content = "[PDF Printer]`r`nOutput=$pdf`r`nShowSaveAS=no`r`nShowPDF=no`r`nShowProgress=no`r`nShowProgressFinished=no`r`nConfirmOverwrite=no`r`nSuppressErrors=yes`r`n"
     $proc = $null
     $ownedSettings = $false
-    $launch = New-V12Launch $Mode $prowin (' -param "{0};{1}"' -f $Mode, $printer) (Join-Path $v12Rcode '7-v12-launch.r')
+    $launch = New-V12Launch $Mode $Client.Executable (' -param "{0};{1}"' -f $Mode, $printer) $Client.Program $Client.Ini
     try {
         $stream = [IO.File]::Open($once, [IO.FileMode]::CreateNew)
         $ownedSettings = $true
@@ -563,11 +582,11 @@ function Invoke-V12([string]$Mode) {
         if (-not $proc.WaitForExit(70000)) {
             $launch.status = 'timed out'
             try { Save-V12TimeoutCapture $proc $Mode } catch { $notes.Add("${Mode}: PrintWindow diagnostics failed: $($_.Exception.Message)") }
-            throw "prowin32 timed out (PID $($proc.Id)); see private timeout captures and logs."
+            throw "V12 client timed out (PID $($proc.Id)); see private timeout captures and logs."
         }
         $launch.exitCode = $proc.ExitCode
         $launch.status = 'failed'
-        if ($launch.exitCode -ne 0) { throw "prowin32 returned $($launch.exitCode)." }
+        if ($null -ne $launch.exitCode -and $launch.exitCode -ne 0) { throw "V12 client returned $($launch.exitCode)." }
         $deadline = [DateTime]::UtcNow.AddSeconds(15)
         do {
             if (Test-Path -LiteralPath $pdf -PathType Leaf) {
@@ -668,13 +687,14 @@ try {
     $v12Temp = (New-Item -ItemType Directory -Path (Join-Path 'C:\TEMP' "LunaLabel-$([guid]::NewGuid())")).FullName
     $oldV12Path = $env:PROPATH
     $v12Rcode = Join-Path $v12Temp 'rcode'
-    $env:PROPATH = "$v12Rcode,O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include"
-    Initialize-V12Rcode
+    $v12LegacyPath = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
+    $env:PROPATH = "$v12Rcode,$v12LegacyPath"
+    $v12Client = Initialize-V12Rcode
     $phase = 'V12 PDFs and comparisons'
     foreach ($mode in $modes) {
         $web = Convert-Pdf "nieuw-$mode" $webRaw
         try {
-            Invoke-V12 $mode
+            Invoke-V12 $mode $v12Client
             $v12 = Convert-Pdf "v12-$mode"
             $notes.Add("$mode media (mm): V12 $($v12.Width) x $($v12.Height), web $($web.Width) x $($web.Height).")
             if ([Math]::Abs($v12.Width - $web.Width) -gt 1 -or [Math]::Abs($v12.Height - $web.Height) -gt 1) {
@@ -685,7 +705,7 @@ try {
         } catch {
             if ($_.Exception.Message -match 'pending runonce|queue is not empty') { throw }
             $notes.Add("${mode}: $($_.Exception.Message) No manual-click fallback was attempted.")
-            if ($_.Exception.Message -match '^prowin32 |^Bullzip did not') { break }
+            if ($_.Exception.Message -match '^V12 client |^Bullzip did not') { break }
         }
     }
     if (Test-Path -LiteralPath (Join-Path $webRaw 'nieuw-verzending.pdf')) { $null = Convert-Pdf 'nieuw-verzending' $webRaw }

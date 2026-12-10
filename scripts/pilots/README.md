@@ -171,9 +171,11 @@ ontbrekende r-code vanuit bron naar een tijdelijke map, nooit naar `O:\LunaV12`.
 Beide stappen gebruiken LunaNew op poort 4500 en ISO8859-15. De runner toont
 beide OpenEdge-versies. De 32-bit batchclient moet de nieuwe launcher en
 driver daadwerkelijk kunnen laden en de r-code van de afhankelijkheden
-kunnen lezen. Bij een incompatibiliteit stopt de runner vóór de labelstarts.
-Na die preflight gebruikt hij `prowin32.exe` zonder
-`-b`; `VsPrint8.w` gebruikt een Windows ActiveX-printcontrol en zijn
+kunnen lezen. Bij OpenEdge-fout 2888 (verkeerde r-codeversie) probeert de
+runner in dezelfde uitvoering de broncode via de 64-bit `prowin.exe`.
+Andere preflightfouten stoppen de run vóór de labelstarts. Bij een geslaagde
+32-bit preflight gebruikt hij `prowin32.exe`. Beide labelclients draaien
+zonder `-b`; `VsPrint8.w` gebruikt een Windows ActiveX-printcontrol en zijn
 `VsPrint8.wrx`. Bij een timeout bewaart de automatische runner per
 zichtbaar venster van zijn eigen V12-proces een PrintWindow-poging onder
 `private\v12-*-timeout-*`, voordat hij dat proces stopt.
