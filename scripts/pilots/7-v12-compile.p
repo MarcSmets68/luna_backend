@@ -27,6 +27,7 @@ DO i = 1 TO 9:
     cPath = ENTRY(i, "7-v12-launch.p,7-v12-referentie.p,Lijst/LstEtiket.p,Lijst/LstEtiket2.p,Lijst/LstPrijsEtiket.w,VsPrint8.w,MaakEan.p,CheckCAPS.p,Titel.p").
     cTarget = IF cPath BEGINS "Lijst/" THEN cRcode + "/Lijst" ELSE cRcode.
     IF i LE 2 THEN cFile = cSource + "/" + cPath.
+    ELSE IF cPath EQ "VsPrint8.w" THEN cFile = cRcode + "/" + cPath.
     ELSE DO:
         cExisting = SEARCH(SUBSTRING(cPath, 1, LENGTH(cPath) - 1) + "r").
         IF cExisting NE ? THEN DO:

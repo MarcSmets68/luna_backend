@@ -67,9 +67,9 @@ IF NUM-ENTRIES(SESSION:PARAMETER, ";") NE 2 THEN
 ASSIGN
     cMode = ENTRY(1, SESSION:PARAMETER, ";")
     cPrinter = ENTRY(2, SESSION:PARAMETER, ";")
-    lPreview = cPrinter EQ "DYMO LabelWriter 450".
+    lPreview = TRUE.
 IF LOOKUP(cMode, "artikel-met,artikel-zonder,prijs-met,prijs-zonder,doos") EQ 0
-    OR (NOT lPreview AND LOOKUP(cPrinter, "Bullzip PDF Printer,Microsoft Print to PDF") EQ 0)
+    OR cPrinter NE "DYMO LabelWriter 450"
     OR LOOKUP(cPrinter, SESSION:GET-PRINTERS()) EQ 0 THEN
     UNDO, THROW NEW Progress.Lang.AppError("Unknown reference mode or unavailable printer.").
 

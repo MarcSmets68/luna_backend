@@ -365,11 +365,41 @@ function Convert-Pdf([string]$Name, [string]$SourceDirectory = $raw) {
             $image = [Drawing.Image]::FromStream($source)
             try { $image.Save((Join-Path $raw "$Name.png"), [Drawing.Imaging.ImageFormat]::Png) } finally { $image.Dispose() }
         } finally { $source.Dispose() }
-        return @{ Width = [Math]::Round($size.Width * 25.4 / 96, 2); Height = [Math]::Round($size.Height * 25.4 / 96, 2) }
+        return @{
+            Width = [Math]::Round($size.Width * 25.4 / 96, 2); Height = [Math]::Round($size.Height * 25.4 / 96, 2)
+            PixelWidth = $options.DestinationWidth; PixelHeight = $options.DestinationHeight
+        }
     } finally {
         $stream.Dispose()
         $page.Dispose()
     }
+}
+
+function Convert-V12Preview([string]$Mode, $Web) {
+    $path = Join-Path $raw "v12-$Mode.emf"
+    $size = @(Get-Content -LiteralPath "$path.txt")
+    if ($size.Count -ne 2 -or $size[0] -notmatch '^[1-9][0-9]*$' -or $size[1] -notmatch '^[1-9][0-9]*$') {
+        throw 'VSPrinter returned invalid page dimensions.'
+    }
+    $width = [Math]::Round([int]$size[0] * 25.4 / 1440, 2)
+    $height = [Math]::Round([int]$size[1] * 25.4 / 1440, 2)
+    $notes.Add("$Mode media (mm): V12 $width x $height, web $($Web.Width) x $($Web.Height).")
+    if ([Math]::Abs($width - $Web.Width) -gt 1 -or [Math]::Abs($height - $Web.Height) -gt 1) {
+        throw 'V12 preview media does not match the web PDF; the native EMF remains in private evidence.'
+    }
+    $picture = [Drawing.Imaging.Metafile]::new($path)
+    try {
+        $bitmap = [Drawing.Bitmap]::new([int]$Web.PixelWidth, [int]$Web.PixelHeight)
+        try {
+            $bitmap.SetResolution(203, 203)
+            $drawing = [Drawing.Graphics]::FromImage($bitmap)
+            try {
+                $drawing.Clear([Drawing.Color]::White)
+                $drawing.DrawImage($picture, [Drawing.Rectangle]::new(0, 0, $bitmap.Width, $bitmap.Height))
+            } finally { $drawing.Dispose() }
+            $bitmap.Save((Join-Path $raw "v12-$Mode.png"), [Drawing.Imaging.ImageFormat]::Png)
+        } finally { $bitmap.Dispose() }
+    } finally { $picture.Dispose() }
 }
 
 function New-Comparison([string]$Mode) {
@@ -498,6 +528,24 @@ function Invoke-V12Batch($launch, [string]$SuccessMarker) {
     }
 }
 
+function Stage-V12Preview {
+    $bytes = [Text.Encoding]::GetEncoding(28591)
+    $source = [IO.File]::ReadAllText('O:\LunaV12\Lijst\VsPrint8.w', $bytes)
+    $endDoc = [regex]'(?ims)(^PROCEDURE Proc_EndDoc[ \t]*:[^\r\n]*\r?\n(?:(?!^[ \t]*END PROCEDURE\.).)*?^[ \t]*NO-RETURN-VALUE chOcxPrt:ENDDOC\(\)\.)'
+    if ($endDoc.Matches($source).Count -ne 1) { throw 'Could not identify the native VsPrint8 Proc_EndDoc capture point.' }
+    $hook = @'
+
+IF plPreview AND OS-GETENV("LUNA_V12_PREVIEW_PATH") NE ? THEN DO:
+    RUN SavePilotPreview (INPUT OS-GETENV("LUNA_V12_PREVIEW_PATH")).
+    RUN disable_UI.
+    RETURN.
+END.
+'@
+    $adapter = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '7-v12-preview.i'), $bytes)
+    $staged = $endDoc.Replace($source, ('$1' + $hook + "$([Environment]::NewLine)"), 1)
+    [IO.File]::WriteAllText((Join-Path $v12Rcode 'VsPrint8.w'), ($staged + [Environment]::NewLine + $adapter), $bytes)
+}
+
 function Initialize-V12Rcode {
     $compilerDlc = $env:DLC
     $compiler = Join-Path $compilerDlc 'bin\prowin.exe'
@@ -511,11 +559,12 @@ function Initialize-V12Rcode {
         Write-Host $message
     }
     $null = New-Item -ItemType Directory -Path (Join-Path $v12Rcode 'Lijst') -Force
+    Stage-V12Preview
     $compileParams = ' -param "{0};{1}"' -f $PSScriptRoot, $v12Rcode
     $compile = New-V12Launch 'compile' $compiler $compileParams (Join-Path $PSScriptRoot '7-v12-compile.p')
     Invoke-V12Batch $compile 'V12_COMPILE_OK'
 
-    foreach ($file in '7-v12-launch.r', '7-v12-referentie.r') {
+    foreach ($file in '7-v12-launch.r', '7-v12-referentie.r', 'VsPrint8.r') {
         if (-not (Test-Path -LiteralPath (Join-Path $v12Rcode $file) -PathType Leaf)) {
             throw "V12 compiler did not create $file."
         }
@@ -535,7 +584,6 @@ function Initialize-V12Rcode {
         $notes.Add($message)
         Write-Host $message
         $env:DLC = $compilerDlc
-        $env:PROPATH = $v12LegacyPath
         $env:LUNA_V12_REFERENCE_DRIVER = Join-Path $PSScriptRoot '7-v12-referentie.p'
         return [pscustomobject]@{ Executable = $compiler; Program = (Join-Path $PSScriptRoot '7-v12-launch.p'); Ini = $null }
     }
@@ -560,35 +608,13 @@ function Save-V12TimeoutCapture([Diagnostics.Process]$Process, [string]$Mode) {
     }
 }
 
-function Save-V12PrintQueue([string]$Printer, [string]$Mode, [string]$Stage) {
-    $jobs = @(Get-PrintJob -PrinterName $Printer | Select-Object Id, JobStatus, SubmittedTime)
-    $snapshot = [pscustomobject]@{ printer = $Printer; observedUtc = [DateTime]::UtcNow; jobs = $jobs }
-    Write-Text (Join-Path $raw "v12-$Mode-queue-$Stage.json") ($snapshot | ConvertTo-Json -Depth 4)
-    Write-Host "V12 ${Mode}: Bullzip queue $Stage has $($jobs.Count) job(s)."
-    return $jobs.Count
-}
-
 function Invoke-V12([string]$Mode, $Client) {
-    $printer = 'Bullzip PDF Printer'
-    if ((Save-V12PrintQueue $printer $Mode 'before') -gt 0) { throw 'Bullzip queue is not empty; refusing to modify per-user settings.' }
-    $settings = Join-Path $env:LOCALAPPDATA "PDF Writer\$printer"
-    if (-not (Test-Path -LiteralPath $settings)) { $null = New-Item -ItemType Directory -Path $settings -Force }
-    $once = Join-Path $settings 'runonce.ini'
-    if (@(Get-ChildItem -LiteralPath $settings -Filter 'runonce*.ini').Count) { throw 'Bullzip already has a pending runonce job.' }
-    $pdf = Join-Path $raw "v12-$Mode.pdf"
-    $statusFile = Join-Path $raw "v12-$Mode-bullzip-status.ini"
-    $content = "[PDF Printer]`r`nOutput=$pdf`r`nShowSaveAS=never`r`nShowSettings=never`r`nShowPDF=no`r`nShowProgress=no`r`nShowProgressFinished=no`r`nConfirmOverwrite=no`r`nSuppressErrors=yes`r`nStatusFile=$statusFile`r`n"
+    $path = Join-Path $raw "v12-$Mode.emf"
+    $previousPath = $env:LUNA_V12_PREVIEW_PATH
     $proc = $null
-    $ownedSettings = $false
-    $launch = New-V12Launch $Mode $Client.Executable (' -param "{0};{1}"' -f $Mode, $printer) $Client.Program $Client.Ini
+    $launch = New-V12Launch $Mode $Client.Executable (' -param "{0};DYMO LabelWriter 450"' -f $Mode) $Client.Program $Client.Ini
     try {
-        $stream = [IO.File]::Open($once, [IO.FileMode]::CreateNew)
-        $ownedSettings = $true
-        try {
-            $encoding = [Text.Encoding]::Unicode
-            $bytes = $encoding.GetPreamble() + $encoding.GetBytes($content)
-            $stream.Write($bytes, 0, $bytes.Length)
-        } finally { $stream.Dispose() }
+        $env:LUNA_V12_PREVIEW_PATH = $path
         $proc = Start-Process -FilePath $launch.executable -ArgumentList $launch.arguments -PassThru -WorkingDirectory $backend
         $launch.pid = $proc.Id
         $launch.status = 'running'
@@ -599,21 +625,13 @@ function Invoke-V12([string]$Mode, $Client) {
         }
         $launch.exitCode = $proc.ExitCode
         $launch.status = 'failed'
-        try { $null = Save-V12PrintQueue $printer $Mode 'after-client' }
-        catch { $notes.Add("${Mode}: could not sample Bullzip queue after client exit: $($_.Exception.Message)") }
         if ($null -ne $launch.exitCode -and $launch.exitCode -ne 0) { throw "V12 client returned $($launch.exitCode)." }
-        $deadline = [DateTime]::UtcNow.AddSeconds(15)
-        do {
-            if (Test-Path -LiteralPath $pdf -PathType Leaf) {
-                try {
-                    $ready = [IO.File]::Open($pdf, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
-                    try { if ($ready.Length -gt 0) { $launch.status = 'passed'; return } } finally { $ready.Dispose() }
-                } catch [IO.IOException] {}
-            }
-            Start-Sleep -Seconds 1
-        } while ([DateTime]::UtcNow -lt $deadline)
-        throw 'Bullzip did not create a complete PDF.'
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or -not (Test-Path -LiteralPath "$path.txt" -PathType Leaf)) {
+            throw 'VSPrinter did not export the preview and its native page dimensions.'
+        }
+        $launch.status = 'passed'
     } finally {
+        $env:LUNA_V12_PREVIEW_PATH = $previousPath
         try {
             if ($proc) {
                 try {
@@ -622,23 +640,7 @@ function Invoke-V12([string]$Mode, $Client) {
                 } finally { $proc.Dispose() }
             }
         } finally {
-            try {
-                try { $null = Save-V12PrintQueue $printer $Mode 'after' }
-                catch { $notes.Add("${Mode}: could not sample Bullzip queue at end of case: $($_.Exception.Message)") }
-                if ($ownedSettings) {
-                    if (Test-Path -LiteralPath $once) {
-                        Write-Host "V12 ${Mode}: Bullzip runonce.ini still exists at $once."
-                        if ([IO.File]::ReadAllText($once) -ceq $content) { Remove-Item -LiteralPath $once }
-                    } else {
-                        Write-Host "V12 ${Mode}: Bullzip runonce.ini no longer exists at $once."
-                    }
-                }
-            } finally {
-                if ($launch.status -ne 'passed') {
-                    Write-V12StartupDiagnostics $launch
-                    Write-V12LogTail $statusFile
-                }
-            }
+            if ($launch.status -ne 'passed') { Write-V12StartupDiagnostics $launch }
         }
     }
 }
@@ -701,7 +703,7 @@ function Invoke-MarcTestEvidence {
 
 try {
     Initialize-PdfRenderer
-    if (-not (Get-Printer -Name 'Bullzip PDF Printer' -ErrorAction SilentlyContinue)) { throw 'Bullzip PDF Printer is not installed.' }
+    if (-not (Get-Printer -Name 'DYMO LabelWriter 450' -ErrorAction SilentlyContinue)) { throw 'DYMO LabelWriter 450 is not installed; V12 preview needs its paper settings.' }
     $env:DLC = 'C:\Progress\OpenEdge'
     if ($resume) {
         $notes.Add('V12-only resume: reusing captured browser PDFs; no PASOE, browser or authentication steps run.')
@@ -715,22 +717,15 @@ try {
     $v12LegacyPath = 'O:\LunaV12,O:\LunaV12\Lijst,O:\LunaV12\Include'
     $env:PROPATH = "$v12Rcode,$v12LegacyPath"
     $v12Client = Initialize-V12Rcode
-    $phase = 'V12 PDFs and comparisons'
+    $phase = 'V12 previews and comparisons'
     foreach ($mode in $modes) {
-        $web = Convert-Pdf "nieuw-$mode" $webRaw
         try {
             Invoke-V12 $mode $v12Client
-            $v12 = Convert-Pdf "v12-$mode"
-            $notes.Add("$mode media (mm): V12 $($v12.Width) x $($v12.Height), web $($web.Width) x $($web.Height).")
-            if ([Math]::Abs($v12.Width - $web.Width) -gt 1 -or [Math]::Abs($v12.Height - $web.Height) -gt 1) {
-                $notes.Add("${mode}: Bullzip remapped or rotated the page. DYMO preview/Microsoft Print to PDF require interactive capture; mode skipped.")
-                continue
-            }
+            $web = Convert-Pdf "nieuw-$mode" $webRaw
+            Convert-V12Preview $mode $web
             New-Comparison $mode
         } catch {
-            if ($_.Exception.Message -match 'pending runonce|queue is not empty') { throw }
-            $notes.Add("${mode}: $($_.Exception.Message) No manual-click fallback was attempted.")
-            if ($_.Exception.Message -match '^V12 client |^Bullzip did not') { break }
+            $notes.Add("${mode}: $($_.Exception.Message)")
         }
     }
     if (Test-Path -LiteralPath (Join-Path $webRaw 'nieuw-verzending.pdf')) { $null = Convert-Pdf 'nieuw-verzending' $webRaw }

@@ -150,12 +150,9 @@ en PDF's; deel ze niet. `share\` bevat uitsluitend vergelijkingen op gelijke
 mediamaten; controleer ze visueel voordat je ze deelt. Het klantblok wordt met
 een ondoorzichtig masker afgedekt. De actuele artikelmedia volgen de database:
 de andere maat wordt niet geforceerd en een verzendoptie wordt alleen gebruikt
-als de bestaande fixture daar zichtbaar is. Bullzip gebruikt een tijdelijke
-per-user `runonce.ini`; een terugval die handmatige kliks nodig heeft wordt als
-overgeslagen vastgelegd. Ontbrekende V12-vergelijkingen geven een foutstatus.
-De eenmalige instellingen staan onder `%LOCALAPPDATA%\PDF Writer\Bullzip PDF Printer`.
-Per label bewaart de runner de Bullzip-wachtrij vóór en na de start en bij
-afronding, plus het statusbestand als Bullzip dat aanmaakt.
+als de bestaande fixture daar zichtbaar is. V12 gebruikt alleen zijn eigen
+afdrukvoorbeeld: er gaat geen taak naar de Windows-wachtrij. De runner
+probeert alle vijf de labels. Ontbrekende vergelijkingen geven een foutstatus.
 
 Zijn de browser-PDF's al opgeslagen, geef dan `-ResumeEvidenceDirectory
 <bestaande uitvoermap>` in plaats van `-EvidenceDirectory` mee. Deze optie
@@ -188,13 +185,13 @@ diagnostiek direct in de uitvoer; deel deze ruwe bestanden niet in de PR.
 De driver wijzigt geen V12-bronbestanden, draait geen ontvangst en start
 `LstLabel.w` niet. Gebruik nooit `nstart.pf`: dat start een productieverbinding.
 
-Controleer bij elk `v12-<mode>.pdf` de
-PDF-paginagrootte, uitsnede en barcodefonts: de originele procedures geven
-DYMO-papiercodes uit `syspara` door aan het gekozen Windows-printerstuurprogramma.
-Een PDF-stuurprogramma kan die codes weigeren of naar een ander formaat vertalen.
-De runner rapporteert een verkeerd formaat en probeert geen terugval die
-handmatige kliks vereist. Een PDF met een verkeerde paginagrootte is geen
-bewijs van DYMO-formaatpariteit.
+De originele procedures kiezen de DYMO-papierinstellingen. Een tijdelijke
+kopie van `VsPrint8.w` bewaart na `EndDoc` de voorbeeldpagina rechtstreeks
+uit de VSPrinter-control als `v12-<mode>.emf`, zonder het afdrukvoorbeeld
+handmatig te sluiten. Bron en r-code op `O:\LunaV12` blijven ongewijzigd.
+De runner bewaart de oorspronkelijke paginamaten (twips) in `.emf.txt`
+en maakt alleen bij overeenkomende maten een vergelijking op 203 DPI.
+Controleer de uitsnede en barcodefonts voordat je het resultaat deelt.
 
 De doosreferentie gebruikt de bestaande bestelde hoeveelheid voor regel
 2169063/2000 (één doos) en de magazijnlocatie van bon 2177618; dit is geen
