@@ -36,7 +36,7 @@
    `.\scripts\RestartMarcDev.ps1 -BuildPath "$PWD\build"`. De pilot zelf
    wijzigt de configuratie niet; hij controleert mapping, DB, PID en
    r-code-hashes.
-4. Kies bestaande, afgeschermde testdocumenten voor alle negen types;
+4. Kies bestaande, afgeschermde testdocumenten voor de zeven vereiste types;
    kies waar mogelijk O, een ongevalideerde pakbon en een klant met
    onbetaalde betaalregels. Gebruik V12 Scherm **niet**. Zoek sleutels en
    aantallen voor de 7-1 werklijst met de lees-only kandidaatzoeker:
@@ -45,19 +45,24 @@
    & 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\7-documenten-kandidaten.p" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
    ```
 
-   Neem per type één van de getoonde kandidaten; aflevernota gebruikt
-   `levering.bonnr`, aanmaning `klant.klnr`, offerte gebruikt beide sleutels.
+   Neem per vereist type één van de getoonde kandidaten. Laat `-ProformaNr`
+   en `-AflevernotaNr` weg als er geen fixtures zijn; voeg ze anders toe met
+   respectievelijk `proforma.facnr` en `levering.bonnr`. Aanmaning gebruikt
+   `klant.klnr`, offerte beide sleutels.
 
    ```powershell
    .\scripts\pilots\Run-DocumentenReadOnlyPilot.ps1 `
      -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml' `
      -Offnr <offnr> -Versie <versie> -Bonnr <bonnr> -Paknr <paknr> `
-     -ProformaNr <proforma-facnr> -Facnr <facnr> -Ordnr <ordnr> `
-     -AflevernotaNr <levering-bonnr> -AanmaningKlnr <klnr> -AfkeurRapnr <rapnr> `
+     -Facnr <facnr> -Ordnr <ordnr> -AanmaningKlnr <klnr> -AfkeurRapnr <rapnr> `
      -OutputDirectory 'C:\Users\Marc\luna-documenten-bewijs'
    ```
 
-5. Verwacht negen PDF's en een leeg `diff.txt` tussen `before.txt` en
+   Voor weggelaten types bevestigen beide NO-LOCK-snapshots dat sleutel
+   `999999999` niet bestaat. De pilot vereist daarna JSON HTTP 404 voor
+   preview en PDF en schrijft `geen fixture op 4500` in `summary.txt`.
+5. Verwacht één PDF per opgegeven document (zeven tot negen), de eventuele
+   JSON 404-responsen en een leeg `diff.txt` tussen `before.txt` en
    `after.txt` (25 tabellen, geselecteerde documenten en gekoppelde
    regels/klanten/leveranciers/artikelen; geen integrale DB-checksum).
    Login maakt een sessie **vóór** de eerste snapshot. Open de PDF's in een

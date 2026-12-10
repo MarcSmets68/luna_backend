@@ -6,10 +6,10 @@ param(
     [Parameter(Mandatory)][ValidateRange(0, 2147483647)][int]$Versie,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Bonnr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Paknr,
-    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$ProformaNr,
+    [ValidateRange(1, 2147483647)][int]$ProformaNr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Facnr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$Ordnr,
-    [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$AflevernotaNr,
+    [ValidateRange(1, 2147483647)][int]$AflevernotaNr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$AanmaningKlnr,
     [Parameter(Mandatory)][ValidateRange(1, 2147483647)][int]$AfkeurRapnr,
     [Parameter(Mandatory)][string]$OutputDirectory
@@ -24,6 +24,7 @@ if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\luna-env.local')) {
 }
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new local evidence directory outside git.' }
 $headers = @{ Accept = 'application/json' }
+$absentKey = 999999999
 
 function Get-TestStamp {
     $section = ''
@@ -71,19 +72,45 @@ function Get-TestStamp {
     "$($listener[0]):$hashes"
 }
 
-function Read-Local([string]$Path) {
+function Read-Local([string]$Path, [int]$ExpectedStatus = 200) {
     $opts = @{ Uri = "http://127.0.0.1:8080/web/$Path"; Method = 'Get'; Headers = $headers
         UseBasicParsing = $true; TimeoutSec = 30; MaximumRedirection = 0 }
-    $response = Invoke-WebRequest @opts
-    if ($response.StatusCode -ne 200 -or $response.Headers['Content-Type'] -notmatch 'application/json') {
-        throw "GET $Path did not produce JSON HTTP 200."
+    try {
+        $response = Invoke-WebRequest @opts
+    } catch {
+        $response = $_.Exception.Response
+        if ($ExpectedStatus -ne 404 -or $response -isnot [Net.HttpWebResponse] -or [int]$response.StatusCode -ne 404) {
+            throw
+        }
+        if ($response.ContentType -notmatch '^application/json(?:\s*;|$)') {
+            throw "GET $Path did not produce a JSON HTTP 404."
+        }
+        $raw = $_.ErrorDetails.Message
+        if ([string]::IsNullOrWhiteSpace($raw)) {
+            $stream = $response.GetResponseStream()
+            if ($stream) {
+                $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+                try { $raw = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            }
+        }
+        $errorBody = ConvertFrom-Json -InputObject $raw
+        if ([string]$errorBody.error.code -cne '404' -or $errorBody.error.message -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($errorBody.error.message)) {
+            throw "GET $Path did not produce the expected JSON error object."
+        }
+        return $raw
+    }
+    if ($response.StatusCode -ne $ExpectedStatus -or $response.Headers['Content-Type'] -notmatch 'application/json') {
+        throw "GET $Path did not produce JSON HTTP $ExpectedStatus."
     }
     [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
 }
 
 function Read-Snapshot {
     $process = [Diagnostics.Process]::new()
-    $fixtureKeys = @($Offnr, $Versie, $Bonnr, $Paknr, $ProformaNr, $Facnr, $Ordnr, $AflevernotaNr, $AanmaningKlnr, $AfkeurRapnr) -join ','
+    $proformaKey = if ($ProformaNr) { $ProformaNr } else { -$absentKey }
+    $aflevernotaKey = if ($AflevernotaNr) { $AflevernotaNr } else { -$absentKey }
+    $fixtureKeys = @($Offnr, $Versie, $Bonnr, $Paknr, $proformaKey, $Facnr, $Ordnr, $aflevernotaKey, $AanmaningKlnr, $AfkeurRapnr) -join ','
     try {
         $process.StartInfo.FileName = 'C:\Progress\OpenEdge\bin\_progres.exe'
         $process.StartInfo.Arguments = '-b -p "{0}" -param {1} -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8' -f $abl, $fixtureKeys
@@ -144,6 +171,8 @@ $outDir = (New-Item -Path $OutputDirectory -ItemType Directory).FullName
 $docs = [ordered]@{ offerte = $Offnr; orderbevestiging = $Bonnr; verzendnota = $Paknr; proforma = $ProformaNr
     factuur = $Facnr; leveranciersbestelling = $Ordnr; aflevernota = $AflevernotaNr
     aanmaning = $AanmaningKlnr; afkeurrapport = $AfkeurRapnr }
+$summary = @()
+$rendered = 0
 $before = @(Read-Snapshot)
 [IO.File]::WriteAllLines((Join-Path $outDir 'before.txt'), [string[]]$before, $encoding)
 if ((Get-TestStamp) -cne $stamp) { throw 'Deployment changed before the HTTP probes.' }
@@ -158,6 +187,17 @@ try {
 
     foreach ($soort in $docs.Keys) {
         $nummer = $docs[$soort]
+        if (-not $nummer) {
+            $path = "documenten/$soort/$absentKey"
+            foreach ($actie in @('preview', 'pdf')) {
+                $body = Read-Local "$path/$actie" -ExpectedStatus 404
+                [IO.File]::WriteAllText((Join-Path $outDir "$soort-$actie-404.json"), $body, $encoding)
+            }
+            $result = "${soort}: geen fixture op 4500; preview and PDF returned JSON 404 (key $absentKey confirmed absent)."
+            $summary += $result
+            Write-Host $result
+            continue
+        }
         $query = if ($soort -eq 'offerte') { "?versie=$Versie" } else { '' }
         $path = "documenten/$soort/$nummer"
         $preview = Read-Local "$path/preview$query"
@@ -181,7 +221,10 @@ try {
             throw "$soort PDF failed its header, trailer or byte-offset check."
         }
         [IO.File]::WriteAllBytes((Join-Path $outDir "$soort.pdf"), $bytes)
-        Write-Host ("{0}: preview, PDF and reprint returned 200; repeated preview and PDF bytes are identical." -f $soort)
+        $rendered++
+        $result = "${soort}: preview, PDF and reprint returned 200; repeated preview and PDF bytes are identical."
+        $summary += $result
+        Write-Host $result
     }
     $hidden = Read-Local "documenten/offerte/$Offnr/preview?versie=$Versie&merk=nomaled&taal=fr&prijs=zonder" | ConvertFrom-Json
     if ($hidden.metPrijs -ne $false -or $hidden.taal -cne 'fr' -or $hidden.merk -cne 'nomaled' -or
@@ -197,4 +240,6 @@ try {
     if ((Get-TestStamp) -cne $stamp) { throw 'Deployment or listener changed during the pilot.' }
 }
 [IO.File]::WriteAllText((Join-Path $outDir 'deployment.txt'), $stamp, $encoding)
-Write-Host 'MarcTest/LunaNew 4500: nine generated PDFs; zero changes across 25 scoped table snapshots.'
+$result = "MarcTest/LunaNew 4500: $rendered generated PDFs; zero changes across 25 scoped table snapshots."
+[IO.File]::WriteAllLines((Join-Path $outDir 'summary.txt'), [string[]]($summary + $result), $encoding)
+Write-Host $result

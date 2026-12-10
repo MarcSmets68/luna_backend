@@ -28,15 +28,19 @@ DEFINE VARIABLE iAfkeur AS INTEGER NO-UNDO.
 DEFINE VARIABLE i AS INTEGER NO-UNDO.
 DEFINE VARIABLE iDepth AS INTEGER NO-UNDO.
 
+/* Negative proforma and aflevernota keys request an absence check. */
 FUNCTION NumberParam RETURNS INTEGER (INPUT piPos AS INTEGER):
     DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.
     DEFINE VARIABLE iValue AS INTEGER NO-UNDO.
+    DEFINE VARIABLE lProbe AS LOGICAL NO-UNDO.
     cValue = ENTRY(piPos, SESSION:PARAMETER).
+    lProbe = (piPos EQ 5 OR piPos EQ 8) AND cValue BEGINS "-".
+    IF lProbe THEN cValue = SUBSTRING(cValue, 2).
     iValue = INTEGER(cValue) NO-ERROR.
     IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iValue EQ ? OR cValue EQ ""
         OR TRIM(cValue, "0123456789") NE "" OR (piPos NE 2 AND iValue EQ 0) THEN
         UNDO, THROW NEW Progress.Lang.AppError("Invalid fixture key.", 0).
-    RETURN iValue.
+    RETURN IF lProbe THEN 0 - iValue ELSE iValue.
 END FUNCTION.
 
 IF NOT CONNECTED("LunaNew") OR NUM-DBS NE 1 OR NUM-ENTRIES(SESSION:PARAMETER) NE 10 THEN
@@ -49,20 +53,32 @@ ASSIGN iOff = NumberParam(1) iVersie = NumberParam(2) iBon = NumberParam(3)
 FIND FIRST offerte NO-LOCK WHERE offerte.offnr EQ iOff AND offerte.versie EQ iVersie.
 FIND FIRST bon NO-LOCK WHERE bon.bonnr EQ iBon.
 FIND FIRST pakbon NO-LOCK WHERE pakbon.paknr EQ iPak.
-FIND FIRST proforma NO-LOCK WHERE proforma.facnr EQ iProf.
+IF iProf LT 0 THEN DO:
+    iProf = 0 - iProf.
+    IF CAN-FIND(FIRST proforma WHERE proforma.facnr EQ iProf NO-LOCK) THEN
+        UNDO, THROW NEW Progress.Lang.AppError("Proforma absence probe key exists.", 0).
+END.
+ELSE FIND FIRST proforma NO-LOCK WHERE proforma.facnr EQ iProf.
 FIND FIRST factuur NO-LOCK WHERE factuur.facnr EQ iFac.
 FIND FIRST order NO-LOCK WHERE order.ordnr EQ iOrd.
-FIND FIRST levering NO-LOCK WHERE levering.bonnr EQ iLev.
+IF iLev LT 0 THEN DO:
+    iLev = 0 - iLev.
+    IF CAN-FIND(FIRST levering WHERE levering.bonnr EQ iLev NO-LOCK) THEN
+        UNDO, THROW NEW Progress.Lang.AppError("Aflevernota absence probe key exists.", 0).
+END.
+ELSE FIND FIRST levering NO-LOCK WHERE levering.bonnr EQ iLev.
 FIND FIRST klant NO-LOCK WHERE klant.klnr EQ iAanm.
 FIND FIRST afkeur NO-LOCK WHERE afkeur.rapnr EQ iAfkeur.
 
 RUN Digest(BUFFER offerte:HANDLE).
 RUN Digest(BUFFER order:HANDLE).
-RUN Digest(BUFFER levering:HANDLE).
+IF AVAILABLE levering THEN DO:
+    RUN Digest(BUFFER levering:HANDLE).
+    RUN AddKey(BUFFER ttKlant:HANDLE, levering.klnr).
+END.
 RUN Digest(BUFFER afkeur:HANDLE).
 RUN AddKey(BUFFER ttKlant:HANDLE, iAanm).
 RUN AddKey(BUFFER ttKlant:HANDLE, offerte.klnr).
-RUN AddKey(BUFFER ttKlant:HANDLE, levering.klnr).
 RUN AddKey(BUFFER ttKlant:HANDLE, afkeur.klnr).
 RUN AddKey(BUFFER ttBon:HANDLE, iBon).
 RUN AddKey(BUFFER ttBon:HANDLE, afkeur.bonnr).
