@@ -1,3 +1,4 @@
+USING Luna.BusinessLogic.OrderbevestigingPrintTotals.
 USING Progress.Lang.AppError.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
@@ -8,6 +9,46 @@ CLASS Luna.BusinessLogic.DocumentenBE:
 
     DEFINE PRIVATE VARIABLE oRegels AS JsonArray NO-UNDO.
     DEFINE PRIVATE VARIABLE lMetPrijs AS LOGICAL NO-UNDO.
+
+    METHOD PRIVATE VOID BonRowsAndTotals(BUFFER pbBon FOR bon,
+            OUTPUT pdNetto AS DECIMAL, OUTPUT pdRecupel AS DECIMAL,
+            OUTPUT pdBtw AS DECIMAL, OUTPUT pdTotaal AS DECIMAL):
+        DEFINE VARIABLE oTotals AS OrderbevestigingPrintTotals NO-UNDO.
+        DEFINE VARIABLE lBtw AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE dTarief AS DECIMAL NO-UNDO.
+        DEFINE BUFFER bBtwReg FOR btw-reg.
+        DEFINE BUFFER bBtwKode FOR btw-kode.
+
+        IF lMetPrijs AND pbBon.munt NE ? AND pbBon.munt NE "" AND pbBon.stempel EQ "O":u THEN DO:
+            FIND bBtwReg NO-LOCK WHERE bBtwReg.kode EQ pbBon.btw-reg NO-ERROR.
+            IF NOT AVAILABLE bBtwReg THEN
+                UNDO, THROW NEW AppError("Onbekend BTW-regime op de bon.":u, 409).
+            ASSIGN lBtw = bBtwReg.sw1 EQ TRUE
+                   oTotals = NEW OrderbevestigingPrintTotals(lBtw, pbBon.korting).
+        END.
+        ELSE ASSIGN pdNetto = pbBon.n-bedrag pdRecupel = pbBon.recupel-bedrag
+                    pdBtw = pbBon.tot-btw pdTotaal = pbBon.b-bedrag.
+        FOR EACH bonlijn NO-LOCK WHERE bonlijn.bonnr EQ pbBon.bonnr BY bonlijn.lijnnr:
+            AddRow(IF bonlijn.kolomtitel THEN "titel":u ELSE IF bonlijn.infolijn THEN "info":u
+                ELSE IF bonlijn.subtotaal THEN "subtotaal":u ELSE "artikel":u,
+                bonlijn.lijnnr, bonlijn.artnr, bonlijn.omschr, bonlijn.aantal, bonlijn.vprijs, bonlijn.bedrag, pbBon.munt).
+            IF VALID-OBJECT(oTotals) THEN DO:
+                dTarief = ?.
+                IF lBtw AND bonlijn.bedrag + bonlijn.totaal-recupel NE 0 THEN DO:
+                    IF NOT AVAILABLE bBtwKode OR bBtwKode.kode NE bonlijn.btw-kode THEN
+                        FIND bBtwKode NO-LOCK WHERE bBtwKode.kode EQ bonlijn.btw-kode NO-ERROR.
+                    IF AVAILABLE bBtwKode THEN dTarief = bBtwKode.btw.
+                END.
+                oTotals:AddLine(bonlijn.bedrag, bonlijn.totaal-recupel, bonlijn.btw-kode, dTarief).
+            END.
+        END.
+        IF VALID-OBJECT(oTotals) THEN
+            oTotals:GetTotals(OUTPUT pdNetto, OUTPUT pdRecupel, OUTPUT pdBtw, OUTPUT pdTotaal).
+
+        FINALLY:
+            IF VALID-OBJECT(oTotals) THEN DELETE OBJECT oTotals.
+        END FINALLY.
+    END METHOD.
 
     METHOD PRIVATE VOID AddWorkItem(INPUT poItems AS JsonArray, INPUT pcSoort AS CHARACTER,
             INPUT piNummer AS INTEGER, INPUT piVersie AS INTEGER, INPUT pcCode AS CHARACTER):
@@ -212,21 +253,13 @@ CLASS Luna.BusinessLogic.DocumentenBE:
                     cStempel = bon.stempel
                     dDatum = bon.datum
                     cPrintCode = "Bon":u
-                    cMunt = bon.munt
-                    dNetto = bon.n-bedrag
-                    dRecupel = bon.recupel-bedrag
-                    dTotaal = bon.b-bedrag
-                    dBtw = bon.tot-btw.
+                    cMunt = bon.munt.
                 Address(oAdres, bon.naam, bon.naam1, bon.adres, bon.postnr, bon.stad, bon.land).
                 Address(oLeveradres, bon.lnaam, bon.lnaam1, bon.ladres, bon.lpostnr, bon.lstad, "").
                 AddText(oInfo, "Referentie|Référence|Reference|Referenz":u, bon.u-ref).
                 AddText(oInfo, "Opmerking|Remarque|Note|Bemerkung":u, bon.opm).
                 ApplyPriceDefault(cPrintCode, pcPrijs, pcSoort NE "verzendnota":u).
-                FOR EACH bonlijn NO-LOCK WHERE bonlijn.bonnr EQ piNummer BY bonlijn.lijnnr:
-                    AddRow(IF bonlijn.kolomtitel THEN "titel":u ELSE IF bonlijn.infolijn THEN "info":u
-                        ELSE IF bonlijn.subtotaal THEN "subtotaal":u ELSE "artikel":u,
-                        bonlijn.lijnnr, bonlijn.artnr, bonlijn.omschr, bonlijn.aantal, bonlijn.vprijs, bonlijn.bedrag, cMunt).
-                END.
+                BonRowsAndTotals(BUFFER bon, OUTPUT dNetto, OUTPUT dRecupel, OUTPUT dBtw, OUTPUT dTotaal).
             END.
             WHEN "verzendnota":u THEN DO:
                 FIND FIRST pakbon NO-LOCK WHERE pakbon.paknr EQ piNummer NO-ERROR.
