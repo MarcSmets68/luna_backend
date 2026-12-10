@@ -1,6 +1,7 @@
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Luna.BusinessLogic.DocumentenPdf.
+USING Luna.BusinessLogic.OrderbevestigingPrintTotals.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -151,4 +152,82 @@ DO i = 1 TO 8:
     oBedragen:Remove("btw").
     oBedragen:Remove("inclusiefBtw").
 END.
+RUN OpenBonTotals.
 PUT UNFORMATTED "DOCUMENTEN_PDF_TEST_OK" SKIP.
+
+PROCEDURE OpenBonTotals:
+    DEFINE VARIABLE oTotals AS OrderbevestigingPrintTotals NO-UNDO.
+    DEFINE VARIABLE dNet AS DECIMAL NO-UNDO.
+    DEFINE VARIABLE dLevy AS DECIMAL NO-UNDO.
+    DEFINE VARIABLE dVat AS DECIMAL NO-UNDO.
+    DEFINE VARIABLE dGross AS DECIMAL NO-UNDO.
+
+    oDoc:Remove("soort").
+    oDoc:Add("soort", "orderbevestiging").
+    oDoc:Remove("titel").
+    oDoc:Add("titel", "Confirmation de commande").
+    oDoc:Remove("prijsBasis").
+    oDoc:Add("prijsBasis", "netto").
+    oDoc:Remove("regels").
+    ASSIGN oRows = NEW JsonArray() oRow = NEW JsonObject().
+    oRow:Add("type", "artikel").
+    oRow:Add("aantal", 1).
+    oRow:Add("prijs", 10).
+    oRow:Add("bedrag", 0).
+    oRow:Add("munt", "EUR").
+    oRows:Add(oRow).
+    oDoc:Add("regels", oRows).
+
+    DO i = 1 TO 4:
+        CASE i:
+            WHEN 1 THEN DO:
+                oTotals = NEW OrderbevestigingPrintTotals(TRUE, 0).
+                oTotals:AddLine(199, 0.01, "3", 21).
+                oTotals:AddLine(45, 0, "3", 21).
+            END.
+            WHEN 2 THEN DO:
+                oTotals = NEW OrderbevestigingPrintTotals(FALSE, 0).
+                oTotals:AddLine(0, 0, "3", ?).
+                oTotals:AddLine(1700, 0, "3", ?).
+                oTotals:AddLine(1150, 0, "3", ?).
+                oTotals:AddLine(311.5, 0, "3", ?).
+                oTotals:AddLine(22.5, 0, "3", ?).
+            END.
+            WHEN 3 THEN DO:
+                oTotals = NEW OrderbevestigingPrintTotals(TRUE, 0).
+                oTotals:AddLine(0, 0, "3", ?).
+            END.
+            WHEN 4 THEN DO:
+                oTotals = NEW OrderbevestigingPrintTotals(TRUE, 10).
+                oTotals:AddLine(100, 0.03, "3", 21).
+                oTotals:AddLine(0.08, 0, "2", 6).
+            END.
+        END CASE.
+        oTotals:GetTotals(OUTPUT dNet, OUTPUT dLevy, OUTPUT dVat, OUTPUT dGross).
+        DELETE OBJECT oTotals.
+        IF (i EQ 1 AND (dNet NE 244 OR dLevy NE 0.01 OR dVat NE 51.24 OR dGross NE 295.25))
+            OR (i EQ 2 AND (dNet NE 3184 OR dLevy NE 0 OR dVat NE 0 OR dGross NE 3184))
+            OR (i EQ 3 AND (dNet NE 0 OR dLevy NE 0 OR dVat NE 0 OR dGross NE 0))
+            OR (i EQ 4 AND (dNet NE 90.07 OR dLevy NE 0.03 OR dVat NE 18.91 OR dGross NE 109.01)) THEN
+            UNDO, THROW NEW Progress.Lang.AppError("Open order totals failed for case " + STRING(i) + ".", 0).
+        ASSIGN oBedragen = NEW JsonObject().
+        oBedragen:Add("munt", "EUR").
+        oBedragen:Add("netto", dNet).
+        IF dLevy NE 0 THEN oBedragen:Add("recupel", dLevy).
+        oBedragen:Add("btw", dVat).
+        oBedragen:Add("inclusiefBtw", dGross).
+        oDoc:Add("bedragen", oBedragen).
+        oOut = oPdf:Render(oDoc).
+        oDoc:Remove("bedragen").
+        mBytes = BASE64-DECODE(oOut:GetLongchar("base64")).
+        cPdf = GET-STRING(mBytes, 1, GET-SIZE(mBytes)).
+        SET-SIZE(mBytes) = 0.
+        IF INDEX(cPdf, "(Hors TVA: " + TRIM(STRING(dNet, cFormat)) + " EUR)") EQ 0
+            OR INDEX(cPdf, "(TVA: " + TRIM(STRING(dVat, cFormat)) + " EUR)") EQ 0
+            OR INDEX(cPdf, "(Total TTC: " + TRIM(STRING(dGross, cFormat)) + " EUR)") EQ 0
+            OR (i EQ 1 AND INDEX(cPdf, "(Recupel: " + TRIM(STRING(0.01, cFormat)) + " EUR)") EQ 0)
+            OR (i EQ 3 AND INDEX(cPdf, "Prix unitaire: " + TRIM(STRING(10, cFormat)) + " EUR   Montant: "
+                + TRIM(STRING(0, cFormat)) + " EUR)") EQ 0) THEN
+            UNDO, THROW NEW Progress.Lang.AppError("Open order PDF failed for case " + STRING(i) + ".", 0).
+    END.
+END PROCEDURE.

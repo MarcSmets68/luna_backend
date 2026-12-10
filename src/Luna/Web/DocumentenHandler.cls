@@ -9,6 +9,7 @@ USING OpenEdge.Web.WebResponseWriter.
 USING Luna.BusinessLogic.AuthGuard.
 USING Luna.BusinessLogic.DocumentenBE.
 USING Luna.BusinessLogic.DocumentenPdf.
+USING Luna.BusinessLogic.OrderbevestigingBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -68,7 +69,12 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
         ASSIGN cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u)
                oService = NEW DocumentenBE().
-        IF cRoute EQ "werklijst":u THEN DO:
+        IF cRoute EQ "config":u THEN DO:
+            oData = NEW JsonObject().
+            oData:Add("writesEnabled":u, OrderbevestigingBE:IsWritesEnabled()).
+            Respond(200, oData).
+        END.
+        ELSE IF cRoute EQ "werklijst":u THEN DO:
             ASSIGN cSoort = QueryValue(poRequest, "soort":u)
                 iLimit = NumberValue(QueryValue(poRequest, "limit":u), 50, 1).
             IF iLimit GT 100 THEN UNDO, THROW NEW AppError("Limit mag niet hoger zijn dan 100.":u, 400).
@@ -107,8 +113,70 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         END CATCH.
     END METHOD.
 
+    METHOD PRIVATE VOID LogFinalisatieFout(INPUT piBonnr AS INTEGER, INPUT poError AS Progress.Lang.Error):
+        DEFINE VARIABLE i AS INTEGER NO-UNDO.
+
+        LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("Finalisatie bon &1: onverwachte fout":u, piBonnr), "DocumentenHandler":u).
+        DO i = 1 TO poError:NumMessages:
+            LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("(&1) &2":u, poError:GetMessageNum(i), poError:GetMessage(i)),
+                "DocumentenHandler":u).
+        END.
+        LOG-MANAGER:WRITE-MESSAGE(IF poError:CallStack EQ ? OR poError:CallStack EQ "" THEN "Geen ABL-callstack beschikbaar.":u
+            ELSE poError:CallStack, "DocumentenHandler":u).
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandlePost(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oService AS OrderbevestigingBE NO-UNDO.
+        DEFINE VARIABLE oApproval AS HttpHeader NO-UNDO.
+        DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lStackTrace AS LOGICAL NO-UNDO.
+
+        lStackTrace = SESSION:ERROR-STACK-TRACE.
+        SESSION:ERROR-STACK-TRACE = TRUE.
+        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
+        OrderbevestigingBE:RequireWrites().
+        cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u).
+        IF NUM-ENTRIES(cRoute, "/":u) NE 3 THEN
+            UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
+        IF ENTRY(1, cRoute, "/":u) NE "orderbevestiging":u OR ENTRY(3, cRoute, "/":u) NE "definitief":u THEN
+            UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
+        ASSIGN iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1)
+               oService = NEW OrderbevestigingBE().
+        IF poRequest:HasHeader("X-Luna-Pilot-Approval":u) THEN
+            oApproval = CAST(poRequest:GetHeader("X-Luna-Pilot-Approval":u), HttpHeader).
+        Respond(200, oService:Finaliseer(iNummer, IF VALID-OBJECT(oApproval) THEN oApproval:Value ELSE "")).
+        RETURN 0.
+
+        CATCH oError AS AppError:
+            IF oError:GetMessageNum(1) GE 400 AND oError:GetMessageNum(1) LT 500 THEN
+                Failure(oError:GetMessageNum(1), oError:GetMessage(1)).
+            ELSE DO:
+                LogFinalisatieFout(iNummer, oError).
+                Failure(500, "De orderbevestiging kon niet definitief worden gemaakt.":u).
+            END.
+            RETURN 0.
+        END CATCH.
+        CATCH oUnexpected AS Progress.Lang.Error:
+            LogFinalisatieFout(iNummer, oUnexpected).
+            Failure(500, "De orderbevestiging kon niet definitief worden gemaakt.":u).
+            RETURN 0.
+        END CATCH.
+        FINALLY:
+            SESSION:ERROR-STACK-TRACE = lStackTrace.
+        END FINALLY.
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandlePut(INPUT poRequest AS IWebRequest):
+        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
+        IF NOT OrderbevestigingBE:IsWritesEnabled() THEN
+            Failure(403, "Definitief maken is uitgeschakeld.":u).
+        ELSE Failure(405, "PUT is niet toegestaan.":u).
+        RETURN 0.
+    END METHOD.
+
     METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod(INPUT poRequest AS IWebRequest):
-        Failure(405, "Alleen GET is toegestaan.":u).
+        Failure(405, "Deze methode is niet toegestaan.":u).
         RETURN 0.
     END METHOD.
 

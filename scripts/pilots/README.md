@@ -1,5 +1,73 @@
 # 2B-pilots — ontvangst, pick en artikelverzending
 
+## 7-3: Orderbevestiging definitief maken
+
+Start op LH-BART vanaf de vastgelegde pilotbranch. Plan de schrijfrun in een
+exclusief MarcTest-venster en coördineer met andere pilotgebruikers. Alleen
+LunaNew op testpoort 4500 is toegestaan. Kies voor elke run een nieuwe lokale
+bewijsmap buiten git; de snapshots bevatten volledige bon/bonlijn-rijen en
+kunnen klantgegevens bevatten.
+
+```powershell
+.\scripts\pilots\Run-OrderbevestigingFinalisePilot.ps1 -FindCandidate `
+  -OutputDirectory 'C:\Users\Marc\7-3-kandidaat'
+```
+
+Deze preflight compileert in een afzonderlijke worktree en verandert niets
+aan MarcTest of aan de DB. Geef eventueel `-Bonnr` op om één specifieke bon te
+controleren. Beoordeel de exacte oude en verwachte waarden in `candidate.json`
+en de cutover-signalen hieronder vóór goedkeuring; de pilot filtert niet op
+webherkomst of bestaande productieregels.
+De kandidaatselectie verkiest een positieve `klant.besteld`-delta boven
+nul. Nul is alleen toegestaan bij `nettofac = 0`; bij gelijke voorkeur
+krijgen samengestelde artikelen en hold-regels voorrang. De pilot blijft
+beperkt tot EUR; V12 gebruikt geen EUR-terugval bij een lege muntcode.
+`candidate-abl.txt` telt afwijzingen en toont waar beschikbaar de
+`nettofac` van voorbeelden. De gekozen `nettofac` staat ook in
+`candidate.json` en `report.txt`.
+
+`-FindCandidate` schrijft ook `cutover-reconciliation.json`; gebruik
+`-ListCutover` om alleen die lijst te maken. Voeg de beoordeelde lijst als
+cutoverpunt toe aan de PR, zonder rijen te corrigeren. Ze bevat bonnr,
+lijnnr, artnr en hoeveelheden voor open bons met een positieve gereserveerde
+hoeveelheid op de bonlijn of productieregel. Die velden worden ook door
+andere flows gevuld (waaronder V12); `webbonnr` verwijst naar een portalorder,
+niet naar deze web-CRUD. Het rapport bewijst daarom geen herkomst of bedrag
+in de gedeelde artikeltellers en kan eerdere boekingen missen als het
+reserveringssignaal inmiddels is gewijzigd of verwijderd. Een match is
+aanleiding tot controle, geen automatische correctie of bewijs van dubbeltelling.
+
+Bij een fout kan dezelfde goedgekeurde finalisatie eerst in batch getest worden:
+
+```powershell
+.\scripts\pilots\Run-OrderbevestigingFinalisePilot.ps1 -DryRun `
+  -Bonnr <goedgekeurd-bonnr> -Approval '<approval uit report.txt>' `
+  -OutputDirectory 'C:\Users\Marc\7-3-dryrun'
+```
+
+`-DryRun` wijzigt MarcTest niet. Het draait de Business Entity rechtstreeks
+op LunaNew test 4500 binnen een transactie die altijd wordt teruggedraaid.
+Het neemt kort dezelfde DB-locks als echte finalisatie; voer het alleen uit
+voor een goedgekeurde testbon. Zie `dryrun-abl.txt` voor het resultaat of de
+ABL-foutmeldingen en callstack; bij succes vergelijkt het script de snapshots.
+
+```powershell
+.\scripts\pilots\Run-OrderbevestigingFinalisePilot.ps1 -RunApprovedWrite `
+  -Bonnr <goedgekeurd-bonnr> -Approval '<approval uit report.txt>' `
+  -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml' `
+  -OutputDirectory 'C:\Users\Marc\7-3-bewijs'
+```
+
+Deze run gebruikt aparte worktrees voor pilot en main, en herstelt na de
+POST-/PUT-403-controles de tijdelijke mapping en main. De goedkeuring koppelt
+de write aan de exacte momentopname, ook onder lock. Zie `report.txt`,
+`before.json`, `after.json` en `after-duplicate.json`. HTTP-responsen staan
+ook in `http-NNN.txt` en het rapport, behalve de loginbody (bevat mogelijk
+een token). Onverwachte finalisatiefouten staan met ABL-details in het
+MarcTest-agentlog. Bij een onbekende
+POST-uitkomst niet opnieuw proberen: eerst de rijen lezen. Een cleanup-fout
+vereist onmiddellijk controle van MarcTest en de writeflag door de operator.
+
 ## 7: Documenten alleen lezen
 
 1. Plan een exclusief MarcTest-venster (geen parallelle deploy of V12-test).
@@ -74,27 +142,52 @@
    deploy de afgesproken build terug vanuit de aparte main-worktree;
    controleer opnieuw `/web/test`.
 
-### Afgesproken eindrun (run4, één Local Hands-opdracht)
+### Open orderbevestigingen: bewijs vóór en na
+
+`Run-OpenBonTotalsProof.ps1 -ExclusiveMarcTestWindow` bewaart de JSON en
+PDF voor de drie orderfixtures eerst op de draaiende main, en daarna op
+de kandidaat. De pilot gebruikt de overige fixtures van `run3` voor de
+25-tabellensnapshot per bon, vereist een lege `diff.txt` en zet main
+terug, ook als een controle faalt. Handler38 moet al aanwezig zijn. Bewaar
+de uitvoer onder `C:\Users\Marc\docs-bewijs\open-bon-totalen` privé. Een
+herhaling kiest een nieuwe map met suffix en behoudt de vorige logs.
+
+### Afgesproken eindrun (run5, één Local Hands-opdracht)
 
 Wacht tot de labels-test en andere MarcTest-operators het venster hebben
 vrijgegeven. Start in Git Bash op LH-BART, met Windows PowerShell 5.1 en
 Node.js en `npx.cmd` op PATH (de runner gebruikt Bruno CLI v4.4.0):
 
 ```bash
-powershell.exe -NoProfile -Command '$ErrorActionPreference = "Stop"; Set-Location "C:\Users\Marc\docs-wt"; if (@(git status --porcelain).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw "Expected clean docs-wt" }; git fetch origin devin/1796832638-documenten-printen; if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }; git switch --detach FETCH_HEAD; if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }; & ".\scripts\pilots\Run-DocumentenFinalLive.ps1" -ExclusiveMarcTestWindow'
+powershell.exe -NoProfile -Command '$ErrorActionPreference = "Stop"; Set-Location "C:\Users\Marc\docs-wt"; if (@(git status --porcelain).Count -ne 0 -or $LASTEXITCODE -ne 0) { throw "Expected clean docs-wt" }; git fetch origin devin/1796891499-documenten-encoding; if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }; git switch --detach FETCH_HEAD; if ($LASTEXITCODE -ne 0) { throw "Checkout failed" }; & ".\scripts\pilots\Run-DocumentenFinalLive.ps1" -ExclusiveMarcTestWindow'
 ```
 
-Gebruik `-RunName run5` als `run4` al bestaat. De run hergebruikt de
+Kies met `-RunName` een nieuwe naam als er al bewijs voor `run5` bestaat. De run hergebruikt de
 sleutels uit de privé-JSON van `docs-bewijs\run3`.
 Een bestaande factuur met korting, Recupel en voorschot wordt indien gevonden
 aan dezelfde snapshot toegevoegd en in beide prijslayouts getest. Bruno
 draait vóór de tweede snapshot; alleen de eerder bevestigde afwezige
 fixtures mogen 404 geven. De bestaande login maakt vooraf een sessietoken;
 de vergelijking geldt voor de document-GETs en de 25 gesnapshotte tabellen.
-`run4` bevat de onbewerkte werklijst/preview-JSON,
-PDF's, snapshots en het Bruno-rapport zonder headers en bodies. De tijdelijke
-handler wordt hersteld zonder extra restart; de gedocumenteerde commit blijft
-geladen. Behandel `run4` als privé en kopieer geen instellingenback-up mee.
+`run5` bevat de onbewerkte werklijst/preview-JSON, PDF's, snapshots en het
+Bruno-rapport zonder headers en bodies. De runner controleert de Franse
+accenten in de preview. Als extra controle bewaart hij de JSON van GET
+`/web/lakproduktie` vóór en na de deploy en vergelijkt hij de aanwezigheid
+van het middenpunt in `groepeerKleur` en van mojibake. Deze GET kan de
+bestandscache vullen, maar schrijft niet naar de database; de extra login
+maakt vóór de vergelijking een sessietoken. Het middenpunt wordt in ABL via
+`CHR(183)` gemaakt en de GET kan bestaande cachedata teruggeven. Dit is dus
+een regressiecontrole van de weergave, geen tweede test van UTF-8-bronliterals.
+
+Een bestaande exacte handler38 blijft ongewijzigd. Bij een nieuwe mapping
+blijft de originele instellingenback-up buiten de bewijsmap bewaard.
+De runner bouwt vooraf de afgesproken `origin/main` op `718c6aa` in een
+aparte worktree. Na de pilot zet hij die build terug op de gebruikelijke
+MarcTest PROPATH, ook als een bewijscontrole faalt. Hij laat handler38 staan,
+wacht op een bevestigde LunaNew-verbinding en controleert de offertewerklijst
+met de pilotlogin. Op deze main-build kunnen accenten nog verkeerd
+verschijnen; de UTF-8-pin zit alleen in de follow-up.
+Behandel `run5` als privé en kopieer geen instellingenback-up mee.
 
 Gebruik deze bestanden alleen op LH-BART met LunaNew **testpoort 4500**. Start
 de PowerShell-pilots zonder `-RunApprovedWrite` voor de alleen-lezen preflight.

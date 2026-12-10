@@ -1,0 +1,26 @@
+meta {
+  name: ProductieEtiketLed
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/etiket/led/{{bonnr}}/{{groepnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq led
+  res.body.alleenLezen: eq true
+  res.body.etiketten: isArray
+}
+
+docs {
+  Read-only NPP LED production label payload (V12 EtiketLed.p equivalent, DYMO 101x54 mm).
+}

@@ -3,7 +3,7 @@
     Purpose     : CLI compile-all for the Luna backend. Walks Backend/src
                   recursively and compiles every .cls / .p / .w it finds
                   into Backend/build, preserving the package structure.
-    Usage       : _progres -b -p compile.p -param "<srcDir>;<buildDir>[;<checkOnlyFile>...]"
+    Usage       : _progres -b -cpstream UTF-8 -cpinternal UTF-8 -p compile.p -param "<srcDir>;<buildDir>[;<checkOnlyFile>...]"
   ----------------------------------------------------------------------*/
 
 DEFINE VARIABLE cSrcDir     AS CHARACTER NO-UNDO.
@@ -16,6 +16,12 @@ DEFINE VARIABLE cNetLib  AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cCheckFile AS CHARACTER NO-UNDO.
 DEFINE VARIABLE iCheckFile AS INTEGER NO-UNDO.
 DEFINE VARIABLE iCheckMessage AS INTEGER NO-UNDO.
+
+IF SESSION:CPSTREAM NE "UTF-8":u OR SESSION:CPINTERNAL NE "UTF-8":u OR
+    "é":u NE CHR(233, SESSION:CPINTERNAL, "1252":u) THEN DO:
+    MESSAGE "ERROR compiling: expected UTF-8 source and internal code pages.".
+    RETURN.
+END.
 
 /* OE 12.8+ ships the HTTP/WebHandler library as OpenEdge.Net.apl;
    OE 12.2 still ships it as OpenEdge.Net.pl. Pick whichever exists. */

@@ -12,7 +12,7 @@
     Effects (all in one transaction):
                   1. bonlijn.gereserv += delta (validated into [0, te-leveren])
                   2. artikel.gereserveerd += delta (on bonlijn.artnr)
-                  3. for a BOM article: ApplyBomReservationDelta(delta)
+                  3. for a BOM article on a non-open bon: ApplyBomReservationDelta(delta)
                   4. if bon.type EQ "HERSTELLING": calls
                      BonHerstelBE:CheckAutoTransitionToInHerstelling
     Syntax      : Called from Luna.Web.BonHandler
@@ -66,13 +66,15 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBE:
         DEFINE VARIABLE oBonHerstel  AS BonHerstelBE  NO-UNDO.
         DEFINE VARIABLE hResult      AS HANDLE        NO-UNDO.
 
-        FIND FIRST bon NO-LOCK WHERE bon.bonnr EQ piBonnr NO-ERROR.
-        IF NOT AVAILABLE bon THEN
-            UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
-
         oBonBE = NEW BonBE().
 
         DO TRANSACTION:
+            FIND FIRST bon EXCLUSIVE-LOCK WHERE bon.bonnr EQ piBonnr NO-WAIT NO-ERROR.
+            IF LOCKED bon THEN
+                UNDO, THROW NEW Progress.Lang.AppError("bon is in gebruik. Probeer opnieuw.":u, 409).
+            IF NOT AVAILABLE bon THEN
+                UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
+
             FIND FIRST bonlijn EXCLUSIVE-LOCK
                 WHERE bonlijn.bonnr  EQ piBonnr
                   AND bonlijn.lijnnr EQ piLijnnr NO-WAIT NO-ERROR.
@@ -103,7 +105,7 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBE:
             DO:
                 artikel.gereserveerd = artikel.gereserveerd + pdDelta.
 
-                IF artikel.soort THEN
+                IF artikel.soort AND bon.stempel NE "O":u THEN
                     oBonBE:ApplyBomReservationDelta( BUFFER artikel, BUFFER bonlijn, BUFFER bon, pdDelta ).
             END.
             RELEASE artikel.
@@ -113,6 +115,7 @@ CLASS Luna.BusinessLogic.BonLijnReserveringBE:
                 oBonHerstel = NEW BonHerstelBE().
                 oBonHerstel:CheckAutoTransitionToInHerstelling( piBonnr ).
             END.
+            RELEASE bon.
         END.
 
         oBonLijnBE = NEW BonLijnBE().

@@ -1,0 +1,25 @@
+meta {
+  name: Documenten config
+  type: http
+  seq: 30
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/config
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.writesEnabled: eq false
+}
+
+docs {
+  Standaard: `{"writesEnabled":false}`.
+}

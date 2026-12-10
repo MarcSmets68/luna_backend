@@ -487,7 +487,11 @@ script is on the workflow's default branch. `/web/npp/planning` and
 | --- | --- | --- |
 | GET | `/{mode}` | `{items, writesEnabled}` |
 | GET | `/{mode}/{bonnr}/{groepnr}/{lijnnr}` | Task detail, including status and components |
+| GET | `/etiket/{soort}/{bonnr}/{groepnr}` | Read-only production label / zaagbon / montagebon JSON (`Luna.BusinessLogic.ProductieEtiketBE`) |
+| GET | `/etiket/{soort}/{bonnr}/{groepnr}/{lijnnr}` | Same, with explicit `bonlijn.lijnnr` for `spot-ce`, `sikta`, `spot-box` (optional `?spotType=SIKTA|FUR|PENTAN`, `?aantal=N`) |
 | POST | `/{mode}/{bonnr}/{groepnr}/{lijnnr}/{actie}` | Updated task detail |
+
+`soort` is one of `led`, `ce`, `spot-ce`, `qc`, `sikta`, `box`, `spot-box`, `tekening`, `preproductie`, `zaagbon` or `montagebon`. All label/document endpoints are strictly read-only (`NO-LOCK` only): unlike V12 `LstMontage.p`, `montagebon` never recalculates or overwrites `bon_led.opm` serials and never writes stock/reservation snapshots back to `bon_led`; existing stored serials are displayed as-is with `serienummersAlleenLezen: true`.
 
 `mode` is `zagen`, `assemblage`, `sikta`, `fur` or `verpakking`;
 `actie` is `start`, `pauze`, `stop` or `afwerken`. Pass `{}` as the
@@ -735,13 +739,15 @@ van Marc's akkoord vóór schrijfuitrol. Zie de
 
 MarcTest onder `[MarcTest.ROOT.WEB]`: `handler38=Luna.Web.DocumentenHandler: /documenten`.
 Controleer op LH-BART eerst welk nummer vrij is (36 en 37 zijn bezet).
-Alle routes vereisen `X-Auth-Token` en zijn uitsluitend GET.
+Alle routes vereisen `X-Auth-Token`. Voorbeeld, PDF, herdruk en werklijst blijven lees-only.
 
 | Pad onder `/web/documenten` | Respons |
 | --- | --- |
+| GET `/config` | `{writesEnabled}`; standaard false |
 | `/werklijst` | `{items, hasMore}` met alleen stempel O; `soort`, `naNummer`, `naVersie`, `limit` (1–100, standaard 50) |
 | `/{soort}/{nummer}/preview` | Documentmodel voor scherm |
 | `/{soort}/{nummer}/pdf` en `/{soort}/{nummer}/herdruk` | `{mediaType, bestandsnaam, base64}` met dezelfde PDF-bytes bij identieke gegevens en opties |
+| POST `/orderbevestiging/{bonnr}/definitief` | Geen body; `{bonnr, stempel}`. Alleen vanuit O; 409 bij conflict of tweede aanroep, 403 zonder `DOCUMENTEN_WRITES_ENABLED=TRUE`. |
 
 Voor offertes is `versie` verplicht. Optionele layoutparameters:
 `merk=lichthuis|nomaled`, `taal=nl|fr|en|de`, `prijs=met|zonder`,
@@ -977,10 +983,10 @@ via this API on create/update: `bonnr` is assigned server-side, and
 (not yet exposed here). Sending them in a POST/PUT body is accepted but has
 no effect - the response always reflects the server-computed values.
 
-`POST /web/bon` creates only the header. After the lines are saved, a
-`PUT /web/bon/{bonnr}` that moves `stempel` from `O` to `V`, `B` or `D`
-adds the sum of the saved line amounts to `klant.besteld`, converted using
-the bon's currency. Repeating the processed status does not book it again.
+`POST /web/bon` creates only the header. After the lines are saved, use
+`POST /web/documenten/orderbevestiging/{bonnr}/definitief` to finalise an
+open bon and book its counters. `PUT /web/bon/{bonnr}` rejects a direct
+`stempel` change from `O` to `V`, `B` or `D` with HTTP 409.
 Cancellation keeps the legacy formula: it subtracts the currency-converted
 sum of `te-leveren * vprijs * (1 - korting / 100)` for non-delivered,
 non-held lines.

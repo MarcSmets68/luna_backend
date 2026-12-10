@@ -31,10 +31,9 @@ assert {
 docs {
   Reserves 1 unit of stock against bonlijn {{bonnr}}/{{lijnnr}}
   (bonlijn.gereserv += delta, artikel.gereserveerd += delta, plus a BOM
-  walk if the article is "gemengd"). Resulting gereserv must stay within
+  walk if the article is "gemengd" and the bon is not open). Resulting gereserv must stay within
   [0, teLeveren] or this 400s. Send a negative delta to release. Requires
   "Create" (bon) and "CreateLijn" to have run first. Backed by
   Luna.BusinessLogic.BonLijnReserveringBE.cls, which reuses
   BonBE:ApplyBomReservationDelta (no duplicated BOM-walk logic).
 }
-

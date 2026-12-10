@@ -1,0 +1,26 @@
+meta {
+  name: ProductieEtiketZaagbon
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/etiket/zaagbon/{{bonnr}}/{{groepnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq zaagbon
+  res.body.alleenLezen: eq true
+  res.body.regels: isArray
+}
+
+docs {
+  Read-only zaagbon / zaaglijst payload (V12 LstZaagBon.p equivalent).
+}

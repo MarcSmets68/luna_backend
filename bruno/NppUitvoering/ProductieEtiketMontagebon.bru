@@ -1,0 +1,27 @@
+meta {
+  name: ProductieEtiketMontagebon
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/web/npp/taken/etiket/montagebon/{{bonnr}}/{{groepnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq montagebon
+  res.body.alleenLezen: eq true
+  res.body.serienummersAlleenLezen: eq true
+}
+
+docs {
+  Read-only montagebon payload (V12 LstMontage.p equivalent).
+  Never recalculates or overwrites bon_led.opm serials and never writes stock/reservation snapshots to bon_led.
+}
