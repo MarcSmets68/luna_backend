@@ -35,6 +35,17 @@ regelprijzen blijven zoals opgeslagen. Er wordt niet herberekend met
 actuele tarieven: open documenten kunnen nog niet-geactualiseerde
 bedragen bevatten en worden als niet definitief aangeduid.
 
+Bij een orderbevestiging leest LunaWeb `bonlijn.vprijs` en `bonlijn.bedrag`
+afzonderlijk en komen de kopbedragen uit `bon`. V12 Standaard toont
+in `Lijst/LstBon.i:873-911` het opgeslagen regelbedrag en laat de
+prijs, korting en het bedrag leeg als dat bedrag nul is. V12 leest voor die
+opmaak de koptotalen in `Lijst/LstBon.i:454-487`, maar
+`Lijst/LstBon1.w:881-895` werkt die eerst bij via `LstBon.p`. Voor
+Standaard/Netto telt `Lijst/LstBon.p:181-200,285-329` de opgeslagen
+regelbedragen en recupel op en schrijft daarna de totalen; het berekent
+geen nieuw regelbedrag via `Prijs.i`. Open V12 Scherm niet om dit op 4500 te
+vergelijken: dit pad kan ook de stempel en besteltellers wijzigen.
+
 **Ontbrekende V12-layouts uit de contractanalyse:**
 - Orderbevestiging: `bon-kort (prijs)`, `bon-zonder-kort (prijs)`,
   `bon_2-kort`, `bon_2-zonder-kort`, `bon leverdata*`.
