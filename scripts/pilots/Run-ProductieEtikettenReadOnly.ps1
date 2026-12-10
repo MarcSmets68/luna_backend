@@ -143,6 +143,9 @@ $ledKinds = @('led', 'ce', 'qc', 'box', 'tekening', 'preproductie', 'zaagbon', '
 foreach ($kind in $ledKinds) {
     $data = Get-LocalJson "npp/taken/etiket/$kind/$ledBon/$ledGroep" "$kind.json"
     if (-not $data.alleenLezen) { throw "Expected alleenLezen=true for $kind." }
+    if ($data.PSObject.Properties['bonGroepWeergave'] -and $data.bonGroepWeergave -notmatch '^\d{7}-\d{3}$') {
+        throw "Expected bon7-groep3 without comma for $kind, got '$($data.bonGroepWeergave)'."
+    }
     if ($kind -eq 'montagebon' -and -not $data.serienummersAlleenLezen) {
         throw 'Expected serienummersAlleenLezen=true on montagebon.'
     }
@@ -153,7 +156,28 @@ if ($siktaBon -gt 0 -and $siktaLijn -gt 0) {
     foreach ($kind in @('spot-ce', 'sikta', 'spot-box')) {
         $data = Get-LocalJson "npp/taken/etiket/$kind/$siktaBon/$siktaGroep/$siktaLijn" "$kind.json"
         if (-not $data.alleenLezen) { throw "Expected alleenLezen=true for $kind." }
-        Write-Host ("GET npp/taken/etiket/{0}/{1}/{2}/{3}: 200 OK (formaat={4})" -f $kind, $siktaBon, $siktaGroep, $siktaLijn, $data.formaat)
+        if ($data.PSObject.Properties['bonGroepWeergave'] -and $data.bonGroepWeergave -notmatch '^\d{7}-\d{3}$') {
+            throw "Expected bon7-groep3 without comma for $kind, got '$($data.bonGroepWeergave)'."
+        }
+        if ($kind -eq 'spot-ce' -and [string]::IsNullOrWhiteSpace($data.vermogen)) {
+            throw "Expected non-empty vermogen on spot-ce (spotType=$($data.spotType), artnr=$($data.artnr))."
+        }
+        # Also verify group-only call (no lijnnr) picks the same spot item
+        $grpData = Get-LocalJson "npp/taken/etiket/$kind/$siktaBon/$siktaGroep" "$kind-groep.json"
+        if ($grpData.spotType -ne $data.spotType) {
+            throw "Group-only $kind spotType mismatch: '$($grpData.spotType)' vs '$($data.spotType)'."
+        }
+        Write-Host ("GET npp/taken/etiket/{0}/{1}/{2}/{3}: 200 OK (formaat={4}, spotType={5}, vermogen={6})" -f $kind, $siktaBon, $siktaGroep, $siktaLijn, $data.formaat, $data.spotType, $data.vermogen)
+    }
+    # Verify explicit lijnnr from wrong group returns 404
+    $wrongGroep = $siktaGroep + 99
+    try {
+        Invoke-WebRequest -Uri "http://127.0.0.1:8080/web/npp/taken/etiket/spot-ce/$siktaBon/$wrongGroep/$siktaLijn" -Method Get -Headers $headers -UseBasicParsing -TimeoutSec 20 | Out-Null
+        throw 'Expected HTTP 404 for spot lijnnr outside requested group.'
+    } catch {
+        $code = [int]$_.Exception.Response.StatusCode
+        if ($code -ne 404) { throw "Expected HTTP 404 for wrong group, got $code." }
+        Write-Host "GET npp/taken/etiket/spot-ce/$siktaBon/$wrongGroep/${siktaLijn}: 404 OK (wrong group rejected)"
     }
 }
 

@@ -82,9 +82,9 @@ CLASS Luna.Web.NPPUitvoeringHandler INHERITS WebHandler:
         DEFINE VARIABLE iAantal AS INTEGER NO-UNDO.
         DEFINE VARIABLE oService AS NPPUitvoeringBE NO-UNDO.
         DEFINE VARIABLE oEtiket AS ProductieEtiketBE NO-UNDO.
-        IF NOT AuthGuard:Check(poRequest, OUTPUT cActor) THEN RETURN 0.
         cPath = RequestPath(poRequest).
         IF NUM-ENTRIES(cPath, "/":u) GE 4 AND ENTRY(1, cPath, "/":u) EQ "etiket":u THEN DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest, OUTPUT cActor) THEN RETURN 0.
             IF NUM-ENTRIES(cPath, "/":u) GT 5 THEN DO:
                 WriteError(404, "Onbekend productie-etiket.":u).
                 RETURN 0.
@@ -103,6 +103,7 @@ CLASS Luna.Web.NPPUitvoeringHandler INHERITS WebHandler:
                 iLijnnr, cActor, cSpotType, iAantal)).
             RETURN 0.
         END.
+        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
         oService = NEW NPPUitvoeringBE().
         CASE NUM-ENTRIES(cPath, "/":u):
             WHEN 1 THEN Respond(200, oService:GetQueue(cPath)).
