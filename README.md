@@ -592,6 +592,7 @@ classification fields are exposed for now). See
 | DELETE | `/web/artikel/{artnr}`  | Delete. 404 if not found. |
 | GET    | `/web/artikel/{artnr}/beschikbaarheid` | Fase 1/FR-4: on-demand composiet-beschikbaarheid ("hoeveel kan ik nog bouwen?"), see `Luna.BusinessLogic.StockAvailabilityBE`. 404 if `artnr` doesn't exist; a 200 with `isSamengesteld: false` and an empty `componenten` array for a non-composite artikel (not a 404). |
 | GET    | `/web/artikel/{artnr}/artlog` | Fase 1/FR-5: paged/filtered `artlog` movement history, see `Luna.BusinessLogic.ArtlogBE`. Query params: `page`, `pageSize`, `datumVan`, `datumTot` (`YYYY-MM-DD`), `beweging` (raw code, unmapped - see BR-3 note below). 404 if `artnr` doesn't exist; an empty `items` array if it has no `artlog` rows. |
+| GET    | `/web/artikel?mode=etiket&artnr={artnr}` | Read-only article/barcode and price label data; see [etiketten](docs/modules/etiketten.md). |
 
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 Write requests return 409 immediately if another session holds a required
@@ -1175,6 +1176,9 @@ derived from existing offerte/bon/factuur data instead.
 | GET    | `/web/dashboard` | Returns `statCards` (object), `recentActivity` (array, newest first) and `productionThisWeek` (array). No query params. |
 
 ## Bestelorder (`/web/bestelorder`)
+
+`GET /web/bestelorder/{ordnr}/lijn/{lijnnr}/etiket` exposes
+[read-only box label context](docs/modules/etiketten.md), independent of the receiving and shipping write flags.
 Read access plus 2A inkoopbeheer write operations for the `order` (purchase
 order to supplier/leverancier) and `ordlijn` tables. All write operations are
 gated behind environment variable `BESTELORDER_WRITES_ENABLED` (default OFF;

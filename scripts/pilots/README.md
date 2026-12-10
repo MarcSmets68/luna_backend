@@ -5,6 +5,31 @@ de PowerShell-pilots zonder `-RunApprovedWrite` voor de alleen-lezen preflight.
 Elke pilot zoekt zijn ABL-snapshot naast het script via `$PSScriptRoot` en
 schrijft daar ook het lokale logbestand. Commit de logbestanden niet.
 
+## 7-10: leesproef etiketten
+
+Compileer de featurebranch op LH-BART met `scripts/compile.ps1`. Installeer de build
+op MarcTest met `scripts/RestartMarcDev.ps1 -BuildPath` en het omgevingsbestand
+uit de vaste workspace; gebruik een aparte pilotworktree. Houd andere pilots,
+deployments en gebruikerswijzigingen buiten het meetvenster.
+
+```powershell
+& 'C:\Progress\OpenEdge\bin\_progres.exe' -b -p "$PWD\scripts\pilots\7-etiketten-kandidaten.p" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8
+.\scripts\pilots\Run-EtikettenReadOnly.ps1 -RecupelArtnr '<RecupelArtnr>' `
+  -ZonderRecupelArtnr '<ZonderRecupelArtnr>' -Ordnr <Ordnr> -Lijnnr <Lijnnr> `
+  -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml' -EvidenceDirectory 'C:\Users\Marc\etiketten-evidence'
+```
+
+De login maakt één sessietoken aan **vóór** de nulmeting; er is geen logout.
+Na de nulmeting zijn er alleen GETs. De voor-/nameting bevat aantallen en
+SHA-1-ketens over de gelezen tabellen en over `art-subcodes` (extra barcodebron),
+het aantal sessietokens en de beschikbare databasebrede `_TableStat`-totalen
+voor create/update/delete. Het script stopt bij enig verschil, ook als een
+andere sessie de wijziging heeft veroorzaakt. De snapshots lezen volledige
+tabellen en kunnen enkele minuten duren. Houd de onbewerkte JSON lokaal:
+het bestelregeletiket bevat klantgegevens.
+
+## Ontvangst, pick en artikelverzending
+
 | PowerShell-pilot | Alleen-lezen ABL-snapshot | Doel |
 |---|---|---|
 | `Run-OntvangstPilot.ps1` | `2b-ontvangst-snapshot.p` | Eén eenheid ontvangen op de opgegeven bestelregel. |

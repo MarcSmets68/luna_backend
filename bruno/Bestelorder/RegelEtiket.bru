@@ -1,0 +1,35 @@
+meta {
+  name: Bestelregel etiket
+  type: http
+  seq: 40
+}
+
+get {
+  url: {{baseUrl}}/web/bestelorder/{{etiketOrdnr}}/lijn/{{etiketLijnnr}}/etiket
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Context hoort bij de gevraagde bestelregel", function () {
+    const data = res.getBody();
+    expect(data.ordnr).to.equal(Number(bru.getVar("etiketOrdnr")));
+    expect(data.lijnnr).to.equal(Number(bru.getVar("etiketLijnnr")));
+    expect(data).to.have.property("bonnr");
+    expect(data).to.have.property("locatie");
+  });
+}
+
+docs {
+  Set etiketOrdnr and etiketLijnnr to an existing LunaNew 4500 purchase line.
+  Example: {"ordnr":12345,"lijnnr":1,"bonnr":3456789,"groep":2,"klantnaam":"Voorbeeld","leverancier":"Lichtleverancier","referentie":"Toonzaal","subreferentie":"Ingang","locatie":"A01"}
+}

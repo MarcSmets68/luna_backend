@@ -18,6 +18,7 @@
                   GET    /web/artikel/{artnr}/artlog           - bewegingshistoriek, gepagineerd (FR-5)
                   GET    /web/artikel?mode=detail|beschikbaarheid|artlog&artnr={artnr}
                                                              - query forms of the three GETs
+                  GET    /web/artikel?mode=etiket&artnr={artnr} - read-only label data
 
                   GET /web/artikel supports optional
                   ?onderMinimum=intern|extern|beide,
@@ -72,6 +73,7 @@ USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.ArtikelBE.
 USING Luna.BusinessLogic.StockAvailabilityBE.
 USING Luna.BusinessLogic.ArtlogBE.
+USING Luna.BusinessLogic.EtiketBE.
 USING Luna.Web.Util.QueryParamHelper.
 USING Luna.BusinessLogic.AuthGuard.
 
@@ -328,7 +330,7 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
             cMode = QueryParamHelper:GetQueryValue(poRequest, "mode":u).
             IF cMode NE "":u THEN
             DO:
-                IF NUM-ENTRIES(cMode) NE 1 OR LOOKUP(cMode, "detail,beschikbaarheid,artlog":u) EQ 0 THEN
+                IF NUM-ENTRIES(cMode) NE 1 OR LOOKUP(cMode, "detail,beschikbaarheid,artlog,etiket":u) EQ 0 THEN
                 DO:
                     WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), SUBSTITUTE("Invalid mode &1":u, cMode)).
                     RETURN 0.
@@ -348,6 +350,10 @@ CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
                 RETURN HandleGetBeschikbaarheid(cArtnr).
             WHEN "artlog":u THEN
                 RETURN HandleGetArtlog(poRequest, cArtnr).
+            WHEN "etiket":u THEN DO:
+                WriteJsonResponse(INTEGER(StatusCodeEnum:OK), EtiketBE:GetArtikelEtiket(cArtnr)).
+                RETURN 0.
+            END.
         END CASE.
 
         oService = NEW ArtikelBE().

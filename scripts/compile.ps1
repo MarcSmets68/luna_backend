@@ -30,7 +30,8 @@ if (-not (Test-Path $buildDir)) {
 }
 
 $compileParam = "$srcDir;$buildDir"
-foreach ($name in '3b-factuur-kandidaten.p', '4-project-plaatsing-kandidaten.p', '4-project-plaatsing-snapshot.p', '6-herstel-readonly.p') {
+foreach ($name in '3b-factuur-kandidaten.p', '4-project-plaatsing-kandidaten.p', '4-project-plaatsing-snapshot.p', '6-herstel-readonly.p',
+    '7-etiketten-kandidaten.p', '7-etiketten-snapshot.p') {
     $file = Join-Path (Join-Path $backendRoot 'scripts\pilots') $name
     if (Test-Path -LiteralPath $file -PathType Leaf) { $compileParam += ";$file" }
 }
