@@ -70,136 +70,136 @@ ELSE FIND FIRST levering NO-LOCK WHERE levering.bonnr EQ iLev.
 FIND FIRST klant NO-LOCK WHERE klant.klnr EQ iAanm.
 FIND FIRST afkeur NO-LOCK WHERE afkeur.rapnr EQ iAfkeur.
 
-RUN Digest(BUFFER offerte:HANDLE).
-RUN Digest(BUFFER order:HANDLE).
+RUN Digest(INPUT (BUFFER offerte:HANDLE)).
+RUN Digest(INPUT (BUFFER order:HANDLE)).
 IF AVAILABLE levering THEN DO:
-    RUN Digest(BUFFER levering:HANDLE).
-    RUN AddKey(BUFFER ttKlant:HANDLE, levering.klnr).
+    RUN Digest(INPUT (BUFFER levering:HANDLE)).
+    RUN AddKey(INPUT (BUFFER ttKlant:HANDLE), levering.klnr).
 END.
-RUN Digest(BUFFER afkeur:HANDLE).
-RUN AddKey(BUFFER ttKlant:HANDLE, iAanm).
-RUN AddKey(BUFFER ttKlant:HANDLE, offerte.klnr).
-RUN AddKey(BUFFER ttKlant:HANDLE, afkeur.klnr).
-RUN AddKey(BUFFER ttBon:HANDLE, iBon).
-RUN AddKey(BUFFER ttBon:HANDLE, afkeur.bonnr).
-RUN AddKey(BUFFER ttPak:HANDLE, iPak).
-RUN AddKey(BUFFER ttFac:HANDLE, iFac).
-RUN AddKey(BUFFER ttProf:HANDLE, iProf).
+RUN Digest(INPUT (BUFFER afkeur:HANDLE)).
+RUN AddKey(INPUT (BUFFER ttKlant:HANDLE), iAanm).
+RUN AddKey(INPUT (BUFFER ttKlant:HANDLE), offerte.klnr).
+RUN AddKey(INPUT (BUFFER ttKlant:HANDLE), afkeur.klnr).
+RUN AddKey(INPUT (BUFFER ttBon:HANDLE), iBon).
+RUN AddKey(INPUT (BUFFER ttBon:HANDLE), afkeur.bonnr).
+RUN AddKey(INPUT (BUFFER ttPak:HANDLE), iPak).
+RUN AddKey(INPUT (BUFFER ttFac:HANDLE), iFac).
+RUN AddKey(INPUT (BUFFER ttProf:HANDLE), iProf).
 RUN AddArt(afkeur.artnr, 0).
 
 FOR EACH off_doc NO-LOCK WHERE off_doc.offnr EQ iOff AND off_doc.versie EQ iVersie BY off_doc.lijnnr:
-    RUN Digest(BUFFER off_doc:HANDLE).
+    RUN Digest(INPUT (BUFFER off_doc:HANDLE)).
 END.
 FOR EACH offlijn NO-LOCK WHERE offlijn.offnr EQ iOff AND offlijn.versie EQ iVersie BY offlijn.lijnnr:
-    RUN Digest(BUFFER offlijn:HANDLE).
+    RUN Digest(INPUT (BUFFER offlijn:HANDLE)).
     RUN AddArt(offlijn.artnr, 0).
 END.
 FOR EACH ordlijn NO-LOCK WHERE ordlijn.ordnr EQ iOrd BY ordlijn.lijnnr:
-    RUN Digest(BUFFER ordlijn:HANDLE).
-    RUN AddKey(BUFFER ttBon:HANDLE, ordlijn.bonnr).
+    RUN Digest(INPUT (BUFFER ordlijn:HANDLE)).
+    RUN AddKey(INPUT (BUFFER ttBon:HANDLE), ordlijn.bonnr).
     RUN AddArt(ordlijn.artnr, 0).
 END.
 FOR EACH lever NO-LOCK WHERE lever.levnr EQ order.levnr OR lever.levnr EQ afkeur.levnr BY lever.levnr:
-    RUN Digest(BUFFER lever:HANDLE).
+    RUN Digest(INPUT (BUFFER lever:HANDLE)).
 END.
 FOR EACH leverlijn NO-LOCK WHERE leverlijn.bonnr EQ iLev BY leverlijn.lijnnr:
-    RUN Digest(BUFFER leverlijn:HANDLE).
-    IF leverlijn.swProforma THEN RUN AddKey(BUFFER ttProf:HANDLE, leverlijn.facnr).
-    ELSE IF leverlijn.paknr GT 0 THEN RUN AddKey(BUFFER ttPak:HANDLE, leverlijn.paknr).
-    ELSE RUN AddKey(BUFFER ttFac:HANDLE, leverlijn.facnr).
+    RUN Digest(INPUT (BUFFER leverlijn:HANDLE)).
+    IF leverlijn.swProforma THEN RUN AddKey(INPUT (BUFFER ttProf:HANDLE), leverlijn.facnr).
+    ELSE IF leverlijn.paknr GT 0 THEN RUN AddKey(INPUT (BUFFER ttPak:HANDLE), leverlijn.paknr).
+    ELSE RUN AddKey(INPUT (BUFFER ttFac:HANDLE), leverlijn.facnr).
 END.
 
 FOR EACH betaal NO-LOCK WHERE betaal.klnr EQ iAanm BY betaal.facnr:
-    RUN AddKey(BUFFER ttFac:HANDLE, betaal.facnr).
+    RUN AddKey(INPUT (BUFFER ttFac:HANDLE), betaal.facnr).
 END.
 FOR EACH ttFac BY ttFac.iNr:
     FIND FIRST factuur NO-LOCK WHERE factuur.facnr EQ ttFac.iNr NO-ERROR.
     IF AVAILABLE factuur THEN DO:
-        RUN Digest(BUFFER factuur:HANDLE).
-        RUN AddKey(BUFFER ttKlant:HANDLE, factuur.klnr).
+        RUN Digest(INPUT (BUFFER factuur:HANDLE)).
+        RUN AddKey(INPUT (BUFFER ttKlant:HANDLE), factuur.klnr).
     END.
     FOR EACH faclijn NO-LOCK WHERE faclijn.facnr EQ ttFac.iNr BY faclijn.lijnnr:
-        RUN Digest(BUFFER faclijn:HANDLE).
+        RUN Digest(INPUT (BUFFER faclijn:HANDLE)).
         RUN AddArt(faclijn.artnr, 0).
-        RUN AddKey(BUFFER ttBon:HANDLE, faclijn.bonnr).
+        RUN AddKey(INPUT (BUFFER ttBon:HANDLE), faclijn.bonnr).
     END.
     FOR EACH betaal NO-LOCK WHERE betaal.facnr EQ ttFac.iNr:
-        RUN Digest(BUFFER betaal:HANDLE).
+        RUN Digest(INPUT (BUFFER betaal:HANDLE)).
     END.
     FOR EACH betlijn NO-LOCK WHERE betlijn.facnr EQ ttFac.iNr BY betlijn.lijnnr:
-        RUN Digest(BUFFER betlijn:HANDLE).
+        RUN Digest(INPUT (BUFFER betlijn:HANDLE)).
     END.
     FOR EACH bon NO-LOCK WHERE bon.facnr EQ ttFac.iNr AND bon.swProforma EQ FALSE:
-        RUN AddKey(BUFFER ttBon:HANDLE, bon.bonnr).
+        RUN AddKey(INPUT (BUFFER ttBon:HANDLE), bon.bonnr).
     END.
     FOR EACH bellijst NO-LOCK WHERE bellijst.swProforma EQ FALSE AND bellijst.facnr EQ ttFac.iNr:
-        RUN Digest(BUFFER bellijst:HANDLE).
+        RUN Digest(INPUT (BUFFER bellijst:HANDLE)).
     END.
 END.
 FOR EACH ttProf BY ttProf.iNr:
     FIND FIRST proforma NO-LOCK WHERE proforma.facnr EQ ttProf.iNr NO-ERROR.
     IF AVAILABLE proforma THEN DO:
-        RUN Digest(BUFFER proforma:HANDLE).
-        RUN AddKey(BUFFER ttKlant:HANDLE, proforma.klnr).
+        RUN Digest(INPUT (BUFFER proforma:HANDLE)).
+        RUN AddKey(INPUT (BUFFER ttKlant:HANDLE), proforma.klnr).
     END.
     FOR EACH proflijn NO-LOCK WHERE proflijn.facnr EQ ttProf.iNr BY proflijn.lijnnr:
-        RUN Digest(BUFFER proflijn:HANDLE).
-        RUN AddKey(BUFFER ttBon:HANDLE, proflijn.bonnr).
+        RUN Digest(INPUT (BUFFER proflijn:HANDLE)).
+        RUN AddKey(INPUT (BUFFER ttBon:HANDLE), proflijn.bonnr).
         RUN AddArt(proflijn.artnr, 0).
     END.
     FOR EACH bon NO-LOCK WHERE bon.facnr EQ ttProf.iNr AND bon.swProforma EQ TRUE:
-        RUN AddKey(BUFFER ttBon:HANDLE, bon.bonnr).
+        RUN AddKey(INPUT (BUFFER ttBon:HANDLE), bon.bonnr).
     END.
     FOR EACH bellijst NO-LOCK WHERE bellijst.swProforma EQ TRUE AND bellijst.facnr EQ ttProf.iNr:
-        RUN Digest(BUFFER bellijst:HANDLE).
+        RUN Digest(INPUT (BUFFER bellijst:HANDLE)).
     END.
 END.
 FOR EACH ttPak BY ttPak.iNr:
     FIND FIRST pakbon NO-LOCK WHERE pakbon.paknr EQ ttPak.iNr NO-ERROR.
     IF AVAILABLE pakbon THEN DO:
-        RUN Digest(BUFFER pakbon:HANDLE).
-        RUN AddKey(BUFFER ttKlant:HANDLE, pakbon.klnr).
+        RUN Digest(INPUT (BUFFER pakbon:HANDLE)).
+        RUN AddKey(INPUT (BUFFER ttKlant:HANDLE), pakbon.klnr).
     END.
     FOR EACH paklijn NO-LOCK WHERE paklijn.paknr EQ ttPak.iNr BY paklijn.lijnnr:
-        RUN Digest(BUFFER paklijn:HANDLE).
-        RUN AddKey(BUFFER ttBon:HANDLE, paklijn.bonnr).
+        RUN Digest(INPUT (BUFFER paklijn:HANDLE)).
+        RUN AddKey(INPUT (BUFFER ttBon:HANDLE), paklijn.bonnr).
         RUN AddArt(paklijn.artnr, 0).
     END.
 END.
 FOR EACH ttBon BY ttBon.iNr:
     FIND FIRST bon NO-LOCK WHERE bon.bonnr EQ ttBon.iNr NO-ERROR.
     IF AVAILABLE bon THEN DO:
-        RUN Digest(BUFFER bon:HANDLE).
-        RUN AddKey(BUFFER ttKlant:HANDLE, bon.klnr).
+        RUN Digest(INPUT (BUFFER bon:HANDLE)).
+        RUN AddKey(INPUT (BUFFER ttKlant:HANDLE), bon.klnr).
     END.
     FOR EACH bonlijn NO-LOCK WHERE bonlijn.bonnr EQ ttBon.iNr BY bonlijn.lijnnr:
-        RUN Digest(BUFFER bonlijn:HANDLE).
+        RUN Digest(INPUT (BUFFER bonlijn:HANDLE)).
         RUN AddArt(bonlijn.artnr, 0).
     END.
 END.
 FOR EACH ttKlant BY ttKlant.iNr:
     FIND FIRST klant NO-LOCK WHERE klant.klnr EQ ttKlant.iNr NO-ERROR.
-    IF AVAILABLE klant THEN RUN Digest(BUFFER klant:HANDLE).
+    IF AVAILABLE klant THEN RUN Digest(INPUT (BUFFER klant:HANDLE)).
     FOR EACH voorschot NO-LOCK WHERE voorschot.klnr EQ ttKlant.iNr BY voorschot.lijnnr:
-        RUN Digest(BUFFER voorschot:HANDLE).
+        RUN Digest(INPUT (BUFFER voorschot:HANDLE)).
     END.
 END.
 DO iDepth = 0 TO 1:
     FOR EACH ttArticle WHERE ttArticle.iDepth EQ iDepth BY ttArticle.cArt:
         FOR EACH artlijn NO-LOCK WHERE artlijn.artnr EQ ttArticle.cArt BY artlijn.lijnnr:
-            RUN Digest(BUFFER artlijn:HANDLE).
+            RUN Digest(INPUT (BUFFER artlijn:HANDLE)).
             RUN AddArt(artlijn.l-artnr, iDepth + 1).
         END.
     END.
 END.
 FOR EACH ttArticle BY ttArticle.cArt:
     FIND FIRST artikel NO-LOCK WHERE artikel.artnr EQ ttArticle.cArt NO-ERROR.
-    IF AVAILABLE artikel THEN RUN Digest(BUFFER artikel:HANDLE).
+    IF AVAILABLE artikel THEN RUN Digest(INPUT (BUFFER artikel:HANDLE)).
 END.
 FOR EACH artlog NO-LOCK WHERE artlog.docnr EQ ("RAP" + STRING(iAfkeur, "999,9999"))
     OR artlog.docnr EQ ("FAC" + STRING(iFac, "999,9999")) OR artlog.docnr EQ ("CRE" + STRING(iFac, "999,9999"))
     BY artlog.artnr BY artlog.lijnnr:
-    RUN Digest(BUFFER artlog:HANDLE).
+    RUN Digest(INPUT (BUFFER artlog:HANDLE)).
 END.
 
 DO i = 1 TO NUM-ENTRIES("offerte,off_doc,offlijn,bon,bonlijn,pakbon,paklijn,proforma,proflijn,factuur,faclijn,order,ordlijn,lever,levering,leverlijn,afkeur,klant,betaal,betlijn,bellijst,voorschot,artikel,artlijn,artlog"):
