@@ -16,7 +16,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
         DEFINE VARIABLE oTotals AS OrderbevestigingPrintTotals NO-UNDO.
         DEFINE VARIABLE lBtw AS LOGICAL NO-UNDO.
         DEFINE VARIABLE dTarief AS DECIMAL NO-UNDO.
-        DEFINE BUFFER bBtwReg FOR btw-reg.
+        DEFINE BUFFER bBtwReg FOR btw-regime.
         DEFINE BUFFER bBtwKode FOR btw-kode.
 
         IF lMetPrijs AND pbBon.munt NE ? AND pbBon.munt NE "" AND pbBon.stempel EQ "O":u THEN DO:
@@ -35,8 +35,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
             IF VALID-OBJECT(oTotals) THEN DO:
                 dTarief = ?.
                 IF lBtw AND bonlijn.bedrag + bonlijn.totaal-recupel NE 0 THEN DO:
-                    IF NOT AVAILABLE bBtwKode OR bBtwKode.kode NE bonlijn.btw-kode THEN
-                        FIND bBtwKode NO-LOCK WHERE bBtwKode.kode EQ bonlijn.btw-kode NO-ERROR.
+                    FIND bBtwKode NO-LOCK WHERE bBtwKode.kode EQ bonlijn.btw-kode NO-ERROR.
                     IF AVAILABLE bBtwKode THEN dTarief = bBtwKode.btw.
                 END.
                 oTotals:AddLine(bonlijn.bedrag, bonlijn.totaal-recupel, bonlijn.btw-kode, dTarief).

@@ -137,8 +137,8 @@ function Read-VatForSecondFixture {
     @'
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 FIND FIRST bon NO-LOCK WHERE bon.bonnr EQ 2177732.
-FIND FIRST btw-reg NO-LOCK WHERE btw-reg.kode EQ bon.btw-reg.
-IF btw-reg.sw1 EQ TRUE THEN DO:
+FIND FIRST btw-regime NO-LOCK WHERE btw-regime.kode EQ bon.btw-reg.
+IF btw-regime.sw1 EQ TRUE THEN DO:
     FIND FIRST btw-kode NO-LOCK WHERE btw-kode.kode EQ "3":u.
     PUT UNFORMATTED "FIXTURE_VAT=":u ROUND(3184 * btw-kode.btw / 100, 2) SKIP.
 END.
