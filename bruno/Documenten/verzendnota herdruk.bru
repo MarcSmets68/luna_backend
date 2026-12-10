@@ -1,0 +1,25 @@
+meta {
+  name: verzendnota herdruk
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/verzendnota/{{verzendnotaNummer}}/herdruk
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.mediaType: eq application/pdf
+}
+
+docs {
+  `{"mediaType":"application/pdf","bestandsnaam":"verzendnota-123.pdf","base64":"JVBERi0xLjQK…"}`
+}

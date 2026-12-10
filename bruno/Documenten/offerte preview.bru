@@ -1,0 +1,25 @@
+meta {
+  name: offerte preview
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/offerte/{{offerteNummer}}/preview?versie={{offerteVersie}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq offerte
+}
+
+docs {
+  `{"soort":"offerte","nummer":123,"versie":1,"titel":"offerte","stempel":"O","datum":"2026-12-09","merk":"nomaled","taal":"nl","metPrijs":false,"adres":[],"leveradres":[],"info":[],"regels":[],"ontbrekendeV12Layouts":[]}`
+}

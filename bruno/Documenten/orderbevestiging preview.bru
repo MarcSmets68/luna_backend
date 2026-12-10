@@ -1,0 +1,25 @@
+meta {
+  name: orderbevestiging preview
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/orderbevestiging/{{orderbevestigingNummer}}/preview
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq orderbevestiging
+}
+
+docs {
+  `{"soort":"orderbevestiging","nummer":123,"versie":0,"titel":"orderbevestiging","stempel":"O","datum":"2026-12-09","merk":"nomaled","taal":"nl","metPrijs":false,"adres":[],"leveradres":[],"info":[],"regels":[],"ontbrekendeV12Layouts":[]}`
+}

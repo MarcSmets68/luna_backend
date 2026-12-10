@@ -1,0 +1,25 @@
+meta {
+  name: aflevernota preview
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/aflevernota/{{aflevernotaNummer}}/preview
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq aflevernota
+}
+
+docs {
+  `{"soort":"aflevernota","nummer":123,"versie":0,"titel":"aflevernota","stempel":"O","datum":"2026-12-09","merk":"nomaled","taal":"nl","metPrijs":false,"adres":[],"leveradres":[],"info":[],"regels":[],"ontbrekendeV12Layouts":[]}`
+}

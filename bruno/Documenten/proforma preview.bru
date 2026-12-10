@@ -1,0 +1,25 @@
+meta {
+  name: proforma preview
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/proforma/{{proformaNummer}}/preview
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq proforma
+}
+
+docs {
+  `{"soort":"proforma","nummer":123,"versie":0,"titel":"proforma","stempel":"O","datum":"2026-12-09","merk":"nomaled","taal":"nl","metPrijs":false,"adres":[],"leveradres":[],"info":[],"regels":[],"ontbrekendeV12Layouts":[]}`
+}

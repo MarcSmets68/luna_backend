@@ -731,6 +731,25 @@ schrijfrechten, voorraadmoment en formele bewijzen blijven onder voorbehoud
 van Marc's akkoord vóór schrijfuitrol. Zie de
 [read-only preflight](scripts/pilots/README.md#6-herstel).
 
+## Documenten afdrukken (deel 7)
+
+MarcTest onder `[MarcTest.ROOT.WEB]`: `handler38=Luna.Web.DocumentenHandler: /documenten`.
+Controleer op LH-BART eerst welk nummer vrij is (36 en 37 zijn bezet).
+Alle routes vereisen `X-Auth-Token` en zijn uitsluitend GET.
+
+| Pad onder `/web/documenten` | Respons |
+| --- | --- |
+| `/werklijst` | `{items, hasMore}` met alleen stempel O; `soort`, `naNummer`, `naVersie`, `limit` (1–100, standaard 50) |
+| `/{soort}/{nummer}/preview` | Documentmodel voor scherm |
+| `/{soort}/{nummer}/pdf` en `/{soort}/{nummer}/herdruk` | `{mediaType, bestandsnaam, base64}` met dezelfde PDF-bytes bij identieke gegevens en opties |
+
+Voor offertes is `versie` verplicht. Optionele layoutparameters:
+`merk=lichthuis|nomaled`, `taal=nl|fr|en|de`, `prijs=met|zonder`,
+`prijsBasis=netto|inclusief-btw`. Zie [deel 7](docs/modules/documenten.md)
+voor sleutels, defaults en ontbrekende V12-layouts en [Bruno](bruno/Documenten)
+voor voorbeelden. Stel in Bruno per type `<soort>Nummer` en voor offertes
+`offerteVersie` in op de gekozen testdocumenten. Gebruik geen productie-DB.
+
 ## Leveranciersprijslijst (deel 5-7)
 
 MarcTest-mapping onder `[MarcTest.ROOT.WEB]` (laat `handler36` voor `/herstel` staan):

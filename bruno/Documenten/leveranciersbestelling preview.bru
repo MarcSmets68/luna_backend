@@ -1,0 +1,25 @@
+meta {
+  name: leveranciersbestelling preview
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/leveranciersbestelling/{{leveranciersbestellingNummer}}/preview
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq leveranciersbestelling
+}
+
+docs {
+  `{"soort":"leveranciersbestelling","nummer":123,"versie":0,"titel":"leveranciersbestelling","stempel":"O","datum":"2026-12-09","merk":"nomaled","taal":"nl","metPrijs":false,"adres":[],"leveradres":[],"info":[],"regels":[],"ontbrekendeV12Layouts":[]}`
+}

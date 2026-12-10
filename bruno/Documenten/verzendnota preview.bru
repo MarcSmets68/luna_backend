@@ -1,0 +1,25 @@
+meta {
+  name: verzendnota preview
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/verzendnota/{{verzendnotaNummer}}/preview
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq verzendnota
+}
+
+docs {
+  `{"soort":"verzendnota","nummer":123,"versie":0,"titel":"verzendnota","stempel":"O","datum":"2026-12-09","merk":"nomaled","taal":"nl","metPrijs":false,"adres":[],"leveradres":[],"info":[],"regels":[],"ontbrekendeV12Layouts":[]}`
+}

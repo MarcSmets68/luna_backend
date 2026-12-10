@@ -1,0 +1,25 @@
+meta {
+  name: afkeurrapport pdf
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/afkeurrapport/{{afkeurrapportNummer}}/pdf
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.mediaType: eq application/pdf
+}
+
+docs {
+  `{"mediaType":"application/pdf","bestandsnaam":"afkeurrapport-123.pdf","base64":"JVBERi0xLjQK…"}`
+}

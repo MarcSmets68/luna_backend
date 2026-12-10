@@ -1,0 +1,119 @@
+USING Progress.Lang.AppError.
+USING Progress.Json.ObjectModel.JsonObject.
+USING OpenEdge.Net.HTTP.HttpHeader.
+USING OpenEdge.Net.HTTP.IHttpResponse.
+USING OpenEdge.Web.IWebRequest.
+USING OpenEdge.Web.WebHandler.
+USING OpenEdge.Web.WebResponse.
+USING OpenEdge.Web.WebResponseWriter.
+USING Luna.BusinessLogic.AuthGuard.
+USING Luna.BusinessLogic.DocumentenBE.
+USING Luna.BusinessLogic.DocumentenPdf.
+
+BLOCK-LEVEL ON ERROR UNDO, THROW.
+
+CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
+
+    METHOD PRIVATE CHARACTER QueryValue(INPUT poRequest AS IWebRequest, INPUT pcName AS CHARACTER):
+        DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.
+        cValue = poRequest:URI:GetQueryValue(pcName).
+        RETURN IF cValue EQ ? THEN "" ELSE LC(TRIM(cValue)).
+    END METHOD.
+
+    METHOD PRIVATE INTEGER NumberValue(INPUT pcText AS CHARACTER, INPUT piDefault AS INTEGER, INPUT piMin AS INTEGER):
+        DEFINE VARIABLE iValue AS INTEGER NO-UNDO.
+        IF pcText EQ "" AND piDefault NE ? THEN RETURN piDefault.
+        IF pcText EQ "" OR TRIM(pcText, "0123456789":u) NE "" THEN
+            UNDO, THROW NEW AppError("Ongeldig nummer.":u, 400).
+        iValue = INTEGER(pcText) NO-ERROR.
+        IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iValue EQ ? OR iValue LT piMin THEN
+            UNDO, THROW NEW AppError("Ongeldig nummer.":u, 400).
+        RETURN iValue.
+    END METHOD.
+
+    METHOD PRIVATE VOID Respond(INPUT piStatus AS INTEGER, INPUT poBody AS JsonObject):
+        DEFINE VARIABLE oResponse AS IHttpResponse NO-UNDO.
+        DEFINE VARIABLE oWriter AS WebResponseWriter NO-UNDO.
+        ASSIGN oResponse = NEW WebResponse()
+            oResponse:StatusCode = piStatus
+            oResponse:ContentType = "application/json":u
+            oResponse:Entity = poBody.
+        oResponse:SetHeader(NEW HttpHeader("Cache-Control":u, "private, no-store":u)).
+        oWriter = NEW WebResponseWriter(oResponse).
+        oWriter:Open().
+        oWriter:Close().
+    END METHOD.
+
+    METHOD PRIVATE VOID Failure(INPUT piStatus AS INTEGER, INPUT pcMessage AS CHARACTER):
+        DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oError AS JsonObject NO-UNDO.
+        ASSIGN oBody = NEW JsonObject() oError = NEW JsonObject().
+        oError:Add("code":u, STRING(piStatus)).
+        oError:Add("message":u, pcMessage).
+        oBody:Add("error":u, oError).
+        Respond(piStatus, oBody).
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oService AS DocumentenBE NO-UNDO.
+        DEFINE VARIABLE oPdf AS DocumentenPdf NO-UNDO.
+        DEFINE VARIABLE oData AS JsonObject NO-UNDO.
+        DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cAction AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iLimit AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iVersie AS INTEGER NO-UNDO.
+
+        IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+        ASSIGN cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u)
+               oService = NEW DocumentenBE().
+        IF cRoute EQ "werklijst":u THEN DO:
+            ASSIGN cSoort = QueryValue(poRequest, "soort":u)
+                iLimit = NumberValue(QueryValue(poRequest, "limit":u), 50, 1).
+            IF iLimit GT 100 THEN UNDO, THROW NEW AppError("Limit mag niet hoger zijn dan 100.":u, 400).
+            Respond(200, oService:Werklijst(IF cSoort EQ "" THEN "offerte":u ELSE cSoort,
+                NumberValue(QueryValue(poRequest, "naNummer":u), 0, 0),
+                NumberValue(QueryValue(poRequest, "naVersie":u), 0, 0), iLimit)).
+        END.
+        ELSE DO:
+            IF NUM-ENTRIES(cRoute, "/":u) NE 3 THEN
+                UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
+            ASSIGN cSoort = ENTRY(1, cRoute, "/":u)
+                cAction = ENTRY(3, cRoute, "/":u).
+            IF LOOKUP(cAction, "preview,pdf,herdruk":u) EQ 0 THEN
+                UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
+            ASSIGN iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1)
+                iVersie = NumberValue(QueryValue(poRequest, "versie":u), IF cSoort EQ "offerte":u THEN ? ELSE 0, 0)
+                oData = oService:Preview(cSoort, iNummer, iVersie, QueryValue(poRequest, "merk":u),
+                    QueryValue(poRequest, "taal":u), QueryValue(poRequest, "prijs":u), QueryValue(poRequest, "prijsBasis":u)).
+            IF cAction NE "preview":u THEN DO:
+                oPdf = NEW DocumentenPdf().
+                oData = oPdf:Render(oData).
+            END.
+            Respond(200, oData).
+        END.
+        RETURN 0.
+
+        CATCH oError AS AppError:
+            IF oError:GetMessageNum(1) GE 400 AND oError:GetMessageNum(1) LT 500 THEN
+                Failure(oError:GetMessageNum(1), oError:GetMessage(1)).
+            ELSE Failure(500, "Document kon niet worden gelezen.":u).
+            RETURN 0.
+        END CATCH.
+        CATCH oUnexpected AS Progress.Lang.Error:
+            Failure(500, "Document kon niet worden gelezen.":u).
+            RETURN 0.
+        END CATCH.
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod(INPUT poRequest AS IWebRequest):
+        Failure(405, "Alleen GET is toegestaan.":u).
+        RETURN 0.
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotImplemented(INPUT poRequest AS IWebRequest):
+        RETURN HandleNotAllowedMethod(poRequest).
+    END METHOD.
+
+END CLASS.

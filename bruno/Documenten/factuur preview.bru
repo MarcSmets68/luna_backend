@@ -1,0 +1,25 @@
+meta {
+  name: factuur preview
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/factuur/{{factuurNummer}}/preview
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.soort: eq factuur
+}
+
+docs {
+  `{"soort":"factuur","nummer":123,"versie":0,"titel":"factuur","stempel":"O","datum":"2026-12-09","merk":"nomaled","taal":"nl","metPrijs":false,"adres":[],"leveradres":[],"info":[],"regels":[],"ontbrekendeV12Layouts":[]}`
+}

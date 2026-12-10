@@ -262,7 +262,14 @@ CLASS Luna.BusinessLogic.AuthBE:
         INPUT  pcToken  AS CHARACTER,
         OUTPUT pcKode   AS CHARACTER,
         OUTPUT piNiveau AS INTEGER ):
+        RETURN ValidateToken(pcToken, TRUE, OUTPUT pcKode, OUTPUT piNiveau).
+    END METHOD.
 
+    METHOD PUBLIC LOGICAL ValidateToken(
+        INPUT  pcToken  AS CHARACTER,
+        INPUT  plPruneExpired AS LOGICAL,
+        OUTPUT pcKode   AS CHARACTER,
+        OUTPUT piNiveau AS INTEGER ):
         ASSIGN
             pcKode   = "":u
             piNiveau = 0
@@ -279,6 +286,7 @@ CLASS Luna.BusinessLogic.AuthBE:
 
         IF authenticationToken.expiryDate LT NOW THEN
         DO:
+            IF NOT plPruneExpired THEN RETURN FALSE.
             DO TRANSACTION:
                 FIND FIRST authenticationToken EXCLUSIVE-LOCK
                     WHERE authenticationToken.token EQ pcToken NO-WAIT NO-ERROR.
