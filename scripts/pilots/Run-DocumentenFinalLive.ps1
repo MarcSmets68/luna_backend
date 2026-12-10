@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $worktree = 'C:\Users\Marc\docs-wt'
 $branch = 'devin/1796891499-documenten-encoding'
+$mainSha = '718c6aa711d0122c5190aa34be6f8bc46930a3bc'
 $root = 'C:\Users\Marc\docs-bewijs'
 $run3 = Join-Path $root 'run3'
 $evidence = Join-Path $root $RunName
@@ -102,7 +103,7 @@ if ($options -cmatch '^-(?:S\d|db\S|pf\S|H\S)' -or $options -contains '3500' -or
 }
 $agent = [regex]::Match($source, '(?m)^\[AppServer\.Agent\.MarcTest\]\r\n(?:(?![ \t]*\[)[^\r\n]*\r\n)*?[ \t]*PROPATH[ \t]*=[ \t]*([^,\r\n]+)')
 if (-not $agent.Success) { throw 'Expected MarcTest build on PROPATH.' }
-$target = $agent.Groups[1].Value.Trim().Trim('"')
+$target = $agent.Groups[1].Value.Trim().Trim('"').Replace('/', '\').TrimEnd('\')
 if ($target -notmatch '^[a-zA-Z]:[\\/].+[\\/]build[\\/]?$') { throw 'Unexpected MarcTest build path.' }
 $envFile = Join-Path (Split-Path -Parent ($target.TrimEnd('\', '/'))) 'scripts\luna-env.local'
 $flags = @(Get-ChildItem Env: | Where-Object Name -Like '*_WRITES_ENABLED' | ForEach-Object { $_.Value })
@@ -124,19 +125,24 @@ Write-Host $compile.Line.Trim()
 $progress = Join-Path $openEdge 'bin\_progres.exe'
 $build = Join-Path $worktree 'build'
 . (Join-Path $worktree 'scripts\MarcTestUitvoeringMapping.ps1')
-$mapping = @{
-    PropertiesPath = $properties
-    SourceBytes = $updated
-    HasHandler = (Test-Path -LiteralPath (Join-Path $build 'Luna\Web\NPPUitvoeringHandler.r') -PathType Leaf)
+function Assert-DocumentenMappingForBuild([string]$BuildPath, [byte[]]$SourceBytes) {
+    $mapping = @{
+        PropertiesPath = $properties
+        SourceBytes = $SourceBytes
+        HasHandler = (Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\NPPUitvoeringHandler.r') -PathType Leaf)
+    }
+    $change = Get-MarcTestUitvoeringConfig @mapping
+    if ($null -ne $change) { $mapping.SourceBytes = $change.Updated }
+    $mapping.HasHandler = Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\ProjectPlaatsingHandler.r') -PathType Leaf
+    $change = Get-MarcTestUitvoeringConfig @mapping -Route '/project' -HandlerClass 'Luna.Web.ProjectPlaatsingHandler' -DetailProbe '/1'
+    if ($null -ne $change) { $mapping.SourceBytes = $change.Updated }
+    $deployedSource = $byteEncoding.GetString($mapping.SourceBytes)
+    if ((Add-DocumentenMapping $deployedSource) -cne $deployedSource) {
+        throw "RestartMarcDev would change handler38 when deploying $BuildPath."
+    }
+    return ,$mapping.SourceBytes
 }
-$change = Get-MarcTestUitvoeringConfig @mapping
-if ($null -ne $change) { $mapping.SourceBytes = $change.Updated }
-$mapping.HasHandler = Test-Path -LiteralPath (Join-Path $build 'Luna\Web\ProjectPlaatsingHandler.r') -PathType Leaf
-$change = Get-MarcTestUitvoeringConfig @mapping -Route '/project' -HandlerClass 'Luna.Web.ProjectPlaatsingHandler' -DetailProbe '/1'
-$deployedProperties = if ($null -ne $change) { $change.Updated } else { $mapping.SourceBytes }
-if ($byteEncoding.GetString($deployedProperties) -cnotmatch ('(?m)' + $documentenMapping)) {
-    throw 'RestartMarcDev would renumber the document handler; no changes made.'
-}
+$deployedProperties = Assert-DocumentenMappingForBuild $build $updated
 $wrapper = Join-Path $root ("$RunName-pdf-{0}.p" -f [guid]::NewGuid())
 try {
     @'
@@ -205,8 +211,35 @@ try {
 }
 $lakBefore = Save-LakproductieEncoding -Headers $lakHeaders -Path $lakBaselinePath
 
+$mainWorktree = Join-Path $root ("$RunName-main-{0}" -f [guid]::NewGuid())
+$mainBuild = Join-Path $mainWorktree 'build'
+$mainCompileLog = Join-Path $root "$RunName-main-compile.log"
+$mainRestartLog = Join-Path $root "$RunName-main-restart.log"
+$mainWorktreeAdded = $false
+$branchDeployed = $false
+$mainDeployed = $false
+$runFailure = $null
 $original = [Convert]::ToBase64String($bytes)
 try {
+    git -C $worktree fetch --no-tags origin refs/heads/main
+    if ($LASTEXITCODE -ne 0) { throw 'Could not fetch origin/main for the handback.' }
+    $fetchedMain = git -C $worktree rev-parse FETCH_HEAD
+    if ($LASTEXITCODE -ne 0 -or $fetchedMain -cne $mainSha) {
+        throw "Origin/main no longer matches agreed $mainSha; no deployment attempted."
+    }
+    git -C $worktree worktree add --detach $mainWorktree $mainSha
+    if ($LASTEXITCODE -ne 0) { throw "Could not create the main build worktree: $mainWorktree." }
+    $mainWorktreeAdded = $true
+    $mainCompiler = Join-Path $mainWorktree 'scripts\compile.ps1'
+    & powershell.exe -NoProfile -File $mainCompiler *> $mainCompileLog
+    if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $mainCompileLog -Pattern 'Compiled \d+ file\(s\), 0 error\(s\)\.' -Quiet) -or
+        -not (Test-Path -LiteralPath (Join-Path $mainBuild 'Luna\Web\DocumentenHandler.r') -PathType Leaf)) {
+        throw "Expected a clean main build with DocumentenHandler. See $mainCompileLog."
+    }
+    $mainCompileLine = Get-Content -LiteralPath $mainCompiler | Where-Object { $_ -match '^\$output = .*_progres\.exe' }
+    $mainHasUtf8Pin = $mainCompileLine -match '-cpstream\s+UTF-8\b' -and $mainCompileLine -match '-cpinternal\s+UTF-8\b'
+    $null = Assert-DocumentenMappingForBuild $mainBuild $deployedProperties
+
     if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($properties)) -cne $original) {
         throw 'openedge.properties changed since preflight; no changes made.'
     }
@@ -219,6 +252,7 @@ try {
     }
     $restartLog = Join-Path $root "$RunName-restart.log"
     & (Join-Path $worktree 'scripts\RestartMarcDev.ps1') -BuildPath $build -EnvFile $envFile *> $restartLog
+    $branchDeployed = $true
     if (-not (Select-String -LiteralPath $restartLog -Pattern 'databaseConnected=true' -SimpleMatch -Quiet)) {
         throw "MarcTest did not confirm databaseConnected=true. See $restartLog."
     }
@@ -255,7 +289,41 @@ try {
         throw 'The French quote labels do not contain the expected accented characters.'
     }
     Write-Host 'Encoding: no U+00C3 in saved preview JSON; French quote labels retain their accents.'
+} catch {
+    $runFailure = $_
+    throw
 } finally {
-    Remove-Variable -Name lakHeaders -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
+    try {
+        if ($branchDeployed) {
+            $null = Assert-DocumentenMappingForBuild $mainBuild ([IO.File]::ReadAllBytes($properties))
+            & (Join-Path $mainWorktree 'scripts\RestartMarcDev.ps1') -BuildPath $mainBuild -EnvFile $envFile *> $mainRestartLog
+            if (-not (Select-String -LiteralPath $mainRestartLog -Pattern "Deploying compiled backend to $target for MarcTest." -SimpleMatch -Quiet)) {
+                throw 'Main did not deploy to the expected MarcTest PROPATH build directory.'
+            }
+            if (-not (Select-String -LiteralPath $mainRestartLog -Pattern 'databaseConnected=true' -SimpleMatch -Quiet)) {
+                throw 'Main did not confirm databaseConnected=true.'
+            }
+            $mainProperties = $byteEncoding.GetString([IO.File]::ReadAllBytes($properties))
+            if ((Add-DocumentenMapping $mainProperties) -cne $mainProperties) { throw 'Main is missing permanent handler38.' }
+            $response = Invoke-WebRequest -Uri 'http://127.0.0.1:8080/web/documenten/werklijst?type=offerte' -Headers $lakHeaders `
+                -Method Get -UseBasicParsing -TimeoutSec 30 -MaximumRedirection 0
+            if ($response.StatusCode -ne 200) { throw 'Main did not return HTTP 200 for the offerte worklist.' }
+            $mainDeployed = $true
+            Write-Host "MarcTest now serving main at $mainSha from $target; LunaNew 4500 connected; handler38 offerte worklist HTTP 200."
+            if (-not $mainHasUtf8Pin) {
+                Write-Host 'Note: main has no UTF-8 compiler pin; accented document literals may show mojibake until the follow-up merges.'
+            }
+        }
+    } catch {
+        if ($null -ne $runFailure) { Write-Warning "Run5 also failed: $($runFailure.Exception.Message)" }
+        throw "Main handback not verified. Keep MarcTest reserved; staged build: $mainBuild; restart log: $mainRestartLog. $($_.Exception.Message)"
+    } finally {
+        Remove-Variable -Name lakHeaders -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
+        if ($mainWorktreeAdded -and (-not $branchDeployed -or $mainDeployed)) {
+            if (Test-Path -LiteralPath $mainBuild) { Remove-Item -LiteralPath $mainBuild -Recurse }
+            git -C $worktree worktree remove $mainWorktree
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove the staging worktree: $mainWorktree" }
+        }
+    }
 }

@@ -101,8 +101,14 @@ maakt vóór de vergelijking een sessietoken. Het middenpunt wordt in ABL via
 `CHR(183)` gemaakt en de GET kan bestaande cachedata teruggeven. Dit is dus
 een regressiecontrole van de weergave, geen tweede test van UTF-8-bronliterals.
 
-De runner laat handler38 permanent staan. Bij een nieuwe
-mapping blijft de originele instellingenback-up buiten de bewijsmap bewaard.
+Een bestaande exacte handler38 blijft ongewijzigd. Bij een nieuwe mapping
+blijft de originele instellingenback-up buiten de bewijsmap bewaard.
+De runner bouwt vooraf de afgesproken `origin/main` op `718c6aa` in een
+aparte worktree. Na de pilot zet hij die build terug op de gebruikelijke
+MarcTest PROPATH, ook als een bewijscontrole faalt. Hij laat handler38 staan,
+wacht op een bevestigde LunaNew-verbinding en controleert de offertewerklijst
+met de pilotlogin. Op deze main-build kunnen accenten nog verkeerd
+verschijnen; de UTF-8-pin zit alleen in de follow-up.
 Behandel `run5` als privé en kopieer geen instellingenback-up mee.
 
 Gebruik deze bestanden alleen op LH-BART met LunaNew **testpoort 4500**. Start
