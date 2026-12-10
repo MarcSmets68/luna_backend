@@ -101,11 +101,17 @@ foreach ($pair in @(@{ Key = '-db'; Value = 'LunaNew' }, @{ Key = '-H'; Value = 
 if ($options -cmatch '^-(?:S\d|db\S|pf\S|H\S)' -or $options -contains '3500' -or $startup[0].Groups[1].Value -match '\\\s*$') {
     throw 'Unexpected MarcTest connection options; no changes made.'
 }
-$agent = [regex]::Match($source, '(?m)^\[AppServer\.Agent\.MarcTest\]\r\n(?:(?![ \t]*\[)[^\r\n]*\r\n)*?[ \t]*PROPATH[ \t]*=[ \t]*([^,\r\n]+)')
+$agent = [regex]::Match($source, '(?m)^\[AppServer\.Agent\.MarcTest\]\r\n(?:(?![ \t]*\[)[^\r\n]*\r\n)*?[ \t]*PROPATH[ \t]*=[ \t]*([^\r\n]+)')
 if (-not $agent.Success) { throw 'Expected MarcTest build on PROPATH.' }
-$target = $agent.Groups[1].Value.Trim().Trim('"').Replace('/', '\').TrimEnd('\')
-if ($target -notmatch '^[a-zA-Z]:[\\/].+[\\/]build[\\/]?$') { throw 'Unexpected MarcTest build path.' }
-$envFile = Join-Path (Split-Path -Parent ($target.TrimEnd('\', '/'))) 'scripts\luna-env.local'
+$entries = @($agent.Groups[1].Value -split ',' | ForEach-Object { $_.Trim().Trim('"').Replace('/', '\').TrimEnd('\') })
+$normalizedEntries = @($entries | ForEach-Object { $_.ToLowerInvariant() })
+$targets = @($entries | Where-Object {
+    $_ -match '^[a-zA-Z]:\\.+\\build$' -and
+    [array]::IndexOf($normalizedEntries, ($_ -replace 'build$', 'src').ToLowerInvariant()) -gt [array]::IndexOf($normalizedEntries, $_.ToLowerInvariant())
+})
+if ($targets.Count -ne 1) { throw 'Expected one MarcTest build with a sibling src entry on PROPATH.' }
+$target = $targets[0]
+$envFile = Join-Path (Split-Path -Parent $target) 'scripts\luna-env.local'
 $flags = @(Get-ChildItem Env: | Where-Object Name -Like '*_WRITES_ENABLED' | ForEach-Object { $_.Value })
 if (Test-Path -LiteralPath $envFile -PathType Leaf) {
     foreach ($line in Get-Content -LiteralPath $envFile) {
@@ -215,6 +221,9 @@ $mainWorktree = Join-Path $root ("$RunName-main-{0}" -f [guid]::NewGuid())
 $mainBuild = Join-Path $mainWorktree 'build'
 $mainCompileLog = Join-Path $root "$RunName-main-compile.log"
 $mainRestartLog = Join-Path $root "$RunName-main-restart.log"
+$markerName = "documenten-pilot-$([guid]::NewGuid()).marker"
+$buildMarker = Join-Path $build $markerName
+$activeBuildMarker = Join-Path $target $markerName
 $mainWorktreeAdded = $false
 $branchDeployed = $false
 $mainDeployed = $false
@@ -251,8 +260,9 @@ try {
         Write-Host 'Permanent handler38 already installed; no mapping changes needed.'
     }
     $restartLog = Join-Path $root "$RunName-restart.log"
-    & (Join-Path $worktree 'scripts\RestartMarcDev.ps1') -BuildPath $build -EnvFile $envFile *> $restartLog
+    [IO.File]::WriteAllText($buildMarker, $sha, $utf8)
     $branchDeployed = $true
+    & (Join-Path $worktree 'scripts\RestartMarcDev.ps1') -BuildPath $build -EnvFile $envFile *> $restartLog
     if (-not (Select-String -LiteralPath $restartLog -Pattern 'databaseConnected=true' -SimpleMatch -Quiet)) {
         throw "MarcTest did not confirm databaseConnected=true. See $restartLog."
     }
@@ -294,6 +304,7 @@ try {
     throw
 } finally {
     try {
+        if ($branchDeployed) { $branchDeployed = Test-Path -LiteralPath $activeBuildMarker -PathType Leaf }
         if ($branchDeployed) {
             $null = Assert-DocumentenMappingForBuild $mainBuild ([IO.File]::ReadAllBytes($properties))
             & (Join-Path $mainWorktree 'scripts\RestartMarcDev.ps1') -BuildPath $mainBuild -EnvFile $envFile *> $mainRestartLog
@@ -319,6 +330,7 @@ try {
         throw "Main handback not verified. Keep MarcTest reserved; staged build: $mainBuild; restart log: $mainRestartLog. $($_.Exception.Message)"
     } finally {
         Remove-Variable -Name lakHeaders -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $buildMarker) { Remove-Item -LiteralPath $buildMarker }
         if (Test-Path -LiteralPath $pending) { Remove-Item -LiteralPath $pending }
         if ($mainWorktreeAdded -and (-not $branchDeployed -or $mainDeployed)) {
             if (Test-Path -LiteralPath $mainBuild) { Remove-Item -LiteralPath $mainBuild -Recurse }
