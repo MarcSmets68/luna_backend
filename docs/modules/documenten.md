@@ -82,3 +82,41 @@ symmetrisch voor een via deze actie verwerkte bon. Generieke
 `POST /web/documenten/orderbevestiging/{bonnr}/definitief`.
 Gebruik V12 Scherm nooit op gedeelde 4500-fixtures. Labels, dispatch en
 opslag maken geen deel uit van deze actie.
+
+## Pakbon en factuur definitief maken (acties 7-4 en 7-5)
+
+- **Pakbon:** rekent de opgeslagen netto-regels, korting, Recupel, BTW,
+  subtotalen en gekoppelde voorschotten door; stempel wordt V, B bij een
+  D-regel of D als alle regels D zijn. Dezelfde transactie hergebruikt de
+  2B-leveringsboeking als `validatie=FALSE`. Daarbij horen ook de
+  V12-reservatieverwijdering, afhaalhoeveelheid en uitverkoopvlag. Is een
+  open pakbon al gevalideerd, dan volgt alleen documentfinalisatie, zonder
+  een tweede voorraad- of klantboeking. Een losse PDF verandert
+  `afgedrukt` niet.
+- **Factuur:** hergebruikt de 3B-berekening en betaalboeking; verbruikt
+  geen pakbonregels opnieuw, wijzigt geen nummers en behoudt merk en
+  referentievoorkeur. Alleen voorraadregels zonder pakbon geven een
+  voorraadmutatie en artlog (tegengesteld teken voor een creditnota).
+  Automatische productie op directe regels boekt ook de stuklijst en
+  de bijbehorende P-bewegingen.
+  De aanmaandatum wordt voor een bestaande toepasselijke bellijstrij
+  alleen ingevuld als die leeg is. Facturatie, export naar boekhouding,
+  verzending en proformaverwerking blijven aparte acties.
+
+Beide schrijfvlaggen staan standaard uit en de acties vereisen een geldige
+sessie. Preview, PDF en herdruk wijzigen niets. Gebruik na een onbekende
+uitkomst eerst opnieuw de preview, niet automatisch dezelfde POST.
+Generieke PUT weigert de overgang van O naar V/B/D.
+
+Nog niet aangetoond op 4500: retouren, montages en samengestelde/LED-regels,
+groepen en commissie, automatische productie, tenantvarianten (waaronder
+INTI), en fiscale voorschotten. Fiscale verrekening wordt geweigerd;
+bestaande 2B-validaties worden niet gereconcilieerd. Geen
+uitbreiding van de twee BTW-slots, kredietkoppeling, verzendbewijs of
+Peppol-status (DB-09/12/14). `artlog` houdt de bestaande 2B-nummering
+aan. Herdruk wijzigt merk of aanmaandatum niet.
+
+De offline contracttest gebruikt uitsluitend een lokale HTTP-fixture:
+`node scripts/Test-DocumentFinalisatieBruno.mjs` (Bruno CLI 4.4.0 moet
+in de npm-cache zitten). Deze test draait geen ABL en bewijst geen
+databaseboekingen.

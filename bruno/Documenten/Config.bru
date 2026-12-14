@@ -18,8 +18,10 @@ headers {
 assert {
   res.status: eq 200
   res.body.writesEnabled: eq false
+  res.body.pakbonWritesEnabled: eq false
+  res.body.factuurWritesEnabled: eq false
 }
 
 docs {
-  Standaard: `{"writesEnabled":false}`.
+  Standaard: `{"writesEnabled":false,"pakbonWritesEnabled":false,"factuurWritesEnabled":false}`.
 }

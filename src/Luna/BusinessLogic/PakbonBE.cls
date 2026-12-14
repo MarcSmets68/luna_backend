@@ -275,6 +275,9 @@ CLASS Luna.BusinessLogic.PakbonBE:
             IF NOT AVAILABLE pakbon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Pakbon &1 not found":u, piPaknr), 404).
 
+            IF pakbon.stempel EQ "O":u AND poBody:Has("stempel":u) THEN
+                IF LOOKUP(poBody:GetCharacter("stempel":u), "V,B,D":u) GT 0 THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("Gebruik de afzonderlijke actie om de pakbon definitief te maken.":u, 409).
             ApplyFields( INPUT poBody, BUFFER pakbon ).
 
             CREATE ttPakbon.

@@ -84,7 +84,118 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
         END.
     END METHOD.
 
+    METHOD PUBLIC STATIC LOGICAL IsFinalisatieEnabled():
+        DEFINE VARIABLE cFlag AS CHARACTER NO-UNDO.
+        cFlag = OS-GETENV("PAKBON_DEFINITIEF_WRITES_ENABLED":u).
+        RETURN cFlag NE ? AND CAPS(TRIM(cFlag)) EQ "TRUE":u.
+    END METHOD.
+
+    METHOD PRIVATE VOID BerekenDocument(BUFFER bPak FOR pakbon):
+        DEFINE BUFFER bLijn FOR paklijn.
+        DEFINE BUFFER bSub FOR paklijn.
+        DEFINE BUFFER bReg FOR btw-regime.
+        DEFINE BUFFER bBtw FOR btw-kode.
+        DEFINE BUFFER bVs FOR voorschot.
+        DEFINE VARIABLE dRecupel AS DECIMAL EXTENT 2 NO-UNDO.
+        DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dKorting AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dGroep AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE iSlot AS INTEGER NO-UNDO.
+        DEFINE VARIABLE i AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iTaal AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lOpen AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lDicht AS LOGICAL NO-UNDO.
+
+        FIND bReg WHERE bReg.kode EQ bPak.btw-reg NO-LOCK NO-ERROR.
+        IF NOT AVAILABLE bReg THEN
+            UNDO, THROW NEW AppError("Onbekend BTW-regime op de pakbon.":u, 409).
+        IF bPak.korting EQ ? OR bPak.kort-kont EQ ? THEN
+            UNDO, THROW NEW AppError("Onbekende korting op de pakbon.":u, 409).
+        ASSIGN bPak.btwkode = "" bPak.btwtekst = "" bPak.btwbasis = 0 bPak.btwbedrag = 0
+            bPak.recupel-bedrag = 0 bPak.tot-btw = 0 bPak.voorschot = 0
+            iTaal = LOOKUP(bPak.taal, "N,F,E,D":u).
+
+        FOR EACH bLijn NO-LOCK WHERE bLijn.paknr EQ bPak.paknr BY bLijn.lijnnr:
+            FIND CURRENT bLijn SHARE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bLijn OR NOT AVAILABLE bLijn THEN
+                UNDO, THROW NEW AppError("Een pakbonregel is gewijzigd of in gebruik.":u, 409).
+            IF bLijn.bedrag EQ ? OR bLijn.totaal-recupel EQ ? OR bLijn.stempel EQ ? THEN
+                UNDO, THROW NEW AppError("Een pakbonregel heeft een onbekend bedrag of stempel.":u, 409).
+            IF bLijn.stempel EQ "D":u THEN lDicht = TRUE.
+            ELSE lOpen = TRUE.
+            ASSIGN dNetto = dNetto + bLijn.bedrag
+                bPak.recupel-bedrag = bPak.recupel-bedrag + bLijn.totaal-recupel.
+            IF bReg.sw1 NE TRUE OR bLijn.bedrag + bLijn.totaal-recupel EQ 0 THEN NEXT.
+            IF bLijn.btw-kode EQ "" OR bLijn.btw-kode EQ ? THEN
+                UNDO, THROW NEW AppError("BTW-code ontbreekt op een pakbonregel.":u, 409).
+            iSlot = 0.
+            DO i = 1 TO EXTENT(bPak.btwkode):
+                IF bPak.btwkode[i] EQ "" OR bPak.btwkode[i] EQ bLijn.btw-kode THEN DO:
+                    iSlot = i.
+                    LEAVE.
+                END.
+            END.
+            IF iSlot EQ 0 THEN
+                UNDO, THROW NEW AppError("Een pakbon mag hoogstens twee BTW-codes bevatten.":u, 409).
+            ASSIGN bPak.btwkode[iSlot] = bLijn.btw-kode
+                bPak.btwbasis[iSlot] = bPak.btwbasis[iSlot] + bLijn.bedrag
+                dRecupel[iSlot] = dRecupel[iSlot] + bLijn.totaal-recupel.
+        END.
+        IF NOT lOpen AND NOT lDicht THEN
+            UNDO, THROW NEW AppError("De pakbon bevat geen regels.":u, 409).
+
+        DO i = 1 TO EXTENT(bPak.btwkode):
+            IF bPak.btwkode[i] EQ "" THEN NEXT.
+            FIND bBtw WHERE bBtw.kode EQ bPak.btwkode[i] NO-LOCK NO-ERROR.
+            IF NOT AVAILABLE bBtw OR bBtw.btw EQ ? THEN
+                UNDO, THROW NEW AppError("Onbekende BTW-code op een pakbonregel.":u, 409).
+            ASSIGN bPak.btwtekst[i] = IF iTaal GT 0 THEN bBtw.vomschr[iTaal] ELSE ""
+                bPak.btwbasis[i] = bPak.btwbasis[i] * (1 - bPak.korting / 100) + dRecupel[i]
+                bPak.btwbedrag[i] = ROUND(bPak.btwbasis[i] * bBtw.btw / 100, 2)
+                bPak.tot-btw = bPak.tot-btw + bPak.btwbedrag[i].
+        END.
+        dKorting = dNetto * bPak.korting / 100.
+        ASSIGN bPak.n-bedrag = dNetto - dKorting
+            bPak.kort-bedrag = 0 - dKorting
+            bPak.b-bedrag = bPak.n-bedrag + bPak.recupel-bedrag + bPak.tot-btw
+            bPak.kvk-bedrag = ROUND(dNetto * bPak.kort-kont / 100, 2)
+            bPak.stempel = IF NOT lOpen THEN "D":u ELSE IF lDicht THEN "B":u ELSE "V":u.
+
+        FOR EACH bLijn NO-LOCK WHERE bLijn.paknr EQ bPak.paknr AND bLijn.groepnr NE 0
+            AND NOT bLijn.subtotaal BREAK BY bLijn.groepnr:
+            dGroep = dGroep + bLijn.aantal * bLijn.vprijs.
+            IF NOT LAST-OF(bLijn.groepnr) THEN NEXT.
+            IF dGroep EQ ? THEN UNDO, THROW NEW AppError("Onbekend pakbonsubtotaal.":u, 409).
+            FIND FIRST bSub WHERE bSub.paknr EQ bPak.paknr AND bSub.groepnr EQ bLijn.groepnr
+                AND bSub.subtotaal EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bSub THEN
+                UNDO, THROW NEW AppError("Een pakbonsubtotaal is in gebruik.":u, 409).
+            IF AVAILABLE bSub THEN bSub.brutoprijs = dGroep.
+            RELEASE bSub.
+            dGroep = 0.
+        END.
+        FOR EACH bVs NO-LOCK WHERE bVs.klnr EQ bPak.klnr AND bVs.paknr EQ bPak.paknr BY bVs.lijnnr:
+            FIND CURRENT bVs SHARE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bVs OR NOT AVAILABLE bVs THEN
+                UNDO, THROW NEW AppError("Een pakbonvoorschot is gewijzigd of in gebruik.":u, 409).
+            IF bVs.bedrag EQ ? THEN UNDO, THROW NEW AppError("Onbekend pakbonvoorschot.":u, 409).
+            bPak.voorschot = bPak.voorschot + bVs.bedrag.
+        END.
+    END METHOD.
+
+    METHOD PUBLIC JsonObject Finaliseer(INPUT piPaknr AS INTEGER, INPUT pcKode AS CHARACTER):
+        IF NOT IsFinalisatieEnabled() THEN
+            UNDO, THROW NEW AppError("Pakbon definitief maken is uitgeschakeld.":u, 403).
+        RETURN Verwerk(piPaknr, pcKode, TRUE).
+    END METHOD.
+
     METHOD PUBLIC JsonObject Valideer(INPUT piPaknr AS INTEGER, INPUT pcKode AS CHARACTER):
+        OntvangstPickBE:RequireWritesEnabled().
+        RETURN Verwerk(piPaknr, pcKode, FALSE).
+    END METHOD.
+
+    METHOD PRIVATE JsonObject Verwerk(INPUT piPaknr AS INTEGER, INPUT pcKode AS CHARACTER,
+        INPUT plFinaliseer AS LOGICAL):
         DEFINE BUFFER bPakbon FOR pakbon.
         DEFINE BUFFER bScanLijn FOR paklijn.
         DEFINE BUFFER bPakLijn FOR paklijn.
@@ -95,6 +206,7 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
         DEFINE BUFFER bKlant FOR klant.
         DEFINE BUFFER bMunt FOR munt.
         DEFINE BUFFER bSys FOR syspara.
+        DEFINE BUFFER bReservatie FOR reservatie.
         DEFINE VARIABLE dAftrek AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dExtra AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dReserv AS DECIMAL NO-UNDO.
@@ -104,11 +216,11 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
         DEFINE VARIABLE lBijlage AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lCompleet AS LOGICAL NO-UNDO INITIAL TRUE.
         DEFINE VARIABLE lGeleverd AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lValideren AS LOGICAL NO-UNDO.
         DEFINE VARIABLE cWerkbon AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cDoc AS CHARACTER NO-UNDO.
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
 
-        OntvangstPickBE:RequireWritesEnabled().
         EMPTY TEMP-TABLE ttBon.
         FIND FIRST bSys NO-LOCK NO-ERROR.
         IF AVAILABLE bSys THEN
@@ -122,12 +234,19 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
                 UNDO, THROW NEW AppError("Pakbon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bPakbon THEN
                 UNDO, THROW NEW AppError("Pakbon niet gevonden.":u, 404).
-            IF bPakbon.validatie THEN
+            IF NOT plFinaliseer AND bPakbon.validatie THEN
                 UNDO, THROW NEW AppError("Deze pakbon is al gevalideerd.":u, 409).
+            IF plFinaliseer AND bPakbon.stempel NE "O":u THEN
+                UNDO, THROW NEW AppError("De pakbon is niet meer open. Lees de pakbon opnieuw.":u, 409).
+            IF plFinaliseer AND bPakbon.validatie EQ ? THEN
+                UNDO, THROW NEW AppError("De validatiestatus van de pakbon is onbekend.":u, 409).
             IF bPakbon.facnr GT 0 THEN
                 UNDO, THROW NEW AppError("Een gefactureerde pakbon kan niet worden gevalideerd.":u, 409).
             cDoc = "PAK":u + STRING(piPaknr, "999,9999":u).
+            lValideren = NOT plFinaliseer OR bPakbon.validatie EQ FALSE.
+            IF plFinaliseer THEN BerekenDocument(BUFFER bPakbon).
 
+            IF lValideren THEN DO:
             FOR EACH bScanLijn NO-LOCK WHERE bScanLijn.paknr EQ piPaknr
                 BY bScanLijn.bonnr BY bScanLijn.blijnnr BY bScanLijn.lijnnr:
                 FIND FIRST bPakLijn WHERE bPakLijn.paknr EQ piPaknr AND bPakLijn.lijnnr EQ bScanLijn.lijnnr
@@ -137,6 +256,25 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
                 IF NOT AVAILABLE bPakLijn THEN
                     UNDO, THROW NEW AppError("Pakbonregels zijn gewijzigd. Vernieuw de pakbon.":u, 409).
                 IF bPakLijn.kolomtitel OR bPakLijn.infolijn OR bPakLijn.subtotaal OR bPakLijn.te-leveren EQ 0 THEN NEXT.
+                IF plFinaliseer AND bPakLijn.bonnr EQ 0 AND bPakLijn.blijnnr EQ 0
+                    AND bPakLijn.te-leveren NE ? THEN DO:
+                    FIND bArtikel WHERE bArtikel.artnr EQ bPakLijn.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                    IF LOCKED bArtikel OR NOT AVAILABLE bArtikel THEN
+                        UNDO, THROW NEW AppError("Artikel van de pakbonregel ontbreekt of is in gebruik.":u, 409).
+                    IF bArtikel.stock THEN DO:
+                        FIND bMunt WHERE bMunt.kode EQ bArtikel.munt NO-LOCK NO-ERROR.
+                        ASSIGN bArtikel.aantal = bArtikel.aantal - bPakLijn.te-leveren
+                            dKoers = IF AVAILABLE bMunt THEN bMunt.koers ELSE 1.
+                        OntvangstPickBE:LogArtikel(BUFFER bArtikel, cDoc, bPakbon.klnr, bPakbon.naam,
+                            "V":u, 0 - bPakLijn.te-leveren, bArtikel.aprijs, bArtikel.munt, dKoers,
+                            "":u, (IF bArtikel.soort THEN "GEMEND":u ELSE "":u), pcKode, 0, bPakLijn.omschr).
+                        IF bArtikel.uitverkoop AND bArtikel.winkel LE 0 THEN bArtikel.uitverkoop = FALSE.
+                    END.
+                    lGeleverd = TRUE.
+                    RELEASE bArtikel.
+                    RELEASE bPakLijn.
+                    NEXT.
+                END.
                 IF bPakLijn.te-leveren EQ ? OR bPakLijn.bonnr LE 0 OR bPakLijn.blijnnr LE 0 THEN
                     UNDO, THROW NEW AppError("Pakbon bevat een regel zonder geldig aantal of gekoppelde orderregel.":u, 409).
 
@@ -164,7 +302,7 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
                     bBonLijn.stempel = IF bBonLijn.te-leveren EQ 0 THEN "D":u ELSE "B":u
                     bBonLijn.gereserv = bBonLijn.gereserv - dReserv
                     bBonLijn.effectief-gereserv = bBonLijn.effectief-gereserv - dReserv
-                    bBonLijn.afgehaald = 0
+                    bBonLijn.afgehaald = IF plFinaliseer THEN MAXIMUM(0, bBonLijn.afgehaald - bPakLijn.afgehaald) ELSE 0
                     dTotaal = dTotaal + OntvangstPickBE:NaarEuro(dAftrek * bBonLijn.vprijs *
                         (1 - bBonLijn.korting / 100), bBon.munt)
                     lGeleverd = TRUE.
@@ -173,6 +311,13 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
                     IF lEffectief THEN dReserv = 0.
                 END.
 
+                IF plFinaliseer THEN DO:
+                    FIND FIRST bReservatie WHERE bReservatie.bonnr EQ bPakLijn.bonnr
+                        AND bReservatie.lijnnr EQ bPakLijn.blijnnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                    IF LOCKED bReservatie THEN
+                        UNDO, THROW NEW AppError("Een reservatie is in gebruik.":u, 409).
+                    IF AVAILABLE bReservatie THEN DELETE bReservatie.
+                END.
                 FIND FIRST bArtikel WHERE bArtikel.artnr EQ bBonLijn.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bArtikel THEN
                     UNDO, THROW NEW AppError("Artikel is in gebruik. Probeer opnieuw.":u, 409).
@@ -188,8 +333,10 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
                         dKoers = IF AVAILABLE bMunt THEN bMunt.koers ELSE 1.
                         OntvangstPickBE:LogArtikel(BUFFER bArtikel, cDoc, bPakbon.klnr, bPakbon.naam,
                             "V":u, 0 - bPakLijn.te-leveren, bArtikel.aprijs, bArtikel.munt, dKoers,
-                            "":u, (IF bArtikel.soort THEN "GEMEND":u ELSE "":u), pcKode, 0).
+                            "":u, (IF bArtikel.soort THEN "GEMEND":u ELSE "":u), pcKode, 0,
+                            IF plFinaliseer THEN bPakLijn.omschr ELSE bArtikel.omschr-n).
                     END.
+                    IF plFinaliseer AND bArtikel.uitverkoop AND bArtikel.winkel LE 0 THEN bArtikel.uitverkoop = FALSE.
                 END.
                 RELEASE bArtikel.
                 RELEASE bBon.
@@ -225,10 +372,20 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
                 RELEASE bKlant.
             END.
             ASSIGN bPakbon.validatie = TRUE bPakbon.afgedrukt = TRUE bPakbon.compleet = lCompleet.
+            END.
+            IF plFinaliseer THEN DO:
+                IF NOT lValideren THEN
+                    ASSIGN bPakbon.afgedrukt = TRUE
+                        bPakbon.compleet = NOT CAN-FIND(FIRST bScanLijn WHERE bScanLijn.paknr EQ piPaknr
+                            AND CAN-FIND(FIRST bBon WHERE bBon.bonnr EQ bScanLijn.bonnr
+                                AND (bBon.stempel EQ "B":u OR bBon.stempel EQ "V":u))).
+                lCompleet = bPakbon.compleet.
+            END.
+            oResult = NEW JsonObject().
+            IF plFinaliseer THEN oResult:Add("stempel":u, bPakbon.stempel).
             RELEASE bPakbon.
         END.
 
-        oResult = NEW JsonObject().
         oResult:Add("paknr":u, piPaknr).
         oResult:Add("validatie":u, TRUE).
         oResult:Add("afgedrukt":u, TRUE).

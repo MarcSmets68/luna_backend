@@ -1,0 +1,36 @@
+meta {
+  name: Verzendnota definitief (schrijfactie)
+  type: http
+  seq: 31
+}
+
+post {
+  url: {{baseUrl}}/web/documenten/verzendnota/{{finalisatiePaknr}}/definitief
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("status en resultaat van de expliciete actie", function () {
+    const status = Number(bru.getEnvVar("finalisatieStatus") || 403);
+    expect(res.status).to.equal(status);
+    if (status === 200) {
+      expect(res.body.paknr).to.equal(Number(bru.getEnvVar("finalisatiePaknr")));
+      expect(res.body.stempel).to.be.oneOf(["V", "B", "D"]);
+      expect(res.body.validatie).to.equal(true);
+      expect(res.body.afgedrukt).to.equal(true);
+    } else {
+      expect(Number(res.body.error.code)).to.equal(status);
+    }
+  });
+}
+
+docs {
+  Standaard 403. Alleen met expliciet goedgekeurde synthetische testdata en een geopende schrijfvlag: zet finalisatieStatus=200 en finalisatiePaknr op het gekozen nummer.
+  Succes: `{"paknr":91001,"stempel":"V","validatie":true,"afgedrukt":true,"compleet":false,"printBijlage":false}`. Herhaling: 409.
+}
