@@ -1,3 +1,14 @@
+USING Luna.BusinessLogic.BonBE.
+USING Luna.BusinessLogic.BonLijnBE.
+USING Luna.BusinessLogic.FactuurBE.
+USING Luna.BusinessLogic.FacLijnBE.
+USING Luna.BusinessLogic.PakbonBE.
+USING Luna.BusinessLogic.PakLijnBE.
+USING Progress.Json.ObjectModel.JsonObject.
+USING Progress.Lang.AppError.
+
+BLOCK-LEVEL ON ERROR UNDO, THROW.
+
 DEFINE BUFFER bpakbon FOR pakbon.
 DEFINE BUFFER bpaklijn FOR paklijn.
 DEFINE BUFFER bbon FOR bon.
@@ -17,6 +28,35 @@ DEFINE VARIABLE iPak AS INTEGER NO-UNDO.
 DEFINE VARIABLE iFac AS INTEGER NO-UNDO.
 DEFINE VARIABLE iCount AS INTEGER NO-UNDO.
 DEFINE VARIABLE cDoc AS CHARACTER NO-UNDO.
+
+FUNCTION FixtureCustomer RETURNS LOGICAL (INPUT piKlnr AS INTEGER):
+    DEFINE BUFFER bCustomer FOR klant.
+    FIND bCustomer WHERE bCustomer.klnr EQ piKlnr NO-LOCK NO-ERROR.
+    IF NOT AVAILABLE bCustomer THEN RETURN FALSE.
+    RETURN (CAPS(bCustomer.naam) MATCHES "*TEST*" AND bCustomer.munt EQ "EUR"
+        AND CAN-FIND(FIRST btw-regime WHERE btw-regime.kode EQ bCustomer.btw-reg)
+        AND CAN-FIND(FIRST btermijn WHERE btermijn.kode EQ bCustomer.btermijn
+            AND btermijn.termijn NE ?)) EQ TRUE.
+END FUNCTION.
+
+FUNCTION FixtureArticle RETURNS LOGICAL (INPUT pcArt AS CHARACTER):
+    DEFINE BUFFER bArticle FOR artikel.
+    FIND bArticle WHERE bArticle.artnr EQ pcArt NO-LOCK NO-ERROR.
+    IF NOT AVAILABLE bArticle THEN RETURN FALSE.
+    RETURN (bArticle.stock AND NOT bArticle.soort AND NOT bArticle.toonzaal
+        AND NOT bArticle.uitverkoop AND bArticle.aantal NE ? AND bArticle.aantal GE 2
+        AND bArticle.besteld-kl NE ? AND bArticle.gereserveerd NE ?
+        AND bArticle.aantal - bArticle.besteld-kl - bArticle.gereserveerd GE 2
+        AND CAN-FIND(FIRST btw-kode WHERE btw-kode.kode EQ bArticle.btw-kode AND btw-kode.btw NE ?)) EQ TRUE.
+END FUNCTION.
+
+FUNCTION CreatedKey RETURNS INTEGER (INPUT phItems AS HANDLE, INPUT pcField AS CHARACTER):
+    DEFINE VARIABLE hRow AS HANDLE NO-UNDO.
+    hRow = phItems:DEFAULT-BUFFER-HANDLE.
+    IF NOT hRow:FIND-FIRST() THEN
+        UNDO, THROW NEW AppError("Fixture create returned no row.").
+    RETURN hRow:BUFFER-FIELD(pcField):BUFFER-VALUE.
+END FUNCTION.
 
 FUNCTION Ordinary RETURNS LOGICAL (INPUT pcArt AS CHARACTER):
     RETURN CAN-FIND(FIRST bartikel WHERE bartikel.artnr EQ pcArt AND bartikel.stock
@@ -107,8 +147,217 @@ PROCEDURE ArticleRows:
     END.
 END PROCEDURE.
 
+PROCEDURE RequireFixtureDatabase:
+    DEFINE VARIABLE cParams AS CHARACTER NO-UNDO.
+    DEFINE VARIABLE cParam AS CHARACTER NO-UNDO.
+    DEFINE VARIABLE i AS INTEGER NO-UNDO.
+
+    IF NOT SESSION:BATCH-MODE OR TRANSACTION OR NUM-DBS NE 1 OR LDBNAME(1) NE "LunaNew" THEN
+        UNDO, THROW NEW AppError("Fixture setup requires an independent LunaNew batch session.").
+    cParams = DBPARAM(1).
+    IF cParams EQ ? OR LOOKUP("-H lhdc01", cParams) EQ 0 OR LOOKUP("-S 4500", cParams) EQ 0 THEN
+        UNDO, THROW NEW AppError("Fixture setup requires LunaNew on lhdc01:4500.").
+    DO i = 1 TO NUM-ENTRIES(cParams):
+        cParam = ENTRY(i, cParams).
+        IF (cParam BEGINS "-S " AND cParam NE "-S 4500")
+            OR (cParam BEGINS "-H " AND cParam NE "-H lhdc01") THEN
+            UNDO, THROW NEW AppError("Conflicting fixture database parameters.").
+    END.
+END PROCEDURE.
+
+PROCEDURE FixtureInputs:
+    DEFINE BUFFER bCustomer FOR klant.
+    DEFINE BUFFER bArticle FOR artikel.
+    DEFINE VARIABLE i AS INTEGER NO-UNDO.
+
+    FOR EACH bCustomer NO-LOCK WHERE CAPS(bCustomer.naam) MATCHES "*TEST*" BY bCustomer.klnr:
+        IF NOT FixtureCustomer(bCustomer.klnr) THEN NEXT.
+        PUT UNFORMATTED "FIXTURE_CUSTOMER=" bCustomer.klnr "|" bCustomer.naam SKIP.
+        i = i + 1.
+        IF i EQ 20 THEN LEAVE.
+    END.
+    i = 0.
+    FOR EACH bArticle NO-LOCK WHERE bArticle.stock AND bArticle.aantal GE 2 BY bArticle.artnr:
+        IF NOT FixtureArticle(bArticle.artnr) THEN NEXT.
+        PUT UNFORMATTED "FIXTURE_ARTICLE=" bArticle.artnr "|" bArticle.aantal SKIP.
+        i = i + 1.
+        IF i EQ 20 THEN LEAVE.
+    END.
+END PROCEDURE.
+
+PROCEDURE FixtureSetup:
+    DEFINE INPUT PARAMETER piKlnr AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER pcArt AS CHARACTER NO-UNDO.
+    DEFINE INPUT PARAMETER pcApproval AS CHARACTER NO-UNDO.
+    DEFINE INPUT PARAMETER plCreate AS LOGICAL NO-UNDO.
+    DEFINE BUFFER bCustomer FOR klant.
+    DEFINE BUFFER bArticle FOR artikel.
+    DEFINE BUFFER bLastFactuur FOR factuur.
+    DEFINE BUFFER bNewFactuur FOR factuur.
+    DEFINE BUFFER bNewPak FOR pakbon.
+    DEFINE BUFFER bNewBonLijn FOR bonlijn.
+    DEFINE BUFFER bNewReservation FOR reservatie.
+    DEFINE VARIABLE oHeader AS JsonObject NO-UNDO.
+    DEFINE VARIABLE oLine AS JsonObject NO-UNDO.
+    DEFINE VARIABLE oBon AS BonBE NO-UNDO.
+    DEFINE VARIABLE oBonLijn AS BonLijnBE NO-UNDO.
+    DEFINE VARIABLE oFactuur AS FactuurBE NO-UNDO.
+    DEFINE VARIABLE oFacLijn AS FacLijnBE NO-UNDO.
+    DEFINE VARIABLE oPakbon AS PakbonBE NO-UNDO.
+    DEFINE VARIABLE oPakLijn AS PakLijnBE NO-UNDO.
+    DEFINE VARIABLE lcPlan AS LONGCHAR NO-UNDO.
+    DEFINE VARIABLE cApproval AS CHARACTER NO-UNDO.
+    DEFINE VARIABLE iBon AS INTEGER NO-UNDO.
+    DEFINE VARIABLE iBonLijn AS INTEGER NO-UNDO.
+    DEFINE VARIABLE dBesteld AS DECIMAL NO-UNDO.
+
+    IF piKlnr EQ ? OR piKlnr LE 0 OR pcArt EQ ? OR TRIM(pcArt) EQ "" THEN
+        UNDO, THROW NEW AppError("Provide the approved test customer and article.").
+    DO TRANSACTION:
+        IF plCreate THEN DO:
+            FIND bCustomer WHERE bCustomer.klnr EQ piKlnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            FIND bArticle WHERE bArticle.artnr EQ pcArt EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+        END.
+        ELSE DO:
+            FIND bCustomer WHERE bCustomer.klnr EQ piKlnr NO-LOCK NO-ERROR.
+            FIND bArticle WHERE bArticle.artnr EQ pcArt NO-LOCK NO-ERROR.
+        END.
+        IF NOT AVAILABLE bCustomer OR NOT AVAILABLE bArticle THEN
+            UNDO, THROW NEW AppError("Fixture customer or article is missing or locked.").
+        IF NOT FixtureCustomer(piKlnr) OR NOT FixtureArticle(pcArt)
+            OR NOT (CAPS(bCustomer.naam) MATCHES "*ZTEST*") OR bCustomer.besteld EQ ? THEN
+            UNDO, THROW NEW AppError("Fixture customer or article does not qualify.").
+
+        FIND LAST bLastFactuur USE-INDEX factuur-x1 NO-LOCK NO-ERROR.
+        iFac = (IF AVAILABLE bLastFactuur THEN bLastFactuur.facnr ELSE 0) + 1.
+        RELEASE bLastFactuur.
+        IF iFac LT 1 OR iFac GT 9999999 OR iFac MODULO 10000 EQ 0 THEN
+            UNDO, THROW NEW AppError("V12 next invoice number is outside the pilot range or an anchor.").
+        oHeader = NEW JsonObject().
+        oHeader:Add("action", "create one ZTEST fixture pair on LunaNew:4500").
+        oHeader:Add("date", ISO-DATE(TODAY)).
+        oHeader:Add("klnr", piKlnr).
+        oHeader:Add("naam", bCustomer.naam).
+        oHeader:Add("btw-reg", bCustomer.btw-reg).
+        oHeader:Add("vperiode", bCustomer.btermijn).
+        oHeader:Add("klant-besteld", bCustomer.besteld).
+        oHeader:Add("artnr", bArticle.artnr).
+        oHeader:Add("btw-kode", bArticle.btw-kode).
+        oHeader:Add("aantal", bArticle.aantal).
+        oHeader:Add("besteld-kl", bArticle.besteld-kl).
+        oHeader:Add("gereserveerd", bArticle.gereserveerd).
+        oHeader:Add("facnr", iFac).
+        oHeader:Write(lcPlan).
+        cApproval = STRING(HEX-ENCODE(SHA1-DIGEST(lcPlan))).
+
+        IF NOT plCreate THEN DO:
+            PUT UNFORMATTED STRING(lcPlan) SKIP "FIXTURE_APPROVAL=" cApproval SKIP.
+            RETURN.
+        END.
+        IF pcApproval NE cApproval THEN
+            UNDO, THROW NEW AppError("Fixture approval does not match the locked inputs or V12 next number.").
+
+        PUT UNFORMATTED "SETUP_ORIGINAL" SKIP STRING(lcPlan) SKIP.
+        RUN RowValues(INPUT (BUFFER bCustomer:HANDLE), "klnr naam btw-reg btermijn besteld to-boekhouding").
+        RUN RowValues(INPUT (BUFFER bArticle:HANDLE), "artnr aantal gereserveerd besteld-kl winkel x-aantal uitverkoop").
+        dBesteld = bArticle.besteld-kl.
+
+        oHeader = NEW JsonObject().
+        oHeader:Add("klnr", piKlnr).
+        oHeader:Add("naam", bCustomer.naam).
+        oHeader:Add("munt", "EUR").
+        oHeader:Add("stempel", "V").
+        oHeader:Add("type", "TEST").
+        oHeader:Add("datum", ISO-DATE(TODAY)).
+        oHeader:Add("opm", "ZTEST piece 7").
+        oBon = NEW BonBE().
+        iBon = CreatedKey(oBon:CreateBon(oHeader), "bonnr").
+        oLine = NEW JsonObject().
+        oLine:Add("artnr", bArticle.artnr).
+        oLine:Add("omschrijving", "ZTEST piece 7").
+        oLine:Add("aantal", 1).
+        oLine:Add("teLeveren", 1).
+        oLine:Add("vprijs", 10).
+        oLine:Add("bedrag", 10).
+        oLine:Add("btwKode", bArticle.btw-kode).
+        oLine:Add("klnr", piKlnr).
+        oBonLijn = NEW BonLijnBE().
+        iBonLijn = CreatedKey(oBonLijn:CreateBonLijn(iBon, oLine), "lijnnr").
+        FIND bNewBonLijn WHERE bNewBonLijn.bonnr EQ iBon AND bNewBonLijn.lijnnr EQ iBonLijn EXCLUSIVE-LOCK.
+        FIND CURRENT bArticle EXCLUSIVE-LOCK.
+        IF bNewBonLijn.gereserv NE 1 OR bArticle.besteld-kl NE dBesteld + 1 THEN
+            UNDO, THROW NEW AppError("The standard order create did not reserve one piece.").
+        ASSIGN bNewBonLijn.effectief-gereserv = 1
+            bNewBonLijn.swEffectief = TRUE
+            bArticle.aantal = bArticle.aantal - 1
+            bArticle.gereserveerd = bArticle.gereserveerd + 1
+            bCustomer.besteld = bCustomer.besteld + 10.
+        CREATE bNewReservation.
+        ASSIGN bNewReservation.bonnr = iBon bNewReservation.lijnnr = iBonLijn
+            bNewReservation.artnr = bArticle.artnr bNewReservation.aantal = 1
+            bNewReservation.datum = TODAY bNewReservation.naam = bCustomer.naam
+            bNewReservation.klnr = piKlnr bNewReservation.omschr = bNewBonLijn.omschr.
+
+        oHeader:Remove("stempel").
+        oHeader:Add("stempel", "O").
+        oPakbon = NEW PakbonBE().
+        iPak = CreatedKey(oPakbon:CreatePakbon(oHeader), "paknr").
+        FIND bNewPak WHERE bNewPak.paknr EQ iPak EXCLUSIVE-LOCK.
+        bNewPak.btw-reg = bCustomer.btw-reg.
+        oLine:Add("bonnr", iBon).
+        oLine:Add("blijnnr", iBonLijn).
+        oLine:Add("omschr", "ZTEST piece 7").
+        oPakLijn = NEW PakLijnBE().
+        oPakLijn:CreatePakLijn(iPak, oLine).
+
+        oHeader:Add("facnr", iFac).
+        oFactuur = NEW FactuurBE().
+        oFactuur:CreateFactuur(oHeader).
+        FIND bNewFactuur WHERE bNewFactuur.facnr EQ iFac EXCLUSIVE-LOCK.
+        ASSIGN bNewFactuur.btw-reg = bCustomer.btw-reg
+            bNewFactuur.vperiode = bCustomer.btermijn
+            bNewFactuur.taal = bCustomer.taal.
+        oLine:Remove("bonnr").
+        oLine:Remove("blijnnr").
+        oLine:Add("lijnnr", 1).
+        oLine:Add("verkoopprijs", 10).
+        oFacLijn = NEW FacLijnBE().
+        oFacLijn:CreateFacLijn(iFac, oLine).
+
+        IF iPak GT 9999999 OR NOT PakGate(iPak) OR NOT FacGate(iFac) THEN
+            UNDO, THROW NEW AppError("Created rows failed the pilot gates; fixture creation rolled back.").
+        VALIDATE bNewFactuur.
+        VALIDATE bNewReservation.
+        PUT UNFORMATTED "SETUP_BASELINE" SKIP.
+        RUN SnapshotRows.
+        PUT UNFORMATTED "FIXTURE_BON=" iBon SKIP "FIXTURE_BONLIJN=" iBonLijn SKIP.
+        PUT UNFORMATTED "FIXTURE_PAK=" iPak SKIP "FIXTURE_FAC=" iFac SKIP.
+    END.
+    PUT UNFORMATTED "FIXTURE_COMMITTED" SKIP.
+END PROCEDURE.
+
 SESSION:NUMERIC-FORMAT = "AMERICAN".
 cMode = ENTRY(1, SESSION:PARAMETER, "|").
+IF LOOKUP(cMode, "fixture-inputs,fixture-plan,fixture-create") GT 0 THEN DO:
+    RUN RequireFixtureDatabase.
+    CASE cMode:
+        WHEN "fixture-inputs" THEN
+            RUN FixtureInputs.
+        WHEN "fixture-plan" THEN DO:
+            IF NUM-ENTRIES(SESSION:PARAMETER, "|") NE 3 THEN
+                UNDO, THROW NEW AppError("Fixture plan requires klnr and artnr.").
+            RUN FixtureSetup(INTEGER(ENTRY(2, SESSION:PARAMETER, "|")), ENTRY(3, SESSION:PARAMETER, "|"), "", FALSE).
+        END.
+        WHEN "fixture-create" THEN DO:
+            IF NUM-ENTRIES(SESSION:PARAMETER, "|") NE 4 THEN
+                UNDO, THROW NEW AppError("Fixture create requires klnr, artnr and approval.").
+            RUN FixtureSetup(INTEGER(ENTRY(2, SESSION:PARAMETER, "|")), ENTRY(3, SESSION:PARAMETER, "|"),
+                ENTRY(4, SESSION:PARAMETER, "|"), TRUE).
+        END.
+    END CASE.
+    PUT UNFORMATTED "SNAPSHOT_OK" SKIP.
+    RETURN.
+END.
 IF cMode EQ "find" THEN DO:
     iCount = 0.
     FOR EACH bpakbon NO-LOCK WHERE bpakbon.stempel EQ "O" BY bpakbon.paknr DESCENDING:
@@ -133,8 +382,12 @@ ASSIGN iPak = INTEGER(ENTRY(2, SESSION:PARAMETER, "|"))
 IF iPak EQ ? OR iPak LE 0 OR iFac EQ ? OR iFac LE 0 THEN RETURN.
 IF cMode EQ "baseline" AND (NOT PakGate(iPak) OR NOT FacGate(iFac)) THEN RETURN ERROR "Selected rows no longer match pilot gates".
 
+RUN SnapshotRows.
+PUT UNFORMATTED "SNAPSHOT_OK" SKIP.
+
+PROCEDURE SnapshotRows:
 FIND bpakbon WHERE bpakbon.paknr EQ iPak NO-LOCK.
-RUN RowValues(INPUT (BUFFER bpakbon:HANDLE), "paknr klnr stempel validatie afgedrukt compleet facnr n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot tot-btw btwkode btwtekst btwbasis btwbedrag").
+RUN RowValues(INPUT (BUFFER bpakbon:HANDLE), "paknr klnr stempel validatie afgedrukt compleet facnr datum munt btw-reg n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot tot-btw btwkode btwtekst btwbasis btwbedrag").
 FIND bklant WHERE bklant.klnr EQ bpakbon.klnr NO-LOCK.
 RUN RowValues(INPUT (BUFFER bklant:HANDLE), "klnr besteld to-boekhouding").
 cDoc = "PAK" + STRING(iPak, "999,9999").
@@ -146,7 +399,7 @@ FOR EACH bpaklijn NO-LOCK WHERE bpaklijn.paknr EQ iPak BY bpaklijn.lijnnr:
     RUN RowValues(INPUT (BUFFER bbonlijn:HANDLE), "bonnr lijnnr artnr stempel te-leveren gereserv effectief-gereserv afgehaald").
     FOR EACH breservatie NO-LOCK WHERE breservatie.bonnr EQ bpaklijn.bonnr
         AND breservatie.lijnnr EQ bpaklijn.blijnnr BY breservatie.artnr:
-        RUN RowValues(INPUT (BUFFER breservatie:HANDLE), "bonnr lijnnr artnr").
+        RUN RowValues(INPUT (BUFFER breservatie:HANDLE), "bonnr lijnnr artnr aantal datum klnr naam omschr").
     END.
     RUN ArticleRows(bpaklijn.artnr).
 END.
@@ -155,7 +408,7 @@ FOR EACH bvoorschot NO-LOCK WHERE bvoorschot.klnr EQ bpakbon.klnr AND bvoorschot
 END.
 
 FIND bfactuur WHERE bfactuur.facnr EQ iFac NO-LOCK.
-RUN RowValues(INPUT (BUFFER bfactuur:HANDLE), "facnr klnr stempel type vervaldat bdatum swBetaald boekhouding swNoReferte swNomaled n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot totaal tot-btw btwkode btwtekst btwbasis btwbedrag").
+RUN RowValues(INPUT (BUFFER bfactuur:HANDLE), "facnr klnr stempel type datum munt btw-reg vperiode vervaldat bdatum swBetaald boekhouding swNoReferte swNomaled n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot totaal tot-btw btwkode btwtekst btwbasis btwbedrag").
 FIND bklant WHERE bklant.klnr EQ bfactuur.klnr NO-LOCK.
 RUN RowValues(INPUT (BUFFER bklant:HANDLE), "klnr besteld to-boekhouding").
 cDoc = "FAC" + STRING(iFac, "999,9999").
@@ -175,4 +428,4 @@ END.
 FOR EACH bbellijst NO-LOCK WHERE bbellijst.facnr EQ iFac BY bbellijst.klnr BY bbellijst.swProforma:
     RUN RowValues(INPUT (BUFFER bbellijst:HANDLE), "facnr klnr swProforma aanm-datum1").
 END.
-PUT UNFORMATTED "SNAPSHOT_OK" SKIP.
+END PROCEDURE.

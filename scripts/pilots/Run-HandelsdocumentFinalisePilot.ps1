@@ -2,6 +2,15 @@
 [CmdletBinding(DefaultParameterSetName = 'Find')]
 param(
     [Parameter(ParameterSetName = 'Find')][switch]$FindCandidate,
+    [Parameter(Mandatory, ParameterSetName = 'FixtureInputs')][switch]$FindFixtureInputs,
+    [Parameter(Mandatory, ParameterSetName = 'FixturePlan')][switch]$PlanFixture,
+    [Parameter(Mandatory, ParameterSetName = 'FixtureCreate')][switch]$CreateFixture,
+    [Parameter(Mandatory, ParameterSetName = 'FixturePlan')]
+    [Parameter(Mandatory, ParameterSetName = 'FixtureCreate')]
+    [ValidateRange(1, 2147483647)][int]$Klnr,
+    [Parameter(Mandatory, ParameterSetName = 'FixturePlan')]
+    [Parameter(Mandatory, ParameterSetName = 'FixtureCreate')]
+    [ValidatePattern('^[^|"\x00-\x1F]+$')][string]$Artnr,
     [Parameter(Mandatory, ParameterSetName = 'Prepare')][switch]$Prepare,
     [Parameter(Mandatory, ParameterSetName = 'Run')][switch]$RunApprovedWrite,
     [Parameter(Mandatory, ParameterSetName = 'Prepare')]
@@ -11,7 +20,9 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Run')]
     [ValidateRange(1, 9999999)][int]$Facnr,
     [Parameter(Mandatory, ParameterSetName = 'Run')][string]$CredentialFile,
-    [Parameter(Mandatory, ParameterSetName = 'Run')][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$Approval,
+    [Parameter(Mandatory, ParameterSetName = 'Run')]
+    [Parameter(Mandatory, ParameterSetName = 'FixtureCreate')]
+    [ValidatePattern('^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$')][string]$Approval,
     [Parameter(Mandatory)][string]$OutputDirectory
 )
 
@@ -32,15 +43,64 @@ if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) { throw 'MarcTest env
 . (Join-Path $PSScriptRoot 'Invoke-DocumentenAblBatch.ps1')
 . (Join-Path $PSScriptRoot 'Invoke-HandelsdocumentPilotHttp.ps1')
 $null = New-Item -ItemType Directory -Path $output
+$build = Join-Path $worktree 'build'
+$procedure = Join-Path $PSScriptRoot '7-handelsdocument-finalise.p'
+if (-not (Test-Path -LiteralPath (Join-Path $build 'Luna\BusinessLogic\FactuurBE.r') -PathType Leaf)) {
+    throw 'Compile the pilot worktree before running the pilot.'
+}
+$wrapper = Join-Path $output 'run-pilot-batch.p'
+@"
+BLOCK-LEVEL ON ERROR UNDO, THROW.
+PROPATH = "$build," + PROPATH.
+RUN "$procedure".
+"@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
+
+function Run-PilotBatch([string]$Arguments, [string]$Name) {
+    $log = Join-Path $output "$Name.txt"
+    $options = '-p "{0}" -param "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA' -f $wrapper, $Arguments
+    $lines = @(Invoke-DocumentenAblBatch 'C:\Progress\OpenEdge\bin\_progres.exe' $options $log)
+    if ($lines -cnotcontains 'SNAPSHOT_OK') {
+        throw "OpenEdge did not complete $Name. Inspect $log before any repeat, particularly after fixture creation."
+    }
+    return $lines
+}
 
 function Snapshot([string]$Mode, [string]$Name) {
-    $p = Join-Path $PSScriptRoot '7-handelsdocument-finalise.p'
     $arg = if ($Mode -eq 'find') { 'find' } else { "$Mode|$Paknr|$Facnr" }
-    $log = Join-Path $output "$Name.txt"
-    $options = '-p "{0}" -param "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA' -f $p, $arg
-    $lines = @(Invoke-DocumentenAblBatch 'C:\Progress\OpenEdge\bin\_progres.exe' $options $log)
-    if ($lines -cnotcontains 'SNAPSHOT_OK') { throw "OpenEdge did not complete $Name. See $log." }
-    return $lines
+    Run-PilotBatch $arg $Name
+}
+
+switch ($PSCmdlet.ParameterSetName) {
+    'FixtureInputs' {
+        if (-not $FindFixtureInputs) { throw 'Use -FindFixtureInputs.' }
+        Run-PilotBatch fixture-inputs fixture-inputs | Where-Object { $_ -match '^FIXTURE_(CUSTOMER|ARTICLE)=' }
+        return
+    }
+    'FixturePlan' {
+        if (-not $PlanFixture) { throw 'Use -PlanFixture.' }
+        Run-PilotBatch "fixture-plan|$Klnr|$Artnr" fixture-plan | Where-Object { $_ -match '^\{|^FIXTURE_APPROVAL=' }
+        return
+    }
+    'FixtureCreate' {
+        if (-not $CreateFixture -or $Approval.Length -ne 40) { throw 'Use -CreateFixture with the -PlanFixture approval.' }
+        @'
+Keep before.txt: SETUP_ORIGINAL contains the customer and stock values before setup.
+SETUP_BASELINE contains the exact created document chain and post-setup counters.
+No automatic deletes or counter resets. If output is incomplete, inspect 4500 before repeating.
+Use fixture keys only. Do not touch yearly invoice anchors or later documents.
+Before finalising: remove only the verified fixture rows and compensate exactly the one setup
+reservation (free stock, reserved stock and besteld-kl) and the EUR 10 added to klant.besteld,
+in an approved transaction.
+After finalising: reconcile the two document-stock effects, keyed artlog, betaal/betlijn,
+customer counters/flag and bellijst against setup and run snapshots before any cleanup.
+Do not overwrite changed shared counters or use document DELETE as a financial rollback.
+'@ | Set-Content -LiteralPath (Join-Path $output 'cleanup.txt') -Encoding UTF8
+        $created = @(Run-PilotBatch "fixture-create|$Klnr|$Artnr|$Approval" before)
+        if ($created -cnotcontains 'FIXTURE_COMMITTED') { throw 'No fixture commit marker; inspect before.txt before repeating.' }
+        $created | Where-Object { $_ -match '^FIXTURE_(PAK|FAC)=' }
+        Write-Output "FIXTURE_CREATED: $output"
+        return
+    }
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'Find') {
@@ -56,7 +116,9 @@ if ($PSCmdlet.ParameterSetName -eq 'Prepare') {
     Write-Output "Review $before. Approval=$actual"
     return
 }
-if (-not $RunApprovedWrite -or $actual -ine $Approval) { throw 'Baseline changed or approval is missing. No writes attempted.' }
+if (-not $RunApprovedWrite -or $Approval.Length -ne 64 -or $actual -ine $Approval) {
+    throw 'Baseline changed or approval is missing. No writes attempted.'
+}
 
 $properties = Get-Content -LiteralPath 'C:\OpenEdge\MarcOepas\conf\openedge.properties' -Raw
 $section = [regex]::Match($properties, '(?ms)^\[AppServer\.SessMgr\.MarcTest\]\r?$\n(?<text>.*?)(?=^\[|\z)')

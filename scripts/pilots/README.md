@@ -36,6 +36,26 @@ the evidence and DB rows first. Review exact field values in `before.txt`
 and `after.txt`, then take browser screenshots of the new frontend's read-only
 previews. Do not preview either fixture in V12.
 
+If there are no suitable open documents, prepare a single synthetic pair on
+4500 using the compiled worktree. These fixture steps do not need PASOE or
+its write flags. Do not use invoice-number anchors as documents.
+
+```powershell
+& $pilot -FindFixtureInputs -OutputDirectory 'C:\Users\Marc\fixture-inputs'
+# Set $klant and $artikel to the approved synthetic customer and ordinary stock article.
+& $pilot -PlanFixture -Klnr $klant -Artnr $artikel -OutputDirectory 'C:\Users\Marc\fixture-plan'
+# Review fixture-plan.txt; set $fixtureApproval to the printed FIXTURE_APPROVAL.
+& $pilot -CreateFixture -Klnr $klant -Artnr $artikel -Approval $fixtureApproval `
+    -OutputDirectory 'C:\Users\Marc\fixture-create'
+```
+
+The approval binds the selected inputs, the original stock values and the
+next V12 invoice number. Creation returns the new pakbon and factuur
+numbers only after committing both documents and their lines. Keep
+`fixture-create\before.txt` and `cleanup.txt`. Then use those keys with
+`-Prepare` to obtain the separate finalisation approval. If creation fails
+or returns incomplete output, inspect the keyed rows before retrying.
+
 # 2B-pilots — ontvangst, pick en artikelverzending
 
 ## 7-3: Orderbevestiging definitief maken
