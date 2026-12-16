@@ -101,9 +101,9 @@ PROCEDURE ArticleRows:
     DEFINE INPUT PARAMETER pcArt AS CHARACTER NO-UNDO.
     FIND bartikel WHERE bartikel.artnr EQ pcArt NO-LOCK NO-ERROR.
     IF NOT AVAILABLE bartikel THEN RETURN ERROR "Article missing".
-    RUN RowValues(BUFFER bartikel:HANDLE, "artnr aantal gereserveerd besteld-kl winkel x-aantal uitverkoop").
+    RUN RowValues(INPUT (BUFFER bartikel:HANDLE), "artnr aantal gereserveerd besteld-kl winkel x-aantal uitverkoop").
     FOR EACH bartlog NO-LOCK WHERE bartlog.artnr EQ pcArt AND bartlog.docnr EQ cDoc BY bartlog.lijnnr:
-        RUN RowValues(BUFFER bartlog:HANDLE, "artnr lijnnr docnr datum uur omschr kllev naam beweging aantal aprijs munt koers ref-lev opm id stock").
+        RUN RowValues(INPUT (BUFFER bartlog:HANDLE), "artnr lijnnr docnr datum uur omschr kllev naam beweging aantal aprijs munt koers ref-lev opm id stock").
     END.
 END PROCEDURE.
 
@@ -134,45 +134,45 @@ IF iPak EQ ? OR iPak LE 0 OR iFac EQ ? OR iFac LE 0 THEN RETURN.
 IF cMode EQ "baseline" AND (NOT PakGate(iPak) OR NOT FacGate(iFac)) THEN RETURN ERROR "Selected rows no longer match pilot gates".
 
 FIND bpakbon WHERE bpakbon.paknr EQ iPak NO-LOCK.
-RUN RowValues(BUFFER bpakbon:HANDLE, "paknr klnr stempel validatie afgedrukt compleet facnr n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot tot-btw btwkode btwtekst btwbasis btwbedrag").
+RUN RowValues(INPUT (BUFFER bpakbon:HANDLE), "paknr klnr stempel validatie afgedrukt compleet facnr n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot tot-btw btwkode btwtekst btwbasis btwbedrag").
 FIND bklant WHERE bklant.klnr EQ bpakbon.klnr NO-LOCK.
-RUN RowValues(BUFFER bklant:HANDLE, "klnr besteld to-boekhouding").
+RUN RowValues(INPUT (BUFFER bklant:HANDLE), "klnr besteld to-boekhouding").
 cDoc = "PAK" + STRING(iPak, "999,9999").
 FOR EACH bpaklijn NO-LOCK WHERE bpaklijn.paknr EQ iPak BY bpaklijn.lijnnr:
-    RUN RowValues(BUFFER bpaklijn:HANDLE, "paknr lijnnr bonnr blijnnr artnr stempel aantal te-leveren afgehaald bedrag brutoprijs").
+    RUN RowValues(INPUT (BUFFER bpaklijn:HANDLE), "paknr lijnnr bonnr blijnnr artnr stempel aantal te-leveren afgehaald bedrag brutoprijs").
     FIND bbon WHERE bbon.bonnr EQ bpaklijn.bonnr NO-LOCK.
-    RUN RowValues(BUFFER bbon:HANDLE, "bonnr klnr stempel verzonden").
+    RUN RowValues(INPUT (BUFFER bbon:HANDLE), "bonnr klnr stempel verzonden").
     FIND bbonlijn WHERE bbonlijn.bonnr EQ bpaklijn.bonnr AND bbonlijn.lijnnr EQ bpaklijn.blijnnr NO-LOCK.
-    RUN RowValues(BUFFER bbonlijn:HANDLE, "bonnr lijnnr artnr stempel te-leveren gereserv effectief-gereserv afgehaald").
+    RUN RowValues(INPUT (BUFFER bbonlijn:HANDLE), "bonnr lijnnr artnr stempel te-leveren gereserv effectief-gereserv afgehaald").
     FOR EACH breservatie NO-LOCK WHERE breservatie.bonnr EQ bpaklijn.bonnr
         AND breservatie.lijnnr EQ bpaklijn.blijnnr BY breservatie.artnr:
-        RUN RowValues(BUFFER breservatie:HANDLE, "bonnr lijnnr artnr").
+        RUN RowValues(INPUT (BUFFER breservatie:HANDLE), "bonnr lijnnr artnr").
     END.
     RUN ArticleRows(bpaklijn.artnr).
 END.
 FOR EACH bvoorschot NO-LOCK WHERE bvoorschot.klnr EQ bpakbon.klnr AND bvoorschot.paknr EQ iPak BY bvoorschot.lijnnr:
-    RUN RowValues(BUFFER bvoorschot:HANDLE, "klnr lijnnr paknr facnr bedrag swProforma swFactuur swLichtstudie").
+    RUN RowValues(INPUT (BUFFER bvoorschot:HANDLE), "klnr lijnnr paknr facnr bedrag swProforma swFactuur swLichtstudie").
 END.
 
 FIND bfactuur WHERE bfactuur.facnr EQ iFac NO-LOCK.
-RUN RowValues(BUFFER bfactuur:HANDLE, "facnr klnr stempel type vervaldat bdatum swBetaald boekhouding swNoReferte swNomaled n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot totaal tot-btw btwkode btwtekst btwbasis btwbedrag").
+RUN RowValues(INPUT (BUFFER bfactuur:HANDLE), "facnr klnr stempel type vervaldat bdatum swBetaald boekhouding swNoReferte swNomaled n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot totaal tot-btw btwkode btwtekst btwbasis btwbedrag").
 FIND bklant WHERE bklant.klnr EQ bfactuur.klnr NO-LOCK.
-RUN RowValues(BUFFER bklant:HANDLE, "klnr besteld to-boekhouding").
+RUN RowValues(INPUT (BUFFER bklant:HANDLE), "klnr besteld to-boekhouding").
 cDoc = "FAC" + STRING(iFac, "999,9999").
 FOR EACH bfaclijn NO-LOCK WHERE bfaclijn.facnr EQ iFac BY bfaclijn.lijnnr:
-    RUN RowValues(BUFFER bfaclijn:HANDLE, "facnr lijnnr paknr bonnr blijnnr artnr aantal bedrag brutoprijs").
+    RUN RowValues(INPUT (BUFFER bfaclijn:HANDLE), "facnr lijnnr paknr bonnr blijnnr artnr aantal bedrag brutoprijs").
     RUN ArticleRows(bfaclijn.artnr).
 END.
 FOR EACH bbetaal NO-LOCK WHERE bbetaal.facnr EQ iFac:
-    RUN RowValues(BUFFER bbetaal:HANDLE, "facnr klnr datum bedrag saldo vervaldat type munt aanm swBetaald").
+    RUN RowValues(INPUT (BUFFER bbetaal:HANDLE), "facnr klnr datum bedrag saldo vervaldat type munt aanm swBetaald").
 END.
 FOR EACH bbetlijn NO-LOCK WHERE bbetlijn.facnr EQ iFac BY bbetlijn.lijnnr:
-    RUN RowValues(BUFFER bbetlijn:HANDLE, "facnr lijnnr bdatum bet-bedrag bwijze").
+    RUN RowValues(INPUT (BUFFER bbetlijn:HANDLE), "facnr lijnnr bdatum bet-bedrag bwijze").
 END.
 FOR EACH bvoorschot NO-LOCK WHERE bvoorschot.klnr EQ bfactuur.klnr AND bvoorschot.facnr EQ iFac BY bvoorschot.lijnnr:
-    RUN RowValues(BUFFER bvoorschot:HANDLE, "klnr lijnnr paknr facnr bedrag swProforma swFactuur swLichtstudie").
+    RUN RowValues(INPUT (BUFFER bvoorschot:HANDLE), "klnr lijnnr paknr facnr bedrag swProforma swFactuur swLichtstudie").
 END.
 FOR EACH bbellijst NO-LOCK WHERE bbellijst.facnr EQ iFac BY bbellijst.klnr BY bbellijst.swProforma:
-    RUN RowValues(BUFFER bbellijst:HANDLE, "facnr klnr swProforma aanm-datum1").
+    RUN RowValues(INPUT (BUFFER bbellijst:HANDLE), "facnr klnr swProforma aanm-datum1").
 END.
 PUT UNFORMATTED "SNAPSHOT_OK" SKIP.
