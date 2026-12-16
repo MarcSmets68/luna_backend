@@ -17,7 +17,7 @@ headers {
 }
 
 body:json {
-  {"klnr":{{pilotKlnr}},"referte":"ZTEST zonder orderbron","verwerken":true,"regels":[{"paknr":{{pilotPaknr}},"lijnnr":{{pilotPaklijnnr}},"restant":1,"aantal":1}]}
+  {"klnr":{{pilotKlnr}},"referte":"ZTEST zonder orderbron","verwerken":true,"pilotFacnr":{{pilotFacnr}},"regels":[{"paknr":{{pilotPaknr}},"lijnnr":{{pilotPaklijnnr}},"restant":1,"aantal":1}]}
 }
 
 tests {
@@ -34,5 +34,5 @@ tests {
 
 docs {
   Alleen handmatig op LunaNew test 4500 met een goedgekeurde synthetische pakbon die al definitief is en één gewone regel zonder orderbron (bonnr/blijnnr 0/0) met restant 1 bevat. Nooit als collectie-run.
-  Gebruik pilotFactuurStatus=403 met schrijven uit, 201 voor de goedgekeurde boeking en 409 voor dezelfde selectie nadat het restant is verbruikt. Controleer in de database dat de factuurregel paknr/plijnnr behoudt en dat factureren voorraad noch artlog opnieuw boekt.
+  Gebruik pilotFacnr uit de goedgekeurde preflight (META.nextFac) en pilotFactuurStatus=403 met schrijven uit, 201 voor de goedgekeurde boeking of 409 voor dezelfde selectie nadat het restant is verbruikt. Controleer in de database dat de factuurregel paknr/plijnnr behoudt en dat factureren voorraad noch artlog opnieuw boekt.
 }

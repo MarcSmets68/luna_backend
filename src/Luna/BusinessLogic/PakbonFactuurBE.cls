@@ -24,6 +24,9 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
 
     METHOD PUBLIC STATIC LOGICAL IsWritesEnabled():
         DEFINE VARIABLE cFlag AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cPilot AS CHARACTER NO-UNDO.
+        cPilot = OS-GETENV("LUNA_MARCTEST_HANDELSDOCUMENT_PILOT":u).
+        IF cPilot NE ? AND cPilot NE "" THEN RETURN FALSE.
         cFlag = OS-GETENV("PAKBON_FACTUUR_WRITES_ENABLED":u).
         RETURN cFlag NE ? AND UPPER(TRIM(cFlag)) EQ "TRUE":u.
     END METHOD.
@@ -50,7 +53,8 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE BUFFER bSys FOR syspara.
         oResult = NEW JsonObject().
-        oResult:Add("writesEnabled":u, IsWritesEnabled()).
+        oResult:Add("writesEnabled":u, Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+            "pakbon-factuur":u, "PAKBON_FACTUUR_WRITES_ENABLED":u, ?)).
         FIND FIRST bSys NO-LOCK NO-ERROR.
         oResult:Add("proformaEnabled":u, AVAILABLE bSys AND bSys.swProforma EQ TRUE).
         RETURN oResult.
@@ -242,7 +246,8 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         RETURN IF AVAILABLE bFactuur THEN bFactuur.facnr + 1 ELSE 1.
     END METHOD.
 
-    METHOD PRIVATE VOID BouwRegels(INPUT piKlnr AS INTEGER, INPUT pcKlantMunt AS CHARACTER, BUFFER bSys FOR syspara):
+    METHOD PRIVATE VOID BouwRegels(INPUT piKlnr AS INTEGER, INPUT pcKlantMunt AS CHARACTER, BUFFER bSys FOR syspara,
+        INPUT plPilot AS LOGICAL):
         DEFINE BUFFER bPak FOR pakbon.
         DEFINE BUFFER bLijn FOR paklijn.
         DEFINE BUFFER bBonLijn FOR bonlijn.
@@ -280,6 +285,15 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
                 OR bLijn.te-leveren NE ttBron.restant
                 OR ttBron.aantal GT (IF bLijn.kolomtitel OR bLijn.infolijn THEN 1 ELSE bLijn.te-leveren) THEN
                 UNDO, THROW NEW AppError("Het factureerbare restant is gewijzigd. Vernieuw de selectie.":u, 409).
+            IF plPilot AND (bPak.u-ref EQ "ZTEST zonder orderbron":u AND bPak.facnr EQ 0
+                AND bPak.munt EQ "EUR":u AND bPak.plaatsing-wijze NE "Te plaatsen":u AND bPak.projectnr EQ 0
+                AND bLijn.bonnr EQ 0 AND bLijn.blijnnr EQ 0 AND bLijn.artnr EQ "123.206227":u
+                AND bLijn.aantal EQ 1 AND NOT bLijn.kolomtitel AND NOT bLijn.infolijn AND NOT bLijn.subtotaal
+                AND NOT bLijn.swLed AND NOT bLijn.swSikta AND bLijn.groepnr EQ 0
+                AND NOT CAN-FIND(FIRST paklijn WHERE paklijn.paknr EQ bPak.paknr AND paklijn.lijnnr NE bLijn.lijnnr)
+                AND NOT CAN-FIND(FIRST voorschot WHERE voorschot.paknr EQ bPak.paknr
+                    AND voorschot.klnr EQ piKlnr)) NE TRUE THEN
+                UNDO, THROW NEW AppError("Pakbon voldoet niet aan de pilotvoorwaarden.":u, 409).
             IF bLijn.bonnr GT 0 AND bLijn.blijnnr GT 0 THEN DO:
                 FIND bBonLijn WHERE bBonLijn.bonnr EQ bLijn.bonnr AND bBonLijn.lijnnr EQ bLijn.blijnnr
                     SHARE-LOCK NO-WAIT NO-ERROR.
@@ -536,17 +550,32 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE BUFFER bPost FOR post.
         DEFINE VARIABLE iKlnr AS INTEGER NO-UNDO.
         DEFINE VARIABLE iDoc AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iPilotFac AS INTEGER NO-UNDO.
         DEFINE VARIABLE cRef AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cStatus AS CHARACTER NO-UNDO.
         DEFINE VARIABLE lVerwerk AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lVerbergReferte AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lPilot AS LOGICAL NO-UNDO.
         DEFINE VARIABLE dVoorschot AS DECIMAL NO-UNDO.
 
-        RequireWritesEnabled().
+        lPilot = NOT IsWritesEnabled().
+        IF lPilot AND (plProforma OR NOT Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+            "pakbon-factuur":u, "PAKBON_FACTUUR_WRITES_ENABLED":u, ?)) THEN RequireWritesEnabled().
         LeesSelectie(poBody).
         iKlnr = poBody:GetInteger("klnr":u).
         IF poBody:Has("verwerken":u) THEN lVerwerk = poBody:GetLogical("verwerken":u).
         IF poBody:Has("zonderRegelreferte":u) THEN lVerbergReferte = poBody:GetLogical("zonderRegelreferte":u).
+        IF lPilot THEN DO:
+            FIND FIRST ttBron.
+            IF (iKlnr EQ 11790 AND lVerwerk AND ttBron.restant EQ 1 AND ttBron.aantal EQ 1
+                AND poBody:GetJsonArray("regels":u):Length EQ 1)
+                NE TRUE THEN
+                UNDO, THROW NEW AppError("Facturatie vanuit pakbon is uitgeschakeld.":u, 403).
+            IF NOT Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+                "pakbon-factuur":u, "PAKBON_FACTUUR_WRITES_ENABLED":u, ttBron.paknr) THEN
+                UNDO, THROW NEW AppError("Facturatie vanuit pakbon is uitgeschakeld.":u, 403).
+            iPilotFac = poBody:GetInteger("pilotFacnr":u).
+        END.
         EMPTY TEMP-TABLE ttKop.
         EMPTY TEMP-TABLE ttLijn.
         DO TRANSACTION:
@@ -561,7 +590,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             IF plProforma AND NOT bSys.swProforma THEN
                 UNDO, THROW NEW AppError("Proforma is niet actief voor deze installatie.":u, 409).
             CREATE ttKop.
-            BouwRegels(iKlnr, bKlant.munt, BUFFER bSys).
+            BouwRegels(iKlnr, bKlant.munt, BUFFER bSys, lPilot).
             FIND FIRST ttBron.
             FIND bPak WHERE bPak.paknr EQ ttBron.paknr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
             IF NOT AVAILABLE bPak THEN
@@ -604,6 +633,8 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             END.
             ELSE DO:
                 ASSIGN iDoc = VolgendFactuurnummer() ttKop.facnr = iDoc.
+                IF lPilot AND (iDoc EQ iPilotFac AND iDoc GE 1 AND iDoc LE 9999999 AND iDoc MODULO 10000 NE 0) NE TRUE THEN
+                    UNDO, THROW NEW AppError("Factuurnummer wijkt af van het pilotplan.":u, 409).
                 SchrijfFactuur(BUFFER bFac).
             END.
             BoekBronnen(iKlnr, iDoc, plProforma, BUFFER bSys).
@@ -617,6 +648,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             END.
             IF ttKop.land NE "BE":u AND ttKop.lstad NE "" AND NOT CAN-FIND(FIRST bPost WHERE
                 bPost.land EQ ttKop.land AND bPost.stad EQ ttKop.lstad) THEN DO:
+                IF lPilot THEN UNDO, THROW NEW AppError("Adres vereist een nieuwe postrij buiten de pilot.":u, 409).
                 CREATE bPost.
                 ASSIGN bPost.land = ttKop.land bPost.stad = ttKop.lstad bPost.postnr = ttKop.lpostnr.
             END.
