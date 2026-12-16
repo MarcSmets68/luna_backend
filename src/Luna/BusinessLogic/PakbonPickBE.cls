@@ -85,9 +85,8 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
     END METHOD.
 
     METHOD PUBLIC STATIC LOGICAL IsFinalisatieEnabled():
-        DEFINE VARIABLE cFlag AS CHARACTER NO-UNDO.
-        cFlag = OS-GETENV("PAKBON_DEFINITIEF_WRITES_ENABLED":u).
-        RETURN cFlag NE ? AND CAPS(TRIM(cFlag)) EQ "TRUE":u.
+        RETURN Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+            "verzendnota":u, "PAKBON_DEFINITIEF_WRITES_ENABLED":u, ?).
     END METHOD.
 
     METHOD PRIVATE VOID BerekenDocument(BUFFER bPak FOR pakbon):
@@ -184,7 +183,8 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
     END METHOD.
 
     METHOD PUBLIC JsonObject Finaliseer(INPUT piPaknr AS INTEGER, INPUT pcKode AS CHARACTER):
-        IF NOT IsFinalisatieEnabled() THEN
+        IF piPaknr EQ ? OR NOT Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+            "verzendnota":u, "PAKBON_DEFINITIEF_WRITES_ENABLED":u, piPaknr) THEN
             UNDO, THROW NEW AppError("Pakbon definitief maken is uitgeschakeld.":u, 403).
         RETURN Verwerk(piPaknr, pcKode, TRUE).
     END METHOD.

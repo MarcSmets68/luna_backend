@@ -1,3 +1,41 @@
+# Pakbon/factuur definitief — MarcTest pilot (7-4/7-5)
+
+Run from `C:\Users\Marc\pilots-wt` on LH-BART. Agree an exclusive
+MarcTest deploy window first. The pilot itself never compiles the backend,
+restarts PASOE, opens V12 or contacts production.
+
+```powershell
+$wt = 'C:\Users\Marc\pilots-wt'
+$envFile = 'C:\LunaWEB - Workspace\luna_backend\scripts\luna-env.local'
+$cred = 'C:\Users\Marc\.luna-pilot-cred.xml'
+$pilot = Join-Path $wt 'scripts\pilots\Run-HandelsdocumentFinalisePilot.ps1'
+powershell.exe -NoProfile -File "$wt\scripts\compile.ps1" -BackendRoot $wt
+# Continue only with 0 compile errors and an exclusive MarcTest window.
+$env:LUNA_MARCTEST_HANDELSDOCUMENT_PILOT = 'C:\OpenEdge\MarcOepas\conf\handelsdocument-pilot'
+New-Item -ItemType Directory -Path $env:LUNA_MARCTEST_HANDELSDOCUMENT_PILOT -Force | Out-Null
+# Ensure the permit folder is empty of markers and writable only by trusted local operators.
+$env:PAKBON_DEFINITIEF_WRITES_ENABLED = 'false'
+$env:FACTUUR_DEFINITIEF_WRITES_ENABLED = 'false'
+& "$wt\scripts\RestartMarcDev.ps1" -BuildPath "$wt\build" -EnvFile $envFile
+# Existing restart smoke test verifies databaseConnected=true.
+& $pilot -FindCandidate -OutputDirectory 'C:\Users\Marc\finalise-find'
+# Set $pak and $fac to one synthetic, approved candidate of each type.
+& $pilot -Prepare -Paknr $pak -Facnr $fac -OutputDirectory 'C:\Users\Marc\finalise-review'
+# Review before.txt with the selected keys; set $approval to the printed SHA-256.
+& $pilot -RunApprovedWrite -Paknr $pak -Facnr $fac -CredentialFile $cred -Approval $approval `
+    -OutputDirectory 'C:\Users\Marc\finalise-run'
+Remove-Item Env:LUNA_MARCTEST_HANDELSDOCUMENT_PILOT
+```
+
+Once PASOE is up, the dedicated gate authorises only the selected document
+numbers for at most three minutes. The runner checks HTTP 403 before each
+route is enabled, books once, proves HTTP 409 and byte-identical after/replay
+snapshots, then deletes its permits and checks the flags and HTTP 403 again.
+Do not rerun the write after a missing or ambiguous write response: inspect
+the evidence and DB rows first. Review exact field values in `before.txt`
+and `after.txt`, then take browser screenshots of the new frontend's read-only
+previews. Do not preview either fixture in V12.
+
 # 2B-pilots — ontvangst, pick en artikelverzending
 
 ## 7-3: Orderbevestiging definitief maken

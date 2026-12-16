@@ -18,9 +18,8 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         FIELD bronGroep LIKE paklijn.groepnr.
 
     METHOD PUBLIC STATIC LOGICAL IsFinalisatieEnabled():
-        DEFINE VARIABLE cFlag AS CHARACTER NO-UNDO.
-        cFlag = OS-GETENV("FACTUUR_DEFINITIEF_WRITES_ENABLED":u).
-        RETURN cFlag NE ? AND CAPS(TRIM(cFlag)) EQ "TRUE":u.
+        RETURN Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+            "factuur":u, "FACTUUR_DEFINITIEF_WRITES_ENABLED":u, ?).
     END METHOD.
 
     METHOD PUBLIC STATIC LOGICAL IsWritesEnabled():
@@ -956,7 +955,8 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE BUFFER bPak FOR pakbon.
         DEFINE VARIABLE cStatus AS CHARACTER NO-UNDO.
 
-        IF NOT IsFinalisatieEnabled() THEN
+        IF piFacnr EQ ? OR NOT Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+            "factuur":u, "FACTUUR_DEFINITIEF_WRITES_ENABLED":u, piFacnr) THEN
             UNDO, THROW NEW AppError("Factuur definitief maken is uitgeschakeld.":u, 403).
         DO FOR bFac, bBel TRANSACTION:
             FIND bFac WHERE bFac.facnr EQ piFacnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
