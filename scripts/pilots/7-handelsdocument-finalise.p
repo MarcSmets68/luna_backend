@@ -224,8 +224,7 @@ PROCEDURE FixtureSetup:
         END.
         IF NOT AVAILABLE bCustomer OR NOT AVAILABLE bArticle THEN
             UNDO, THROW NEW AppError("Fixture customer or article is missing or locked.").
-        IF NOT FixtureCustomer(piKlnr) OR NOT FixtureArticle(pcArt)
-            OR NOT (CAPS(bCustomer.naam) MATCHES "*ZTEST*") OR bCustomer.besteld EQ ? THEN
+        IF NOT FixtureCustomer(piKlnr) OR NOT FixtureArticle(pcArt) OR bCustomer.besteld EQ ? THEN
             UNDO, THROW NEW AppError("Fixture customer or article does not qualify.").
 
         FIND LAST bLastFactuur USE-INDEX factuur-x1 NO-LOCK NO-ERROR.

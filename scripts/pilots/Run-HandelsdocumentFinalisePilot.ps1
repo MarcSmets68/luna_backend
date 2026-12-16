@@ -51,8 +51,18 @@ if (-not (Test-Path -LiteralPath (Join-Path $build 'Luna\BusinessLogic\FactuurBE
 $wrapper = Join-Path $output 'run-pilot-batch.p'
 @"
 BLOCK-LEVEL ON ERROR UNDO, THROW.
+DEFINE VARIABLE iMessage AS INTEGER NO-UNDO.
 PROPATH = "$build," + PROPATH.
 RUN "$procedure".
+
+CATCH oError AS Progress.Lang.Error:
+    DO iMessage = 1 TO oError:NumMessages:
+        PUT UNFORMATTED "(" oError:GetMessageNum(iMessage) ") " oError:GetMessage(iMessage) SKIP.
+    END.
+    IF TYPE-OF(oError, Progress.Lang.AppError) THEN
+        PUT UNFORMATTED "AppError ReturnValue: " CAST(oError, Progress.Lang.AppError):ReturnValue SKIP.
+    RETURN ERROR "Handelsdocument pilot failed; see details above.".
+END CATCH.
 "@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
 
 function Run-PilotBatch([string]$Arguments, [string]$Name) {
