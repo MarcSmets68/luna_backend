@@ -355,6 +355,10 @@ CLASS Luna.BusinessLogic.FactuurBE:
                 UNDO, THROW NEW Progress.Lang.AppError("factuur is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE factuur THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Factuur &1 not found":u, piFacnr), 404).
+            IF LOOKUP(factuur.stempel, "O,D":u) EQ 0 OR factuur.stempel EQ ?
+                OR CAN-FIND(FIRST betaal WHERE betaal.facnr EQ piFacnr)
+                OR CAN-FIND(FIRST betlijn WHERE betlijn.facnr EQ piFacnr) THEN
+                UNDO, THROW NEW Progress.Lang.AppError("Een verwerkte factuur kan niet via deze route worden verwijderd.":u, 409).
 
             FOR EACH faclijn NO-LOCK WHERE faclijn.facnr EQ piFacnr:
                 FIND CURRENT faclijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
