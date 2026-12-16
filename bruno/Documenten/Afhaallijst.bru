@@ -1,0 +1,25 @@
+meta {
+  name: Afhaallijst
+  type: http
+  seq: 43
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/afhaallijst?fase=1&plaatsing=false
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.items[0].nummer: eq 92001
+  res.body.hasMore: eq false
+}
+
+docs {
+  {"items":[{"nummer":92001,"klnr":11790,"naam":"ZTEST","bedrag":98,"datum":null,"plaatsing":false}],"hasMore":false}
+}

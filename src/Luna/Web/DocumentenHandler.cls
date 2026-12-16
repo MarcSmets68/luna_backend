@@ -1,4 +1,5 @@
 USING Progress.Lang.AppError.
+USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
 USING OpenEdge.Net.HTTP.HttpHeader.
 USING OpenEdge.Net.HTTP.IHttpResponse.
@@ -7,8 +8,10 @@ USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING Luna.BusinessLogic.AuthGuard.
+USING Luna.BusinessLogic.AanmaningBE.
 USING Luna.BusinessLogic.DocumentenBE.
 USING Luna.BusinessLogic.DocumentenPdf.
+USING Luna.BusinessLogic.OpvolglijstBE.
 USING Luna.BusinessLogic.OrderbevestigingBE.
 USING Luna.BusinessLogic.PakbonFactuurBE.
 USING Luna.BusinessLogic.PakbonPickBE.
@@ -32,6 +35,12 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iValue EQ ? OR iValue LT piMin THEN
             UNDO, THROW NEW AppError("Ongeldig nummer.":u, 400).
         RETURN iValue.
+    END METHOD.
+
+    METHOD PRIVATE LOGICAL BooleanValue(INPUT pcText AS CHARACTER):
+        IF pcText NE "" AND LOOKUP(pcText, "true,false":u) EQ 0 THEN
+            UNDO, THROW NEW AppError("Ongeldige boolean.":u, 400).
+        RETURN pcText EQ "true":u.
     END METHOD.
 
     METHOD PRIVATE VOID Respond(INPUT piStatus AS INTEGER, INPUT poBody AS JsonObject):
@@ -60,6 +69,8 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
     METHOD OVERRIDE PROTECTED INTEGER HandleGet(INPUT poRequest AS IWebRequest):
         DEFINE VARIABLE oService AS DocumentenBE NO-UNDO.
         DEFINE VARIABLE oPdf AS DocumentenPdf NO-UNDO.
+        DEFINE VARIABLE oAanmaning AS AanmaningBE NO-UNDO.
+        DEFINE VARIABLE oLijst AS OpvolglijstBE NO-UNDO.
         DEFINE VARIABLE oData AS JsonObject NO-UNDO.
         DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
@@ -67,6 +78,8 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         DEFINE VARIABLE iLimit AS INTEGER NO-UNDO.
         DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
         DEFINE VARIABLE iVersie AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iFase AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iNa AS INTEGER NO-UNDO.
 
         IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
         ASSIGN cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u)
@@ -76,7 +89,20 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
             oData:Add("writesEnabled":u, OrderbevestigingBE:IsWritesEnabled()).
             oData:Add("pakbonWritesEnabled":u, PakbonPickBE:IsFinalisatieEnabled()).
             oData:Add("factuurWritesEnabled":u, PakbonFactuurBE:IsFinalisatieEnabled()).
+            oData:Add("aanmaningWritesEnabled":u, AanmaningBE:IsWritesEnabled(?)).
             Respond(200, oData).
+        END.
+        ELSE IF cRoute EQ "bellijst":u OR cRoute EQ "afhaallijst":u THEN DO:
+            ASSIGN iLimit = NumberValue(QueryValue(poRequest, "limit":u), 50, 1)
+                iFase = NumberValue(QueryValue(poRequest, "fase":u), 1, 1)
+                iNa = NumberValue(QueryValue(poRequest, "naNummer":u), 0, 0)
+                oLijst = NEW OpvolglijstBE().
+            IF iLimit GT 100 THEN UNDO, THROW NEW AppError("Limit mag niet hoger zijn dan 100.":u, 400).
+            IF cRoute EQ "bellijst":u THEN
+                Respond(200, oLijst:Bel(iFase, BooleanValue(QueryValue(poRequest, "alles":u)),
+                    iNa, BooleanValue(QueryValue(poRequest, "naProforma":u)), iLimit)).
+            ELSE
+                Respond(200, oLijst:Afhaal(iFase, BooleanValue(QueryValue(poRequest, "plaatsing":u)), iNa, iLimit)).
         END.
         ELSE IF cRoute EQ "werklijst":u THEN DO:
             ASSIGN cSoort = QueryValue(poRequest, "soort":u)
@@ -91,6 +117,13 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
                 UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
             ASSIGN cSoort = ENTRY(1, cRoute, "/":u)
                 cAction = ENTRY(3, cRoute, "/":u).
+            IF cSoort EQ "aanmaning":u AND cAction EQ "registratie":u THEN DO:
+                oAanmaning = NEW AanmaningBE().
+                Respond(200, oAanmaning:Voorbereiden(NumberValue(ENTRY(2, cRoute, "/":u), ?, 1),
+                    NumberValue(QueryValue(poRequest, "facnr":u), ?, 1),
+                    NumberValue(QueryValue(poRequest, "niveau":u), ?, 1))).
+                RETURN 0.
+            END.
             IF LOOKUP(cAction, "preview,pdf,herdruk":u) EQ 0 THEN
                 UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
             ASSIGN iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1)
@@ -135,6 +168,9 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         DEFINE VARIABLE oPakbon AS PakbonPickBE NO-UNDO.
         DEFINE VARIABLE oFactuur AS PakbonFactuurBE NO-UNDO.
         DEFINE VARIABLE oApproval AS HttpHeader NO-UNDO.
+        DEFINE VARIABLE oAanmaning AS AanmaningBE NO-UNDO.
+        DEFINE VARIABLE oEntity AS Progress.Lang.Object NO-UNDO.
+        DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
         DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
@@ -145,6 +181,24 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         SESSION:ERROR-STACK-TRACE = TRUE.
         cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u).
         cSoort = ENTRY(1, cRoute, "/":u).
+        IF cSoort EQ "aanmaning":u THEN DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
+            IF NUM-ENTRIES(cRoute, "/":u) NE 3 OR ENTRY(3, cRoute, "/":u) NE "registreren":u THEN
+                UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
+            iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1).
+            IF NOT AanmaningBE:IsWritesEnabled(iNummer) THEN
+                UNDO, THROW NEW AppError("Aanmaning registreren is uitgeschakeld.":u, 403).
+            oEntity = poRequest:Entity.
+            IF NOT VALID-OBJECT(oEntity) OR NOT TYPE-OF(oEntity, JsonObject) THEN
+                UNDO, THROW NEW AppError("JSON-object vereist.":u, 400).
+            oBody = CAST(oEntity, JsonObject).
+            IF oBody:GetLogical("dispatchBevestigd":u) NE TRUE THEN
+                UNDO, THROW NEW AppError("Bevestig eerst dat de aanmaning al verzonden is.":u, 400).
+            oAanmaning = NEW AanmaningBE().
+            Respond(200, oAanmaning:Registreren(iNummer, oBody:GetInteger("facnr":u), oBody:GetInteger("niveau":u),
+                oBody:GetCharacter("selectie":u))).
+            RETURN 0.
+        END.
         IF LOOKUP(cSoort, "verzendnota,factuur":u) GT 0 THEN DO:
             IF NOT AuthGuard:CheckReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
         END.
@@ -184,9 +238,14 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
             END.
             RETURN 0.
         END CATCH.
+        CATCH oJson AS JsonError:
+            Failure(400, "Ongeldige JSON-aanvraag.":u).
+            RETURN 0.
+        END CATCH.
         CATCH oUnexpected AS Progress.Lang.Error:
             LogFinalisatieFout(cSoort, iNummer, oUnexpected).
-            Failure(500, "Het document kon niet definitief worden gemaakt.":u).
+            Failure(500, IF cSoort EQ "aanmaning":u THEN "De aanmaning kon niet worden geregistreerd.":u
+                ELSE "Het document kon niet definitief worden gemaakt.":u).
             RETURN 0.
         END CATCH.
         FINALLY:

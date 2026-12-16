@@ -120,3 +120,31 @@ De offline contracttest gebruikt uitsluitend een lokale HTTP-fixture:
 `node scripts/Test-DocumentFinalisatieBruno.mjs` (Bruno CLI 4.4.0 moet
 in de npm-cache zitten). Deze test draait geen ABL en bewijst geen
 databaseboekingen.
+
+## Aanmaning, bel- en afhaallijst (actie 7-8)
+
+De bellijst gebruikt de zeven fasefilters en de afhaallijst de drie
+fasefilters uit de V12-`OPEN QUERY BROWSER-1`-paden. Beide zijn lees-only:
+de V12-lussen die contactvelden, notities en blokkering bijwerken worden
+niet uitgevoerd. Afhaallijsten lezen de bestaande rijen op pakbonnummer.
+
+Open een factuur uit bellijstfase 4 (AN1) of 5 (AN2). De aparte voorbereidings-GET
+legt de geselecteerde bron en de open posten vast. De POST verwacht de
+ongewijzigde selectie en bevestiging dat de aanmaning al verzonden is:
+de API verzendt, print en exporteert zelf niets. Bij conflict, duplicaat
+of onbekende uitkomst eerst opnieuw lezen, niet automatisch herhalen.
+
+De registratie verwerkt de onbetaalde posten van de klant in één transactie
+volgens `Lijst/LstAanm.w:645–742,847–884`. Ze zet `klant.aanmaning`,
+past uitsluitend de toepasselijke factuurregels in `bellijst` aan
+(`aanm-datum2` voor AN1 of `aanm-datum3` voor AN2 op vandaag + 14)
+en berekent `betaal.markering` opnieuw (leeg, `***` of `###`).
+De impliciete +7/terugzetting van BelLijst4–5 en de dialoogwrites worden
+niet overgenomen. Los klantvoorbeeld, PDF en herdruk zijn lees-only.
+
+`AANMANING_WRITES_ENABLED` staat standaard uit. De aparte
+`LUNA_MARCTEST_AANMANING_PILOT`-map overschrijft de gewone vlag en vereist
+kortlevende enable- en klantbestanden; zie de pilotinstructies. Geautomatiseerde
+dispatch, verzendbewijs/-historiek en duurzame deduplicatie per dispatch
+zijn niet inbegrepen (DB-09). De offline Bruno-fixture draait geen ABL:
+`node scripts/Test-AanmaningBruno.mjs`.

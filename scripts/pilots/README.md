@@ -178,6 +178,26 @@ vereist onmiddellijk controle van MarcTest en de writeflag door de operator.
 
 ## 7: Documenten alleen lezen
 
+### 7-8: Aanmaningen op LunaNew testpoort 4500
+
+- Draai eerst `7-aanmaning-gebruik.p` met `_progres.exe -b -p <proc> -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8`.
+  Uitvoer is alleen aggregaten (11790 apart); datums en markeringen bewijzen
+  geen daadwerkelijke verzending. Open geen V12-scherm.
+- Compileer met `scripts/compile.ps1`. Alleen in een exclusief MarcTest-slot:
+  zet de gewone aanmaningvlag uit, configureer
+  `LUNA_MARCTEST_AANMANING_PILOT` als lege lokale map voor MarcTest en laad de
+  geteste worktreebuild. Gebruik een geschikte bestaande factuur voor 11790
+  met maximaal vijf onbetaalde posten, of stop als er geen fixture is.
+- Draai `Run-AanmaningPilot.ps1 -Facnr <nr> -Niveau <1|2> -CredentialFile <xml> -PilotDirectory <map> -OutputDirectory <bewijsmap>`
+  zonder approval voor de selectie en exacte before-velden. Voer na de
+  review en bevestigde synthetische dispatch opnieuw uit met een nieuwe
+  bewijsmap en `-Approval <hash> -DispatchBevestigd`. De write geldt alleen
+  voor 11790; de pilot slaat de before/after-velden en duplicate-409 op
+  en verifieert dat writes in de `finally` weer uit staan. Geen herstelwrite
+  of automatisch opnieuw versturen wanneer de uitkomst onbekend is.
+- Leg ook een browserscreenshot vast en herstel de vorige MarcTest-build en
+  configuratie binnen hetzelfde slot.
+
 1. Plan een exclusief MarcTest-venster (geen parallelle deploy of V12-test).
    Maak een aparte worktree van de backend-branch op LH-BART, buiten
    `C:\actions-runner` en zonder `scripts\luna-env.local`. Controleer

@@ -1,0 +1,25 @@
+meta {
+  name: Bellijst
+  type: http
+  seq: 42
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/bellijst?fase=4&limit=1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.items[0].nummer: eq 91001
+  res.body.hasMore: eq true
+}
+
+docs {
+  {"items":[{"nummer":91001,"klnr":11790,"naam":"ZTEST","bedrag":98,"saldo":98,"datum":"2026-12-01","swProforma":false}],"hasMore":true}
+}
