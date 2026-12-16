@@ -289,7 +289,8 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
                     UNDO, THROW NEW AppError("De bronorderregel ontbreekt of is gewijzigd.":u, 409).
                 RELEASE bBonLijn.
             END.
-            ELSE IF NOT bLijn.kolomtitel AND NOT bLijn.infolijn THEN
+            ELSE IF NOT bLijn.kolomtitel AND NOT bLijn.infolijn
+                AND (bLijn.bonnr NE 0 OR bLijn.blijnnr NE 0) THEN
                 UNDO, THROW NEW AppError("Pakbonregel zonder orderbron.":u, 409).
 
             iRegel = iRegel + 1000.
