@@ -20,6 +20,7 @@
 
 USING Progress.Lang.*.
 USING Luna.BusinessLogic.LoginThrottle.
+USING Luna.BusinessLogic.SessionTokenGenerator.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -71,49 +72,14 @@ CLASS Luna.BusinessLogic.AuthBE:
 
     END METHOD.
 
-    /* Generates one random-hex candidate session token: 44 characters
-       (matching authenticationToken.token x(44) exactly), each drawn
-       independently via RANDOM() from a 16-character hex alphabet - a
-       self-written random-hex-generator (no GENERATE-UUID() dependency -
-       that built-in is not available/recognized in this OpenEdge
-       configuration, confirmed via an isolated compile test; this
-       codebase's own RANDOM()-based approach is used instead, per the
-       ontwerp's "of een eigen random-hex-generator" fallback wording). */
-    METHOD PRIVATE CHARACTER GenerateToken():
-
-        DEFINE VARIABLE cHexChars AS CHARACTER NO-UNDO INITIAL "0123456789abcdef":u.
-        DEFINE VARIABLE cToken    AS CHARACTER NO-UNDO INITIAL "":u.
-        DEFINE VARIABLE i         AS INTEGER   NO-UNDO.
-        DEFINE VARIABLE iVal      AS INTEGER   NO-UNDO.
-
-        /* Without an explicit reseed, RANDOM() alone produces the exact
-           same sequence in every fresh session/agent (confirmed by an
-           isolated test: two separate _progres/PASOE agent sessions
-           generated colliding tokens for the very first RANDOM() calls
-           of their session). MTIME (milliseconds since midnight, changes
-           constantly) is mixed into every character alongside RANDOM()
-           and the loop index, so tokens differ both across sessions and
-           across repeated calls within the same session. */
-        DO i = 1 TO 44:
-            iVal   = (MTIME * (i + 1) + RANDOM(1, 16)) MODULO 16 + 1.
-            cToken = cToken + SUBSTRING(cHexChars, iVal, 1).
-        END.
-
-        RETURN cToken.
-
-    END METHOD.
-
-    /* Generates a session token guaranteed not to collide with an existing
-       authenticationToken row. Astronomically unlikely to ever retry
-       (44 hex chars of entropy), but fails loudly rather than silently
-       reusing/colliding a token. */
+    /* Rejects candidates already present in authenticationToken. */
     METHOD PRIVATE CHARACTER GenerateUniqueToken():
 
         DEFINE VARIABLE cCandidate AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iAttempt   AS INTEGER   NO-UNDO.
 
         DO iAttempt = 1 TO 5:
-            cCandidate = GenerateToken().
+            cCandidate = SessionTokenGenerator:GenerateToken().
 
             FIND FIRST authenticationToken NO-LOCK
                 WHERE authenticationToken.token EQ cCandidate NO-ERROR.
