@@ -1,3 +1,61 @@
+# Pakbon/factuur definitief — MarcTest pilot (7-4/7-5)
+
+Run from `C:\Users\Marc\pilots-wt` on LH-BART. Agree an exclusive
+MarcTest deploy window first. The pilot itself never compiles the backend,
+restarts PASOE, opens V12 or contacts production.
+
+```powershell
+$wt = 'C:\Users\Marc\pilots-wt'
+$envFile = 'C:\LunaWEB - Workspace\luna_backend\scripts\luna-env.local'
+$cred = 'C:\Users\Marc\.luna-pilot-cred.xml'
+$pilot = Join-Path $wt 'scripts\pilots\Run-HandelsdocumentFinalisePilot.ps1'
+powershell.exe -NoProfile -File "$wt\scripts\compile.ps1" -BackendRoot $wt
+# Continue only with 0 compile errors and an exclusive MarcTest window.
+$env:LUNA_MARCTEST_HANDELSDOCUMENT_PILOT = 'C:\OpenEdge\MarcOepas\conf\handelsdocument-pilot'
+New-Item -ItemType Directory -Path $env:LUNA_MARCTEST_HANDELSDOCUMENT_PILOT -Force | Out-Null
+# Ensure the permit folder is empty of markers and writable only by trusted local operators.
+$env:PAKBON_DEFINITIEF_WRITES_ENABLED = 'false'
+$env:FACTUUR_DEFINITIEF_WRITES_ENABLED = 'false'
+& "$wt\scripts\RestartMarcDev.ps1" -BuildPath "$wt\build" -EnvFile $envFile
+# Existing restart smoke test verifies databaseConnected=true.
+& $pilot -FindCandidate -OutputDirectory 'C:\Users\Marc\finalise-find'
+# Set $pak and $fac to one synthetic, approved candidate of each type.
+& $pilot -Prepare -Paknr $pak -Facnr $fac -OutputDirectory 'C:\Users\Marc\finalise-review'
+# Review before.txt with the selected keys; set $approval to the printed SHA-256.
+& $pilot -RunApprovedWrite -Paknr $pak -Facnr $fac -CredentialFile $cred -Approval $approval `
+    -OutputDirectory 'C:\Users\Marc\finalise-run'
+Remove-Item Env:LUNA_MARCTEST_HANDELSDOCUMENT_PILOT
+```
+
+Once PASOE is up, the dedicated gate authorises only the selected document
+numbers for at most three minutes. The runner checks HTTP 403 before each
+route is enabled, books once, proves HTTP 409 and byte-identical after/replay
+snapshots, then deletes its permits and checks the flags and HTTP 403 again.
+Do not rerun the write after a missing or ambiguous write response: inspect
+the evidence and DB rows first. Review exact field values in `before.txt`
+and `after.txt`, then take browser screenshots of the new frontend's read-only
+previews. Do not preview either fixture in V12.
+
+If there are no suitable open documents, prepare a single synthetic pair on
+4500 using the compiled worktree. These fixture steps do not need PASOE or
+its write flags. Do not use invoice-number anchors as documents.
+
+```powershell
+& $pilot -FindFixtureInputs -OutputDirectory 'C:\Users\Marc\fixture-inputs'
+# Set $klant and $artikel to the approved synthetic customer and ordinary stock article.
+& $pilot -PlanFixture -Klnr $klant -Artnr $artikel -OutputDirectory 'C:\Users\Marc\fixture-plan'
+# Review fixture-plan.txt; set $fixtureApproval to the printed FIXTURE_APPROVAL.
+& $pilot -CreateFixture -Klnr $klant -Artnr $artikel -Approval $fixtureApproval `
+    -OutputDirectory 'C:\Users\Marc\fixture-create'
+```
+
+The approval binds the selected inputs, the original stock values and the
+next V12 invoice number. Creation returns the new pakbon and factuur
+numbers only after committing both documents and their lines. Keep
+`fixture-create\before.txt` and `cleanup.txt`. Then use those keys with
+`-Prepare` to obtain the separate finalisation approval. If creation fails
+or returns incomplete output, inspect the keyed rows before retrying.
+
 # 2B-pilots — ontvangst, pick en artikelverzending
 
 ## 7-3: Orderbevestiging definitief maken

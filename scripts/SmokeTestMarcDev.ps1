@@ -11,13 +11,13 @@
 #>
 
 param(
-    [ValidateRange(1, 65535)][int]$HttpPort = 8080
+    [ValidateRange(1, 65535)][int]$HttpPort = 8080,
+    [ValidateRange(1, 3600)][int]$MaxWaitSeconds = 360
 )
 
 $ErrorActionPreference = "Stop"
 
 $url            = "http://localhost:${HttpPort}/web/test"
-$maxWaitSeconds = 60
 $waited         = 0
 
 Write-Output "Waiting for MarcTest to answer $url ..."
@@ -26,8 +26,8 @@ while ($true) {
         $response = Invoke-RestMethod -Uri $url -Method Get -TimeoutSec 5 -MaximumRedirection 0
         break
     } catch {
-        if ($waited -ge $maxWaitSeconds) {
-            throw "MarcTest did not respond on $url after $maxWaitSeconds seconds."
+        if ($waited -ge $MaxWaitSeconds) {
+            throw "MarcTest did not respond on $url after $MaxWaitSeconds seconds."
         }
         Start-Sleep -Seconds 2
         $waited += 2

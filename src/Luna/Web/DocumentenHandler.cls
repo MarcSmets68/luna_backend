@@ -10,6 +10,8 @@ USING Luna.BusinessLogic.AuthGuard.
 USING Luna.BusinessLogic.DocumentenBE.
 USING Luna.BusinessLogic.DocumentenPdf.
 USING Luna.BusinessLogic.OrderbevestigingBE.
+USING Luna.BusinessLogic.PakbonFactuurBE.
+USING Luna.BusinessLogic.PakbonPickBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -72,6 +74,8 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         IF cRoute EQ "config":u THEN DO:
             oData = NEW JsonObject().
             oData:Add("writesEnabled":u, OrderbevestigingBE:IsWritesEnabled()).
+            oData:Add("pakbonWritesEnabled":u, PakbonPickBE:IsFinalisatieEnabled()).
+            oData:Add("factuurWritesEnabled":u, PakbonFactuurBE:IsFinalisatieEnabled()).
             Respond(200, oData).
         END.
         ELSE IF cRoute EQ "werklijst":u THEN DO:
@@ -113,10 +117,11 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         END CATCH.
     END METHOD.
 
-    METHOD PRIVATE VOID LogFinalisatieFout(INPUT piBonnr AS INTEGER, INPUT poError AS Progress.Lang.Error):
+    METHOD PRIVATE VOID LogFinalisatieFout(INPUT pcSoort AS CHARACTER, INPUT piNummer AS INTEGER,
+        INPUT poError AS Progress.Lang.Error):
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
 
-        LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("Finalisatie bon &1: onverwachte fout":u, piBonnr), "DocumentenHandler":u).
+        LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("Finalisatie &1 &2: onverwachte fout":u, pcSoort, piNummer), "DocumentenHandler":u).
         DO i = 1 TO poError:NumMessages:
             LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("(&1) &2":u, poError:GetMessageNum(i), poError:GetMessage(i)),
                 "DocumentenHandler":u).
@@ -127,39 +132,61 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
 
     METHOD OVERRIDE PROTECTED INTEGER HandlePost(INPUT poRequest AS IWebRequest):
         DEFINE VARIABLE oService AS OrderbevestigingBE NO-UNDO.
+        DEFINE VARIABLE oPakbon AS PakbonPickBE NO-UNDO.
+        DEFINE VARIABLE oFactuur AS PakbonFactuurBE NO-UNDO.
         DEFINE VARIABLE oApproval AS HttpHeader NO-UNDO.
         DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
         DEFINE VARIABLE lStackTrace AS LOGICAL NO-UNDO.
 
         lStackTrace = SESSION:ERROR-STACK-TRACE.
         SESSION:ERROR-STACK-TRACE = TRUE.
-        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
-        OrderbevestigingBE:RequireWrites().
         cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u).
+        cSoort = ENTRY(1, cRoute, "/":u).
+        IF LOOKUP(cSoort, "verzendnota,factuur":u) GT 0 THEN DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
+        END.
+        ELSE DO:
+            IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
+            OrderbevestigingBE:RequireWrites().
+        END.
         IF NUM-ENTRIES(cRoute, "/":u) NE 3 THEN
             UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
-        IF ENTRY(1, cRoute, "/":u) NE "orderbevestiging":u OR ENTRY(3, cRoute, "/":u) NE "definitief":u THEN
+        IF LOOKUP(cSoort, "orderbevestiging,verzendnota,factuur":u) EQ 0 OR ENTRY(3, cRoute, "/":u) NE "definitief":u THEN
             UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
-        ASSIGN iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1)
-               oService = NEW OrderbevestigingBE().
-        IF poRequest:HasHeader("X-Luna-Pilot-Approval":u) THEN
-            oApproval = CAST(poRequest:GetHeader("X-Luna-Pilot-Approval":u), HttpHeader).
-        Respond(200, oService:Finaliseer(iNummer, IF VALID-OBJECT(oApproval) THEN oApproval:Value ELSE "")).
+        iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1).
+        CASE cSoort:
+            WHEN "verzendnota":u THEN DO:
+                oPakbon = NEW PakbonPickBE().
+                Respond(200, oPakbon:Finaliseer(iNummer, cKode)).
+            END.
+            WHEN "factuur":u THEN DO:
+                oFactuur = NEW PakbonFactuurBE().
+                Respond(200, oFactuur:Finaliseer(iNummer, cKode)).
+            END.
+            WHEN "orderbevestiging":u THEN DO:
+                oService = NEW OrderbevestigingBE().
+                IF poRequest:HasHeader("X-Luna-Pilot-Approval":u) THEN
+                    oApproval = CAST(poRequest:GetHeader("X-Luna-Pilot-Approval":u), HttpHeader).
+                Respond(200, oService:Finaliseer(iNummer, IF VALID-OBJECT(oApproval) THEN oApproval:Value ELSE "")).
+            END.
+        END CASE.
         RETURN 0.
 
         CATCH oError AS AppError:
             IF oError:GetMessageNum(1) GE 400 AND oError:GetMessageNum(1) LT 500 THEN
                 Failure(oError:GetMessageNum(1), oError:GetMessage(1)).
             ELSE DO:
-                LogFinalisatieFout(iNummer, oError).
-                Failure(500, "De orderbevestiging kon niet definitief worden gemaakt.":u).
+                LogFinalisatieFout(cSoort, iNummer, oError).
+                Failure(500, "Het document kon niet definitief worden gemaakt.":u).
             END.
             RETURN 0.
         END CATCH.
         CATCH oUnexpected AS Progress.Lang.Error:
-            LogFinalisatieFout(iNummer, oUnexpected).
-            Failure(500, "De orderbevestiging kon niet definitief worden gemaakt.":u).
+            LogFinalisatieFout(cSoort, iNummer, oUnexpected).
+            Failure(500, "Het document kon niet definitief worden gemaakt.":u).
             RETURN 0.
         END CATCH.
         FINALLY:

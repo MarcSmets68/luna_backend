@@ -323,6 +323,9 @@ CLASS Luna.BusinessLogic.FactuurBE:
             IF NOT AVAILABLE factuur THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Factuur &1 not found":u, piFacnr), 404).
 
+            IF factuur.stempel EQ "O":u AND poBody:Has("stempel":u) THEN
+                IF LOOKUP(poBody:GetCharacter("stempel":u), "V,B,D":u) GT 0 THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("Gebruik de afzonderlijke actie om de factuur definitief te maken.":u, 409).
             ApplyFields( INPUT poBody, BUFFER factuur ).
 
             CREATE ttFactuur.

@@ -39,6 +39,17 @@ CLASS Luna.BusinessLogic.OntvangstPickBE:
         INPUT pdPrijs AS DECIMAL, INPUT pcMunt AS CHARACTER, INPUT pdKoers AS DECIMAL,
         INPUT pcRef AS CHARACTER, INPUT pcOpm AS CHARACTER, INPUT pcId AS CHARACTER,
         INPUT pdStockCorrectie AS DECIMAL):
+        LogArtikel(BUFFER pbArtikel, pcDoc, piKlLev, pcNaam, pcBeweging, pdAantal, pdPrijs,
+            pcMunt, pdKoers, pcRef, pcOpm, pcId, pdStockCorrectie, pbArtikel.omschr-n).
+    END METHOD.
+
+    METHOD PUBLIC STATIC VOID LogArtikel(
+        BUFFER pbArtikel FOR artikel,
+        INPUT pcDoc AS CHARACTER, INPUT piKlLev AS INTEGER, INPUT pcNaam AS CHARACTER,
+        INPUT pcBeweging AS CHARACTER, INPUT pdAantal AS DECIMAL,
+        INPUT pdPrijs AS DECIMAL, INPUT pcMunt AS CHARACTER, INPUT pdKoers AS DECIMAL,
+        INPUT pcRef AS CHARACTER, INPUT pcOpm AS CHARACTER, INPUT pcId AS CHARACTER,
+        INPUT pdStockCorrectie AS DECIMAL, INPUT pcOmschrijving AS CHARACTER):
         DEFINE BUFFER bArtlog FOR artlog.
         DEFINE VARIABLE iLijnnr AS INTEGER NO-UNDO.
 
@@ -54,7 +65,7 @@ CLASS Luna.BusinessLogic.OntvangstPickBE:
             bArtlog.lijnnr = iLijnnr
             bArtlog.datum = TODAY
             bArtlog.uur = STRING(TIME, "HH:MM:SS":u)
-            bArtlog.omschr = pbArtikel.omschr-n
+            bArtlog.omschr = pcOmschrijving
             bArtlog.docnr = pcDoc
             bArtlog.kllev = piKlLev
             bArtlog.naam = pcNaam

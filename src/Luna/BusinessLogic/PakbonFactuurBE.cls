@@ -1,11 +1,11 @@
 USING Progress.Lang.AppError.
+USING Luna.BusinessLogic.OntvangstPickBE.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
 CLASS Luna.BusinessLogic.PakbonFactuurBE:
-
     DEFINE PRIVATE TEMP-TABLE ttBron NO-UNDO
         FIELD paknr LIKE paklijn.paknr
         FIELD plijnnr LIKE paklijn.lijnnr
@@ -16,6 +16,11 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
     DEFINE PRIVATE TEMP-TABLE ttKop NO-UNDO LIKE factuur.
     DEFINE PRIVATE TEMP-TABLE ttLijn NO-UNDO LIKE faclijn
         FIELD bronGroep LIKE paklijn.groepnr.
+
+    METHOD PUBLIC STATIC LOGICAL IsFinalisatieEnabled():
+        RETURN Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+            "factuur":u, "FACTUUR_DEFINITIEF_WRITES_ENABLED":u, ?).
+    END METHOD.
 
     METHOD PUBLIC STATIC LOGICAL IsWritesEnabled():
         DEFINE VARIABLE cFlag AS CHARACTER NO-UNDO.
@@ -842,18 +847,138 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             bFac.btwbedrag = 0 bFac.voorschot = 0 bFac.totaal = 0.
     END METHOD.
 
-    METHOD PRIVATE VOID Herbereken(BUFFER bFac FOR factuur):
+    METHOD PRIVATE VOID Herbereken(BUFFER bFac FOR factuur, INPUT plFinaliseer AS LOGICAL):
         DEFINE BUFFER bLijn FOR faclijn.
+        DEFINE BUFFER bSys FOR syspara.
+        DEFINE VARIABLE lIntiKorting AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE dBrutoVerschil AS DECIMAL NO-UNDO.
+        IF plFinaliseer AND bFac.korting EQ 0 THEN DO:
+            FIND FIRST bSys NO-LOCK NO-ERROR.
+            lIntiKorting = AVAILABLE bSys AND bSys.klant EQ "INTI":u.
+        END.
         EMPTY TEMP-TABLE ttKop.
         EMPTY TEMP-TABLE ttLijn.
         CREATE ttKop.
         BUFFER-COPY bFac TO ttKop.
-        FOR EACH bLijn NO-LOCK WHERE bLijn.facnr EQ bFac.facnr:
+        FOR EACH bLijn NO-LOCK WHERE bLijn.facnr EQ bFac.facnr BY bLijn.lijnnr:
+            IF plFinaliseer THEN DO:
+                FIND CURRENT bLijn EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+                IF LOCKED bLijn OR NOT AVAILABLE bLijn THEN
+                    UNDO, THROW NEW AppError("Een factuurregel is gewijzigd of in gebruik.":u, 409).
+                IF bLijn.paknr EQ ? OR bLijn.bedrag EQ ? OR bLijn.totaal-recupel EQ ? THEN
+                    UNDO, THROW NEW AppError("Een factuurregel bevat onbekende bron- of bedraggegevens.":u, 409).
+                IF bLijn.subtotaal THEN bLijn.brutoprijs = bLijn.vprijs.
+                IF lIntiKorting AND bLijn.bedrag NE 0 THEN
+                    dBrutoVerschil = dBrutoVerschil + ROUND(bLijn.aantal * bLijn.vprijs + bLijn.meer_min, 2)
+                        - bLijn.bedrag.
+            END.
             CREATE ttLijn.
             BUFFER-COPY bLijn TO ttLijn.
         END.
+        IF NOT CAN-FIND(FIRST ttLijn) THEN
+            UNDO, THROW NEW AppError("De factuur bevat geen regels.":u, 409).
         Bereken().
+        IF lIntiKorting THEN ttKop.kort-bedrag = 0 - dBrutoVerschil.
         BUFFER-COPY ttKop TO bFac.
+    END METHOD.
+
+    METHOD PRIVATE VOID BoekProductieMutatie(BUFFER bArtikel FOR artikel, INPUT pdAantal AS DECIMAL,
+        INPUT pcDoc AS CHARACTER, INPUT pcOpm AS CHARACTER, INPUT pcKode AS CHARACTER):
+        DEFINE BUFFER bMunt FOR munt.
+        DEFINE BUFFER bLever FOR lever.
+        FIND bMunt WHERE bMunt.kode EQ bArtikel.munt NO-LOCK NO-ERROR.
+        FIND bLever WHERE bLever.levnr EQ bArtikel.levnr NO-LOCK NO-ERROR.
+        bArtikel.aantal = bArtikel.aantal + pdAantal.
+        OntvangstPickBE:LogArtikel(BUFFER bArtikel, pcDoc, bArtikel.levnr,
+            (IF AVAILABLE bLever THEN bLever.naam ELSE ""), "P":u, pdAantal, bArtikel.aprijs,
+            bArtikel.munt, (IF AVAILABLE bMunt THEN bMunt.koers ELSE 1), "", pcOpm, pcKode, 0).
+    END METHOD.
+
+    METHOD PRIVATE VOID BoekAutomatischeProductie(BUFFER bArtikel FOR artikel, INPUT pdAantal AS DECIMAL,
+        INPUT pcDoc AS CHARACTER, INPUT pcKode AS CHARACTER):
+        DEFINE BUFFER bSamenstelling FOR artlijn.
+        DEFINE BUFFER bOnderdeel FOR artikel.
+        DEFINE VARIABLE dOnderdeel AS DECIMAL NO-UNDO.
+
+        BoekProductieMutatie(BUFFER bArtikel, pdAantal, pcDoc, "PRODUCTIE":u, pcKode).
+        FOR EACH bSamenstelling OF bArtikel NO-LOCK BY bSamenstelling.l-artnr:
+            FIND bOnderdeel WHERE bOnderdeel.artnr EQ bSamenstelling.l-artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bOnderdeel OR NOT AVAILABLE bOnderdeel THEN
+                UNDO, THROW NEW AppError("Een productieonderdeel ontbreekt of is in gebruik.":u, 409).
+            dOnderdeel = 0 - (IF bSamenstelling.swVast THEN bSamenstelling.aantal ELSE bSamenstelling.aantal * pdAantal).
+            IF dOnderdeel EQ ? THEN
+                UNDO, THROW NEW AppError("Een productieonderdeel heeft een onbekend aantal.":u, 409).
+            BoekProductieMutatie(BUFFER bOnderdeel, dOnderdeel, pcDoc,
+                "PRODUCTIE - ":u + bArtikel.artnr, pcKode).
+            RELEASE bOnderdeel.
+        END.
+    END METHOD.
+
+    METHOD PRIVATE VOID BoekDirecteVoorraad(BUFFER bFac FOR factuur, INPUT pcKode AS CHARACTER):
+        DEFINE BUFFER bLijn FOR faclijn.
+        DEFINE BUFFER bArt FOR artikel.
+        DEFINE BUFFER bMunt FOR munt.
+        DEFINE VARIABLE dAantal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE cDoc AS CHARACTER NO-UNDO.
+
+        cDoc = (IF bFac.type THEN "FAC":u ELSE "CRE":u) + STRING(bFac.facnr, "999,9999":u).
+        FOR EACH bLijn NO-LOCK WHERE bLijn.facnr EQ bFac.facnr AND bLijn.paknr EQ 0
+            AND bLijn.artnr NE "" BY bLijn.artnr BY bLijn.lijnnr:
+            FIND bArt WHERE bArt.artnr EQ bLijn.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bArt THEN
+                UNDO, THROW NEW AppError("Artikel is in gebruik. Lees de factuur opnieuw.":u, 409).
+            IF NOT AVAILABLE bArt OR NOT bArt.stock THEN NEXT.
+            IF bLijn.aantal EQ ? THEN
+                UNDO, THROW NEW AppError("Deze voorraadboeking vereist controle in V12.":u, 409).
+            dAantal = IF bFac.type THEN 0 - bLijn.aantal ELSE bLijn.aantal.
+            IF bArt.soort AND bArt.swAutoProductie THEN DO:
+                BoekAutomatischeProductie(BUFFER bArt, dAantal, "FAC":u + STRING(bFac.facnr, "999,9999":u), pcKode).
+                RELEASE bArt.
+                NEXT.
+            END.
+            FIND bMunt WHERE bMunt.kode EQ bArt.munt NO-LOCK NO-ERROR.
+            IF bArt.toonzaal THEN bArt.winkel = bArt.winkel + dAantal.
+            ELSE bArt.aantal = bArt.aantal + dAantal.
+            IF bArt.uitverkoop AND bArt.winkel LE 0 THEN bArt.uitverkoop = FALSE.
+            OntvangstPickBE:LogArtikel(BUFFER bArt, cDoc, bFac.klnr, bFac.naam, "V":u, dAantal,
+                bArt.aprijs, bArt.munt, (IF AVAILABLE bMunt THEN bMunt.koers ELSE 1),
+                "":u, (IF bArt.soort THEN "GEMENGD":u ELSE "":u), pcKode, 0, bLijn.omschr).
+            RELEASE bArt.
+        END.
+    END METHOD.
+
+    METHOD PUBLIC JsonObject Finaliseer(INPUT piFacnr AS INTEGER, INPUT pcKode AS CHARACTER):
+        DEFINE BUFFER bFac FOR factuur.
+        DEFINE BUFFER bBel FOR bellijst.
+        DEFINE BUFFER bSys FOR syspara.
+        DEFINE BUFFER bLijn FOR faclijn.
+        DEFINE BUFFER bPak FOR pakbon.
+        DEFINE VARIABLE cStatus AS CHARACTER NO-UNDO.
+
+        IF piFacnr EQ ? OR NOT Luna.BusinessLogic.HandelsdocumentFinalisatieGate:Toegestaan(
+            "factuur":u, "FACTUUR_DEFINITIEF_WRITES_ENABLED":u, piFacnr) THEN
+            UNDO, THROW NEW AppError("Factuur definitief maken is uitgeschakeld.":u, 403).
+        DO FOR bFac, bBel TRANSACTION:
+            FIND bFac WHERE bFac.facnr EQ piFacnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bFac THEN UNDO, THROW NEW AppError("Factuur is in gebruik.":u, 409).
+            IF NOT AVAILABLE bFac THEN UNDO, THROW NEW AppError("Factuur niet gevonden.":u, 404).
+            IF bFac.stempel NE "O":u THEN
+                UNDO, THROW NEW AppError("Alleen een open factuur kan definitief worden gemaakt.":u, 409).
+            IF bFac.type EQ ? OR bFac.datum EQ ? OR bFac.korting EQ ? OR bFac.kort-kont EQ ? THEN
+                UNDO, THROW NEW AppError("Onbekend type, datum of korting op de factuur.":u, 409).
+            Herbereken(BUFFER bFac, TRUE).
+            Verwerk(BUFFER bFac).
+            BoekDirecteVoorraad(BUFFER bFac, pcKode).
+            LockBellijst(piFacnr, BUFFER bBel).
+            FIND FIRST bSys NO-LOCK NO-ERROR.
+            IF AVAILABLE bBel AND AVAILABLE bSys AND bBel.aanm-datum1 EQ ? AND
+                (bSys.swAfhaallijst OR (bSys.swAflevernota AND
+                    CAN-FIND(FIRST bLijn WHERE bLijn.facnr EQ piFacnr AND bLijn.paknr GT 0
+                        AND CAN-FIND(FIRST bPak WHERE bPak.paknr EQ bLijn.paknr AND bPak.afgehaald)))) THEN
+                bBel.aanm-datum1 = IF bFac.vervaldat LE TODAY THEN TODAY + 14 ELSE bFac.vervaldat.
+            cStatus = bFac.stempel.
+        END.
+        RETURN Resultaat(piFacnr, cStatus, FALSE).
     END METHOD.
 
     METHOD PUBLIC JsonObject Actie(INPUT piFacnr AS INTEGER, INPUT pcActie AS CHARACTER,
@@ -868,7 +993,9 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
             LockFactuur(piFacnr, BUFFER bFac).
             CASE pcActie:
                 WHEN "verwerken":u THEN DO:
-                    Herbereken(BUFFER bFac).
+                    IF bFac.stempel NE "O":u THEN
+                        UNDO, THROW NEW AppError("Alleen een open factuur kan worden verwerkt.":u, 409).
+                    Herbereken(BUFFER bFac, FALSE).
                     Verwerk(BUFFER bFac).
                 END.
                 WHEN "betalen":u THEN RegistreerBetaling(BUFFER bFac, poBody).
