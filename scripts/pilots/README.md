@@ -56,6 +56,56 @@ numbers only after committing both documents and their lines. Keep
 `-Prepare` to obtain the separate finalisation approval. If creation fails
 or returns incomplete output, inspect the keyed rows before retrying.
 
+## Pakbon zonder orderbron → factuur
+
+Deze aparte pilot maakt alleen een open EUR-pakbon voor testklant **11790**
+met één regel artikel **123.206227** (aantal/restant 1, orderbron 0/0).
+Geen bon, reservatie of losse factuur bij setup. Gebruik uitsluitend LH-BART,
+MarcTest 8080 en LunaNew test 4500 in een exclusief testvenster.
+
+```powershell
+$wt = 'C:\Users\Marc\pilots-wt'
+$pilot = Join-Path $wt 'scripts\pilots\Run-PakbonZonderOrderbronPilot.ps1'
+$cred = 'C:\Users\Marc\.luna-pilot-cred.xml'
+$envFile = 'C:\LunaWEB - Workspace\luna_backend\scripts\luna-env.local'
+$evidence = Join-Path 'C:\Users\Marc' ("pakbon-zonder-orderbron-" + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+powershell.exe -NoProfile -File "$wt\scripts\compile.ps1" -BackendRoot $wt
+# Stop bij compileerfouten. Elke stap hieronder vereist een nieuwe uitvoermap.
+& $pilot -PlanFixture -OutputDirectory "$evidence-plan"
+# Beoordeel fixture-plan.txt; stel $fixtureApproval in op de getoonde FIXTURE_APPROVAL.
+& $pilot -CreateFixture -Approval $fixtureApproval -OutputDirectory "$evidence-create"
+# Stel $pak in op FIXTURE_PAK. Beoordeel de precieze rijen in created.txt.
+& $pilot -Prepare -Paknr $pak -OutputDirectory "$evidence-prepare"
+# Beoordeel before.txt; stel $approval in op de getoonde SHA-256.
+$env:LUNA_MARCTEST_HANDELSDOCUMENT_PILOT = 'C:\OpenEdge\MarcOepas\conf\handelsdocument-pilot'
+New-Item -ItemType Directory -Path $env:LUNA_MARCTEST_HANDELSDOCUMENT_PILOT -Force | Out-Null
+# Map leeg van .enabled/.permit-bestanden en alleen schrijfbaar voor bevoegde operators.
+# Laat PAKBON_FACTUUR_WRITES_ENABLED ook in het geladen env-bestand uit voor de terugkeer naar main.
+$env:PAKBON_FACTUUR_WRITES_ENABLED = 'false'
+$env:PAKBON_DEFINITIEF_WRITES_ENABLED = 'false'
+$env:FACTUUR_DEFINITIEF_WRITES_ENABLED = 'false'
+$env:DOCUMENTEN_WRITES_ENABLED = 'false'
+& "$wt\scripts\RestartMarcDev.ps1" -BuildPath "$wt\build" -EnvFile $envFile
+# Wacht op de smoke test (tot 360 s); alleen verder met databaseConnected=true.
+& $pilot -RunApprovedWrite -Paknr $pak -Approval $approval -CredentialFile $cred -OutputDirectory "$evidence-run"
+```
+
+De runner opent eerst `verzendnota.enabled` en `verzendnota-<paknr>.permit`
+voor één definitief-POST (200). Pas na de tussenmeting en bronnencheck opent
+hij `pakbon-factuur.enabled` en `pakbon-factuur-<paknr>.permit`. Dat permit
+geldt alleen voor de directe 3B-factuuractie op die synthetische pakbon
+(één regel, verwerken, geen proforma); acties op bestaande facturen krijgen
+er geen schrijfrechten door. Bestanden vervallen na 180 s en worden ook bij
+falen verwijderd. De runner verwacht 201 en daarna 409 bij de herhaling,
+byte-identieke eind- en herhalingssnapshots, vervolgens beide flags uit en
+beide POST-routes 403. Start geen nieuwe schrijfactie na onduidelijk bewijs.
+
+Maak na `UNLINKED_PILOT_OK` screenshots in de nieuwe frontend, niet in V12.
+Verwijder de pilot-omgevingsvariabele uit de herstartshell en zet MarcTest
+terug op het vooraf gecompileerde `main`-build met schrijfvlaggen uit;
+controleer daarna `/web/test` en beide configuratie-endpoints. De runner
+start PASOE niet zelf en verwijdert de fixture niet; zie `cleanup.txt`.
+
 # 2B-pilots — ontvangst, pick en artikelverzending
 
 ## 7-3: Orderbevestiging definitief maken
