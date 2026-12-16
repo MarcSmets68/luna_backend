@@ -7,6 +7,7 @@ USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING Luna.BusinessLogic.AuthGuard.
+USING Luna.BusinessLogic.AfkeurBE.
 USING Luna.BusinessLogic.DocumentenBE.
 USING Luna.BusinessLogic.DocumentenPdf.
 USING Luna.BusinessLogic.OrderbevestigingBE.
@@ -47,6 +48,13 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         oWriter:Close().
     END METHOD.
 
+    METHOD PRIVATE INTEGER RappelDagen(INPUT pcText AS CHARACTER):
+        DEFINE VARIABLE iDagen AS INTEGER NO-UNDO.
+        iDagen = NumberValue(pcText, 14, 0).
+        IF iDagen GT 999 THEN UNDO, THROW NEW AppError("Gebruik 0 tot 999 dagen voor het rappel.":u, 400).
+        RETURN iDagen.
+    END METHOD.
+
     METHOD PRIVATE VOID Failure(INPUT piStatus AS INTEGER, INPUT pcMessage AS CHARACTER):
         DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
         DEFINE VARIABLE oError AS JsonObject NO-UNDO.
@@ -61,12 +69,14 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         DEFINE VARIABLE oService AS DocumentenBE NO-UNDO.
         DEFINE VARIABLE oPdf AS DocumentenPdf NO-UNDO.
         DEFINE VARIABLE oData AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oAfkeur AS AfkeurBE NO-UNDO.
         DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cAction AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iLimit AS INTEGER NO-UNDO.
         DEFINE VARIABLE iNummer AS INTEGER NO-UNDO.
         DEFINE VARIABLE iVersie AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iRappel AS INTEGER NO-UNDO INITIAL ?.
 
         IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
         ASSIGN cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u)
@@ -76,7 +86,17 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
             oData:Add("writesEnabled":u, OrderbevestigingBE:IsWritesEnabled()).
             oData:Add("pakbonWritesEnabled":u, PakbonPickBE:IsFinalisatieEnabled()).
             oData:Add("factuurWritesEnabled":u, PakbonFactuurBE:IsFinalisatieEnabled()).
+            oData:Add("afkeurWritesEnabled":u, AfkeurBE:IsWritesEnabled(
+                IF QueryValue(poRequest, "afkeurNummer":u) EQ "" THEN ?
+                ELSE NumberValue(QueryValue(poRequest, "afkeurNummer":u), ?, 1))).
             Respond(200, oData).
+        END.
+        ELSE IF cRoute EQ "afkeurrapport/rappel":u THEN DO:
+            iLimit = NumberValue(QueryValue(poRequest, "limit":u), 50, 1).
+            IF iLimit GT 100 THEN UNDO, THROW NEW AppError("Limit mag niet hoger zijn dan 100.":u, 400).
+            oAfkeur = NEW AfkeurBE().
+            Respond(200, oAfkeur:Rappel(RappelDagen(QueryValue(poRequest, "dagen":u)),
+                NumberValue(QueryValue(poRequest, "naNummer":u), 0, 0), iLimit)).
         END.
         ELSE IF cRoute EQ "werklijst":u THEN DO:
             ASSIGN cSoort = QueryValue(poRequest, "soort":u)
@@ -93,10 +113,14 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
                 cAction = ENTRY(3, cRoute, "/":u).
             IF LOOKUP(cAction, "preview,pdf,herdruk":u) EQ 0 THEN
                 UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
+            IF QueryValue(poRequest, "rappelDagen":u) NE "" THEN DO:
+                IF cSoort NE "afkeurrapport":u THEN UNDO, THROW NEW AppError("Rappel is alleen voor afkeurrapporten.":u, 400).
+                iRappel = RappelDagen(QueryValue(poRequest, "rappelDagen":u)).
+            END.
             ASSIGN iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1)
                 iVersie = NumberValue(QueryValue(poRequest, "versie":u), IF cSoort EQ "offerte":u THEN ? ELSE 0, 0)
                 oData = oService:Preview(cSoort, iNummer, iVersie, QueryValue(poRequest, "merk":u),
-                    QueryValue(poRequest, "taal":u), QueryValue(poRequest, "prijs":u), QueryValue(poRequest, "prijsBasis":u)).
+                    QueryValue(poRequest, "taal":u), QueryValue(poRequest, "prijs":u), QueryValue(poRequest, "prijsBasis":u), iRappel).
             IF cAction NE "preview":u THEN DO:
                 oPdf = NEW DocumentenPdf().
                 oData = oPdf:Render(oData).
@@ -134,6 +158,7 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         DEFINE VARIABLE oService AS OrderbevestigingBE NO-UNDO.
         DEFINE VARIABLE oPakbon AS PakbonPickBE NO-UNDO.
         DEFINE VARIABLE oFactuur AS PakbonFactuurBE NO-UNDO.
+        DEFINE VARIABLE oAfkeur AS AfkeurBE NO-UNDO.
         DEFINE VARIABLE oApproval AS HttpHeader NO-UNDO.
         DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
@@ -145,6 +170,15 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
         SESSION:ERROR-STACK-TRACE = TRUE.
         cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u).
         cSoort = ENTRY(1, cRoute, "/":u).
+        IF cSoort EQ "afkeurrapport":u THEN DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
+            IF NUM-ENTRIES(cRoute, "/":u) NE 3 OR ENTRY(3, cRoute, "/":u) NE "boeken":u THEN
+                UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
+            iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1).
+            oAfkeur = NEW AfkeurBE().
+            Respond(200, oAfkeur:Boek(iNummer, cKode)).
+            RETURN 0.
+        END.
         IF LOOKUP(cSoort, "verzendnota,factuur":u) GT 0 THEN DO:
             IF NOT AuthGuard:CheckReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
         END.
@@ -180,13 +214,15 @@ CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
                 Failure(oError:GetMessageNum(1), oError:GetMessage(1)).
             ELSE DO:
                 LogFinalisatieFout(cSoort, iNummer, oError).
-                Failure(500, "Het document kon niet definitief worden gemaakt.":u).
+                Failure(500, IF cSoort EQ "afkeurrapport":u THEN "Het afkeurrapport kon niet worden geboekt.":u
+                    ELSE "Het document kon niet definitief worden gemaakt.":u).
             END.
             RETURN 0.
         END CATCH.
         CATCH oUnexpected AS Progress.Lang.Error:
             LogFinalisatieFout(cSoort, iNummer, oUnexpected).
-            Failure(500, "Het document kon niet definitief worden gemaakt.":u).
+            Failure(500, IF cSoort EQ "afkeurrapport":u THEN "Het afkeurrapport kon niet worden geboekt.":u
+                ELSE "Het document kon niet definitief worden gemaakt.":u).
             RETURN 0.
         END CATCH.
         FINALLY:

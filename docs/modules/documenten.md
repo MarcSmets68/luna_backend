@@ -120,3 +120,30 @@ De offline contracttest gebruikt uitsluitend een lokale HTTP-fixture:
 `node scripts/Test-DocumentFinalisatieBruno.mjs` (Bruno CLI 4.4.0 moet
 in de npm-cache zitten). Deze test draait geen ABL en bewijst geen
 databaseboekingen.
+
+## Afkeurrapport en rappel (7-9)
+
+V12 `Lijst/LstAfkeur2.w:439,633–639` toont standaard rapporten vanaf
+14 dagen oud: stempel V, geen afsluitdatum, rapportdatum t.e.m.
+vandaag min de gekozen dagen. Luna Web biedt een gepagineerde
+rappellijst met een apart gemarkeerde preview/PDF per rapport. Alle
+GETs blijven lees-only, ook bij een open rapport.
+
+`POST /web/documenten/afkeurrapport/{rapnr}/boeken` zet de stempel O → V
+onder een exclusieve lock. Zoals in V12 `Lijst/LstAfkeur.w:440–480`
+wordt uitsluitend voorraad geboekt als zowel het rapport als het
+bestaande artikel voorraad aangeven. Voorraad wordt één keer verlaagd
+en in dezelfde transactie krijgt `artlog` een regel met beweging V,
+leverancier, koers, negatief aantal en het V12-documentnummer RAP.
+Het webgebruikers-ID vervangt de V12-databasesessie-ID. Een ontbrekend
+of niet-voorraadartikel geeft alleen de stempelwijziging. Ongeldige
+voorraadaantallen, een lock of herhaling geven 409; die transacties
+boeken niets.
+
+Afkeur boeken staat standaard uit. MarcTest gebruikt het bestaande
+pilotgate met een permit per rapport; zie
+[4500-proef](../../scripts/pilots/README.md#afkeurrapport-boeken--marctest-pilot-7-9).
+Niet meegenomen: Report Builder-opmaak of batchdruk, fysieke afdruk en
+e-mail. Een duurzaam reden-/goedkeuringsspoor en verzendhistoriek
+vereisen opslag buiten de bestaande rapport- en journaalvelden (DB-09);
+de webactie vraagt alleen om expliciete bevestiging.
