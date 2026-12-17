@@ -79,10 +79,18 @@ CLASS Luna.Web.InventarisHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
         DEFINE VARIABLE cMode AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cRoute AS CHARACTER NO-UNDO.
+        cRoute = Route(poRequest).
+        IF cRoute EQ "stocklijst":u THEN DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+            oService = NEW InventarisBE().
+            Respond(200, oService:StocklijstExport()).
+            RETURN 0.
+        END.
         IF NOT AuthGuard:Check(poRequest, OUTPUT cUser, OUTPUT iNiveau) THEN RETURN 0.
         oService = NEW InventarisBE().
 
-        CASE Route(poRequest):
+        CASE cRoute:
             WHEN "config":u THEN Respond(200, oService:Config(iNiveau)).
             WHEN "artikel":u THEN Respond(200, oService:Article(QueryValue(poRequest, "artnr":u),
                 QueryValue(poRequest, "scan":u))).

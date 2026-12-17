@@ -1,0 +1,37 @@
+meta {
+  name: Stocklijst
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/web/inventaris/stocklijst
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+}
+
+tests {
+  test("Stocklijst bevat alleen de vijf exportvelden en positieve voorraad", function () {
+    const body = res.getBody();
+    expect(Object.keys(body)).to.deep.equal(["items"]);
+    for (const item of body.items) {
+      expect(Object.keys(item).sort()).to.deep.equal(["artnr", "groep", "lijstAantal", "magazijn", "omschrijving"]);
+      expect(Number.isFinite(item.lijstAantal) && item.lijstAantal > 0).to.equal(true);
+    }
+  });
+}
+
+docs {
+  `{"items":[{"artnr":"DEMO-1","omschrijving":"Spot 36°","groep":"NOMA","magazijn":"M1","lijstAantal":2.5}]}`
+  Alle artikelen met positieve totale voorraad (vrij + gereserveerd + winkel + extern), zonder paginering.
+}

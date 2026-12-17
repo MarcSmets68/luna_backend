@@ -697,6 +697,43 @@ en controleert de uitvlag opnieuw. Met `-Scan` kan ook een geselecteerde
 scan worden geverifieerd. Naast login worden alleen GET-verzoeken gestuurd;
 de scriptmodus kan geen telling of voorraad boeken.
 
+### Stocklijst: scanbenchmark en schema-inventaris
+
+Kopieer `stocklijst-timing.p` en `stocklijst-metadata.p` naar `C:\Users\Marc` op LH-BART. Gebruik een directe batchclient op LunaNew **TEST**. `-T $env:TEMP` voorkomt de lbia-fout 354.
+
+```powershell
+$dlc = if ($env:DLC) { $env:DLC } else { 'C:\Progress\OpenEdge' }
+$exe = Join-Path $dlc 'bin\_progres.exe'
+$testDb = @('-b', '-T', $env:TEMP, '-db', 'LunaNew', '-H', 'lhdc01', '-S', '4500', '-N', 'TCP', '-U', 'ABNA', '-cpstream', 'UTF-8', '-cpinternal', 'UTF-8')
+
+Push-Location -LiteralPath $env:TEMP
+try {
+    $pilot = 'C:\Users\Marc\stocklijst-timing.p'
+    $runId = Get-Date -Format 'yyyyMMdd-HHmmss'
+    function Invoke-StocklijstTiming([string]$Label, [string[]]$Extra = @()) {
+        $log = Join-Path $env:TEMP "stocklijst-$runId-$Label.log"
+        Write-Host "=== $Label ==="
+        $lines = & $exe @testDb -p $pilot -param both -clientlog $log -logentrytypes 'QryInfo:3' @Extra
+        $exit = $LASTEXITCODE
+        $lines
+        if ($exit -ne 0 -or @($lines -match '^mode=(scan|where) elapsedMs=').Count -ne 2) {
+            throw "Benchmark onvolledig (exit $exit); zie $log. Geen verdere runs."
+        }
+        Select-String -LiteralPath $log -Pattern 'Records from server|Select By Client' | ForEach-Object { $_.Line }
+    }
+    Invoke-StocklijstTiming -Label 'baseline'
+    Invoke-StocklijstTiming -Label 'client-Mm-control' -Extra @('-Mm', '16384')
+} finally {
+    Pop-Location
+}
+```
+
+Voor het schemarapport, gebruik `& $exe @testDb -p 'C:\Users\Marc\stocklijst-metadata.p'`. Het leest uitsluitend de vier metatabellen en toont alle indexen op `artikel` en op naamgebaseerde kandidaattabellen; er worden geen bedrijfsrecords geteld.
+
+De benchmark meet twee scans (geen HTTP of JSON). `loopRows` telt iteraties in ABL, niet hoeveel records de server leest of verstuurt. Vergelijk `positiveRows` op een rustige database en controleer in QryInfo `Records from server` en `Select By Client` om te zien waar de selectie gebeurt. Herhaal afzonderlijk met `-param where` en `-param scan` als opwarming de vergelijking beïnvloedt.
+
+`-prefetchNumRecs`, `-prefetchFactor` en `-prefetchDelay` zijn **DB-serverparameters**, geen clientopties. De serverwaarde van `-Mm` gaat voor; de tweede run is alleen een controle van een clienthint en kan geweigerd worden als de server `-enforceMm` gebruikt. Voor een apart goedgekeurde TEST-servermeting: meet eerst de ingestelde waarden; probeer daarna één wijziging per keer (bijvoorbeeld `-prefetchNumRecs 128` bij een huidige waarde van 64, of server-`-Mm 16384` bij 8192) en voer dezelfde clientbenchmark opnieuw uit. Een hogere `-prefetchFactor` kan helpen als de ingestelde waarde lager dan 100 is; `-prefetchDelay` beïnvloedt vooral het eerste bericht en is geen eerste keuze voor een volledige scan. Geen van beide scripts schrijft naar de database of herstart PASOE.
+
 ## 6 Herstel
 
 Gebruik op LH-BART een aparte pilot-worktree zonder `scripts\luna-env.local`.
