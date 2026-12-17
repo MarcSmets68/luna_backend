@@ -82,6 +82,13 @@ script:post-response {
     const dated = await createLine({ levDatum: "2027-01-20", aantal: 1, bedrag: 20, btwKode: "3" });
     if (dated.status !== 201 || dated.data.levDatum !== "2027-01-20") throw new Error("Valid ISO levDatum was not stored");
     await checkHeader(60);
+    const updated = await api.put(bon + "/lijn/" + omitted.data.lijnnr, { bedrag: 30 });
+    if (updated.status !== 200) throw new Error("Line update: expected 200, got " + updated.status);
+    await checkHeader(50);
+    const deleted = await api.delete(bon + "/lijn/" + dated.data.lijnnr);
+    if (deleted.status !== 200) throw new Error("Line delete: expected 200, got " + deleted.status);
+    lineIds.splice(lineIds.indexOf(dated.data.lijnnr), 1);
+    await checkHeader(30);
   } finally {
     for (const id of lineIds) await api.delete(bon + "/lijn/" + id);
     await api.delete(bon);

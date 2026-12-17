@@ -351,7 +351,7 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         END CATCH.
     END METHOD.
 
-    METHOD PRIVATE VOID RefreshOpenOrderTotals(BUFFER pbBon FOR bon, BUFFER pbNewLine FOR bonlijn):
+    METHOD PRIVATE VOID RefreshOpenOrderTotals(BUFFER pbBon FOR bon, BUFFER pbLine FOR bonlijn, INPUT plDeleting AS LOGICAL):
         DEFINE VARIABLE oTotals AS OrderbevestigingPrintTotals NO-UNDO.
         DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
@@ -364,11 +364,11 @@ CLASS Luna.BusinessLogic.BonLijnBE:
             IF NOT VALID-OBJECT(oTotals) THEN RETURN.
 
             FOR EACH bTotalLine NO-LOCK
-                WHERE bTotalLine.bonnr EQ pbBon.bonnr AND bTotalLine.lijnnr NE pbNewLine.lijnnr
+                WHERE bTotalLine.bonnr EQ pbBon.bonnr AND bTotalLine.lijnnr NE pbLine.lijnnr
                 BY bTotalLine.lijnnr:
                 oTotals:AddBonLine(BUFFER bTotalLine).
             END.
-            oTotals:AddBonLine(BUFFER pbNewLine).
+            IF NOT plDeleting THEN oTotals:AddBonLine(BUFFER pbLine).
             oTotals:GetTotals(OUTPUT dNetto, OUTPUT dRecupel, OUTPUT dBtw, OUTPUT dTotaal).
 
             CATCH oError AS AppError:
@@ -506,7 +506,7 @@ CLASS Luna.BusinessLogic.BonLijnBE:
                 NEW BonHerstelBE():CheckAutoTransitionToInHerstelling( piBonnr ).
 
             IF piExplicitLijnnr EQ 0 AND bon.type EQ "ORDERBEVESTIGING":u THEN
-                RefreshOpenOrderTotals(BUFFER bon, BUFFER bonlijn).
+                RefreshOpenOrderTotals(BUFFER bon, BUFFER bonlijn, FALSE).
 
             CREATE ttBonLijn.
             CopyToTt( BUFFER bonlijn, BUFFER ttBonLijn ).
@@ -561,6 +561,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
             IF HasConflictingFlags(bonlijn.subtotaal, bonlijn.kolomtitel, bonlijn.infolijn) THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     "A line can be at most one of subtotaal/kolomtitel/infolijn":u, 400).
+
+            IF bon.type EQ "ORDERBEVESTIGING":u THEN
+                RefreshOpenOrderTotals(BUFFER bon, BUFFER bonlijn, FALSE).
 
             CREATE ttBonLijn.
             CopyToTt( BUFFER bonlijn, BUFFER ttBonLijn ).
@@ -618,6 +621,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
                     SUBSTITUTE("Bonlijn &1/&2 not found":u, piBonnr, piLijnnr), 404).
 
             oBonBE:ReleaseReservationForLijn( BUFFER bonlijn, BUFFER bon ).
+
+            IF bon.type EQ "ORDERBEVESTIGING":u THEN
+                RefreshOpenOrderTotals(BUFFER bon, BUFFER bonlijn, TRUE).
 
             DELETE bonlijn.
             RELEASE bon.
