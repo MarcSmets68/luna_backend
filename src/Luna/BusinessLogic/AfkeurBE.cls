@@ -2,6 +2,7 @@ USING Progress.Lang.AppError.
 USING Progress.Lang.SysError.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.ArtlogDocnr.
 USING Luna.BusinessLogic.HandelsdocumentFinalisatieGate.
 USING Luna.BusinessLogic.HerstelBE.
 
@@ -56,10 +57,11 @@ CLASS Luna.BusinessLogic.AfkeurBE:
         IF bRap.aantal EQ ? OR bRap.aantal LE 0 OR bArt.aantal EQ ? THEN
             UNDO, THROW NEW AppError("Ongeldig voorraadaantal voor afkeur.":u, 409).
 
-        cDoc = "RAP":u + STRING(bRap.rapnr, "999,9999":u).
+        cDoc = ArtlogDocnr:Format("RAP":u, bRap.rapnr).
         IF INDEX(cDoc, "*":u) GT 0 THEN
             UNDO, THROW NEW AppError("Rapportnummer past niet in het RAP-journaal.":u, 409).
-        IF CAN-FIND(FIRST bLog WHERE bLog.artnr EQ bRap.artnr AND bLog.docnr EQ cDoc
+        IF CAN-FIND(FIRST bLog WHERE bLog.artnr EQ bRap.artnr
+            AND (bLog.docnr EQ cDoc OR bLog.docnr EQ REPLACE(cDoc, ".":u, ",":u))
             AND bLog.beweging EQ "V":u) THEN
             UNDO, THROW NEW AppError("Er bestaat al een RAP-boeking voor dit rapport.":u, 409).
         FIND LAST bLast WHERE bLast.artnr EQ bRap.artnr NO-LOCK USE-INDEX artlog-x1 NO-ERROR.

@@ -1,0 +1,27 @@
+meta {
+  name: Open inkoop ongeldige mode
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/open-inkoop?mode=open%2Covertijd
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+  res.body.error.message: eq Ongeldige inkoopweergave.
+}
+
+docs {
+  Select one report mode. A comma-separated list is not a mode.
+  Response: {"error":{"code":400,"message":"Ongeldige inkoopweergave."}}
+}

@@ -19,6 +19,7 @@
 USING Progress.Lang.*.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
+USING Luna.BusinessLogic.ArtlogDocnr.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -727,7 +728,7 @@ CLASS Luna.BusinessLogic.NPPReservatieBE:
                    bActionLog.lijnnr   = iNext
                    bActionLog.datum    = TODAY
                    bActionLog.uur      = STRING(TIME, "HH:MM:SS":u)
-                   bActionLog.docnr    = "BON":u + STRING(bActionLine.bonnr, "999,9999":u)
+                   bActionLog.docnr    = ArtlogDocnr:Format("BON":u, bActionLine.bonnr)
                    bActionLog.omschr   = bActionLine.omschr
                    bActionLog.kllev    = bActionBon.klnr
                    bActionLog.naam     = bActionBon.naam
