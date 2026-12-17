@@ -1,6 +1,5 @@
 USING Progress.Lang.AppError.
 USING OpenEdge.Web.IWebRequest.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.IHttpResponse.
@@ -10,7 +9,7 @@ USING Luna.BusinessLogic.InventarisBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.InventarisHandler INHERITS WebHandler:
+CLASS Luna.Web.InventarisHandler INHERITS Luna.Web.LunaWebHandler:
 
     METHOD PRIVATE CHARACTER Route(INPUT poRequest AS IWebRequest):
         RETURN TRIM(SUBSTRING(poRequest:PathInfo, 12), "/":u).

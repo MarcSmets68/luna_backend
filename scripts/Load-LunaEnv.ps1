@@ -10,6 +10,7 @@ $allowed = @("AUTH_ENFORCE", "DEV_ENDPOINTS_ENABLED", "AUTH_EVERYONE_ADMIN", "GE
 
 $allowed += "LEVERANCIERSPRIJSLIJST_WRITES_ENABLED"
 $allowed += "AFKEUR_BOEKEN_WRITES_ENABLED"
+$allowed += "LUNA_READ_ONLY"
 
 if (Test-Path $envFile) {
     foreach ($line in Get-Content $envFile) {

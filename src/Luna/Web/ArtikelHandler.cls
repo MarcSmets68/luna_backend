@@ -65,7 +65,6 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
@@ -79,7 +78,7 @@ USING Luna.BusinessLogic.AuthGuard.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.ArtikelHandler INHERITS WebHandler:
+CLASS Luna.Web.ArtikelHandler INHERITS Luna.Web.LunaWebHandler:
 
     /* URI mapping in openedge.properties is "/artikel" with the implicit
        trailing wildcard, so this also matches every nested path below it

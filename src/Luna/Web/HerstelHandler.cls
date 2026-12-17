@@ -2,7 +2,6 @@ USING Progress.Lang.AppError.
 USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
 USING OpenEdge.Web.IWebRequest.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.IHttpResponse.
@@ -11,7 +10,7 @@ USING Luna.BusinessLogic.HerstelBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.HerstelHandler INHERITS WebHandler:
+CLASS Luna.Web.HerstelHandler INHERITS Luna.Web.LunaWebHandler:
 
     METHOD PRIVATE CHARACTER QueryValue(INPUT poRequest AS IWebRequest, INPUT pcName AS CHARACTER):
         DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.

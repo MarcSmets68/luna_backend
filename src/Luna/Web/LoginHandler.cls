@@ -15,7 +15,6 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
@@ -24,7 +23,7 @@ USING Luna.BusinessLogic.AuthBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.LoginHandler INHERITS WebHandler:
+CLASS Luna.Web.LoginHandler INHERITS Luna.Web.LunaWebHandler:
 
     /* Parses the request body entity into a JsonObject.
        Errors: Throws AppError 400 if the body is missing, not a JSON

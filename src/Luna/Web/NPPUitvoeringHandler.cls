@@ -1,6 +1,5 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.IWebRequest.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.WebResponseWriter.
 USING Progress.Json.ObjectModel.JsonDataType.
 USING Progress.Json.ObjectModel.JsonObject.
@@ -11,7 +10,7 @@ USING Luna.Web.Util.QueryParamHelper.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.NPPUitvoeringHandler INHERITS WebHandler:
+CLASS Luna.Web.NPPUitvoeringHandler INHERITS Luna.Web.LunaWebHandler:
 
     METHOD PRIVATE VOID Respond(INPUT piStatus AS INTEGER, INPUT poBody AS JsonObject):
         DEFINE VARIABLE oResponse AS OpenEdge.Net.HTTP.IHttpResponse NO-UNDO.
