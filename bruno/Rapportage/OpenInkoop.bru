@@ -1,0 +1,67 @@
+meta {
+  name: Open inkoop
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/open-inkoop
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.leveranciers: isArray
+}
+
+tests {
+  test("Open bedragen volgen regelkorting en tellen op per leverancier", () => {
+    for (const leverancier of res.body.leveranciers) {
+      let totaal = 0;
+      for (const regel of leverancier.regels) {
+        expect(regel.artnr).to.not.equal("");
+        if ([regel.teLeveren, regel.prijs, regel.korting].includes(null)) {
+          expect(regel.bedrag).to.equal(null);
+          totaal = null;
+        } else {
+          const bedrag = regel.teLeveren * (regel.prijs * (1 - regel.korting / 100));
+          expect(regel.bedrag).to.be.closeTo(bedrag, Math.max(1e-7, Math.abs(bedrag) * 1e-12));
+          if (totaal !== null) totaal += bedrag;
+        }
+      }
+      if (totaal === null) expect(leverancier.totaal).to.equal(null);
+      else expect(leverancier.totaal).to.be.closeTo(totaal, Math.max(1e-7, Math.abs(totaal) * 1e-12));
+    }
+  });
+}
+
+docs {
+  Read-only V12 purchase overview. Optional query parameters:
+  - mode: open (default), overtijd, leverancier
+  - levnr: exact supplier number, 0 or omitted for all
+  - datumVan, datumTot: inclusive order dates (YYYY-MM-DD), for overtijd and leverancier
+  - artnr: exact article number, for leverancier only
+
+  Response for open:
+  {
+    "leveranciers": [{
+      "levnr": 272, "naam": "Voorbeeld", "totaal": 27,
+      "munt": "EUR", "gemengdeMunt": false,
+      "regels": [{
+        "ordnr": 1234567, "lijnnr": 1, "artnr": "A-1", "omschrijving": "Armatuur",
+        "besteldatum": "2026-12-01", "leverdatum": null,
+        "teLeveren": 3, "prijs": 10, "korting": 10, "bedrag": 27, "munt": "EUR"
+      }]
+    }]
+  }
+
+  Unknown DB values are null. Other modes only expose positive outstanding
+  balances and omit money fields. The overtijd label is inherited from
+  V12; it does not imply that the recorded leverdatum is in the past.
+}
