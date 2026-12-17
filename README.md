@@ -716,7 +716,7 @@ Alle routes vereisen een geldige sessie. Writes staan standaard uit
 | GET `/artikel?artnr=...` of `/artikel?scan=...` | Exact artikel, voorraadbuckets en versie |
 | GET `/vergelijking` | Tellers, verschil boek minus telling; filters `groep`, `prefix`, `aantalPerc`, `waardePerc`, `after` |
 | GET `/lijst` | Live stock- of winkellijst; filters `mode` (stock of winkel), `groep`, `prefix`, `after` |
-| GET `/stocklijst` | Ongepagineerde CSV-bron: `items` met `artnr`, `omschrijving`, `groep`, `magazijn`, `lijstAantal` (totale voorraad > 0), `pickingkode`, `pickingkleur`, `extern` en `winkel` |
+| GET `/stocklijst` | Ongepagineerde CSV-bron: `items` met `artnr`, `omschrijving`, `groep`, `magazijn`, `lijstAantal` (totale voorraad > 0), `telstock` (berekende voorraad op de stocklocatie), `pickingkode`, `pickingkleur`, `extern` en `winkel` |
 | POST `/telpreview` | Alleen-lezen preview van hand- en scanregels |
 | POST `/tellen` | Voeg een bevestigde telling toe |
 | POST `/hertellen` | Vervang staging voor een bevestigd artikel |
