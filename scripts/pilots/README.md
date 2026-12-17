@@ -183,11 +183,19 @@ vereist onmiddellijk controle van MarcTest en de writeflag door de operator.
 - Draai eerst `7-aanmaning-gebruik.p` met `_progres.exe -b -p <proc> -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8`.
   Uitvoer is alleen aggregaten (11790 apart); datums en markeringen bewijzen
   geen daadwerkelijke verzending. Open geen V12-scherm.
-- Compileer met `scripts/compile.ps1`. Alleen in een exclusief MarcTest-slot:
-  zet de gewone aanmaningvlag uit, configureer
-  `LUNA_MARCTEST_AANMANING_PILOT` als lege lokale map voor MarcTest en laad de
-  geteste worktreebuild. Gebruik een geschikte bestaande factuur voor 11790
-  met maximaal vijf onbetaalde posten, of stop als er geen fixture is.
+- `Run-AanmaningStap1.ps1` bundelt compile en gebruikscheck in een aparte worktree;
+  het script herstart MarcTest niet. Bekijk de tellingen voordat je verdergaat.
+- Alleen in een exclusief MarcTest-slot: `Run-AanmaningStap2.ps1 -DispatchBevestigd`
+  laadt de geteste worktreebuild, gebruikt alleen 11790 en herstelt in de
+  `finally` de eerdere build en configuratie. Gebruik desgewenst
+  `-BrowserWindowSeconds 45` om na de pilot, met writes uit, live
+  read-only browserevidence vast te leggen vóór herstel.
+- Stap 2 kiest eerst een geschikte bestaande AN1/AN2-bron, met maximaal vijf
+  onbetaalde posten. Zonder bron maakt het voor 11790 één open, niet-geboekte
+  testfactuur zonder datum, munt of regels, één onbetaalde EUR 1-post en één
+  niet-proforma bellijstpost met AN1 vervallen sinds gisteren. Het vrije
+  nummer komt uit 117900–117919, onder het bestaande maximum. De drie
+  testrecords blijven staan als bewijs; er is geen herstelwrite.
 - Draai `Run-AanmaningPilot.ps1 -Facnr <nr> -Niveau <1|2> -CredentialFile <xml> -PilotDirectory <map> -OutputDirectory <bewijsmap>`
   zonder approval voor de selectie en exacte before-velden. Voer na de
   review en bevestigde synthetische dispatch opnieuw uit met een nieuwe

@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$CredentialFile,
     [Parameter(Mandatory)][string]$PilotDirectory,
     [Parameter(Mandatory)][string]$OutputDirectory,
+    [string]$AblTempDirectory,
     [ValidatePattern('^[a-fA-F0-9]{40}$')][string]$Approval,
     [switch]$DispatchBevestigd
 )
@@ -53,6 +54,7 @@ function Snapshot([string]$Label) {
         $compiled = Join-Path $PSScriptRoot '7-aanmaning-snapshot.p'
     }
     $arguments = "-p `"$compiled`" -param $Facnr -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA"
+    if ($AblTempDirectory) { $arguments = "-T `"$AblTempDirectory`" $arguments" }
     $lines = @(Invoke-DocumentenAblBatch (Join-Path $dlc 'bin\_progres.exe') $arguments (Join-Path $output "$Label.txt"))
     $json = @($lines | Where-Object { $_ -match '^\{' })
     if ($json.Count -ne 1) { throw "No unique $Label JSON snapshot." }
