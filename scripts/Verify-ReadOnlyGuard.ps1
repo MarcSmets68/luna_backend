@@ -12,6 +12,9 @@ if (-not $BaseUrl.IsAbsoluteUri -or $BaseUrl.Scheme -notin @('http', 'https') -o
     $BaseUrl.Query -or $BaseUrl.Fragment -or $BaseUrl.UserInfo) {
     throw 'BaseUrl must be an absolute HTTP(S) PASOE base URL ending in /web.'
 }
+if ($BaseUrl.Scheme -eq 'http' -and -not $BaseUrl.IsLoopback) {
+    throw 'BaseUrl must use HTTPS for non-loopback hosts.'
+}
 $base = $BaseUrl.AbsoluteUri.TrimEnd('/')
 
 function Invoke-PasoeCheck {
