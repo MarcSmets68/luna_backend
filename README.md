@@ -581,6 +581,16 @@ computes live.
   request. `generatedAt` in the response reflects the snapshot time, not
   the request time.
 
+## Vervaldagbalans (`GET /web/rapportage/vervaldagbalans`)
+Lees-only implementatie van Week 52 actie 52-3 (equivalent aan LunaV12 `Lijst/LstOpen.w`), ondersteund door `Luna.Web.RapportageHandler` en `Luna.BusinessLogic.VervaldagbalansBE`.
+
+- **Query params**:
+  - `modus`: `openstaand-vervallen` (default), `vervallen`, `vervallen-op-datum`, `30-60`, `60-90`, `90-plus`
+  - `vervalDatum`: `YYYY-MM-DD` (verplicht bij `modus=vervallen-op-datum`)
+  - `alleenVoorschot`: `true` / `false` (default `false`; filtert `factuur.swFactuur = TRUE`)
+  - `klnr`: optioneel klantnummer (positief geheel getal; gebruikt `betaal-x2`)
+- **Exactheid**: berekent altijd live `NO-LOCK` uit `betaal` (`swBetaald = FALSE`), `factuur` en `klant`, zonder cache of rijlimiet. Creditnota's (`betaal.type = FALSE`) krijgen teken `-1` conform V12 en DB-12. Bij bronaanomalieën (ontbrekende factuur, vervaldatum, bedrag/saldo of gemengde valuta's) retourneert de respons `exactTotaal: false` met blokkerende meldingen in `waarschuwingen`.
+
 ## Artikel CRUD (`/web/artikel`)
 Full CRUD over a curated core subset of the `artikel` table (~120 fields in
 total; only identification, description, pricing, stock, supplier and

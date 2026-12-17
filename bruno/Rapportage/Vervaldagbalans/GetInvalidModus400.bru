@@ -1,0 +1,25 @@
+meta {
+  name: GetInvalidModus400
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/vervaldagbalans?modus=onbekend
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Ongeldige modus waarde -> 400 met standaard error envelope.
+}

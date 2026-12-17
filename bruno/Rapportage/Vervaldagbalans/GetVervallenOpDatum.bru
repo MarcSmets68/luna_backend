@@ -1,0 +1,28 @@
+meta {
+  name: GetVervallenOpDatum
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/vervaldagbalans?modus=vervallen-op-datum&vervalDatum=2026-12-31
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.filters.modus: eq vervallen-op-datum
+  res.body.filters.vervalDatum: eq 2026-12-31
+  res.body.items: isArray
+}
+
+docs {
+  Vervallen op datum van (V12 LstOpen.w verval-datum):
+  selecteert betaal.swBetaald = FALSE AND betaal.vervaldat <= vervalDatum.
+}
