@@ -206,7 +206,8 @@ CLASS Luna.BusinessLogic.DocumentenPdf:
         COPY-LOB FROM lcPdf TO mPdf.
         oData = NEW JsonObject().
         oData:Add("mediaType":u, "application/pdf":u).
-        oData:Add("bestandsnaam":u, poDoc:GetCharacter("soort":u) + "-" + STRING(poDoc:GetInteger("nummer":u)) +
+        oData:Add("bestandsnaam":u, (IF poDoc:Has("rappel":u) THEN "rappel-":u ELSE "") +
+            poDoc:GetCharacter("soort":u) + "-" + STRING(poDoc:GetInteger("nummer":u)) +
             (IF poDoc:GetCharacter("soort":u) EQ "offerte":u THEN "-" + STRING(poDoc:GetInteger("versie":u)) ELSE "") + ".pdf":u).
         oData:Add("base64":u, BASE64-ENCODE(mPdf)).
         RETURN oData.

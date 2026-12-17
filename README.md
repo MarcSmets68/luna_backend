@@ -739,11 +739,11 @@ van Marc's akkoord vóór schrijfuitrol. Zie de
 
 MarcTest onder `[MarcTest.ROOT.WEB]`: `handler38=Luna.Web.DocumentenHandler: /documenten`.
 Controleer op LH-BART eerst welk nummer vrij is (36 en 37 zijn bezet).
-Alle routes vereisen `X-Auth-Token`. Voorbeeld, PDF, herdruk en werklijst blijven lees-only.
+Alle routes vereisen `X-Auth-Token`. Voorbeeld, PDF, herdruk, rappel en werklijst blijven lees-only.
 
 | Pad onder `/web/documenten` | Respons |
 | --- | --- |
-| GET `/config` | `{writesEnabled, pakbonWritesEnabled, factuurWritesEnabled, aanmaningWritesEnabled}`; elk standaard false |
+| GET `/config` | `{writesEnabled, pakbonWritesEnabled, factuurWritesEnabled, afkeurWritesEnabled, aanmaningWritesEnabled}`; elk standaard false. Optioneel `afkeurNummer` controleert ook het rapportpermit in pilotmodus. |
 | `/werklijst` | `{items, hasMore}` met alleen stempel O; `soort`, `naNummer`, `naVersie`, `limit` (1–100, standaard 50) |
 | `/{soort}/{nummer}/preview` | Documentmodel voor scherm |
 | `/{soort}/{nummer}/pdf` en `/{soort}/{nummer}/herdruk` | `{mediaType, bestandsnaam, base64}` met dezelfde PDF-bytes bij identieke gegevens en opties |
@@ -754,10 +754,13 @@ Alle routes vereisen `X-Auth-Token`. Voorbeeld, PDF, herdruk en werklijst blijve
 | GET `/afhaallijst` | `{items, hasMore}`; `fase` (1–3), `plaatsing` (fase 1–2), cursor `naNummer`, `limit` (1–100). |
 | GET `/aanmaning/{klnr}/registratie` | Voorbereiding met `facnr` en `niveau` (1–2); bevat `selectie` voor de POST. |
 | POST `/aanmaning/{klnr}/registreren` | `{facnr, niveau, selectie, dispatchBevestigd:true}` → `{klnr, niveau, bijgewerkt}`. 403 zolang uitgeschakeld, 409 bij gewijzigde of verwerkte selectie. |
+| GET `/afkeurrapport/rappel` | `{items, hasMore}` met stempel V zonder afsluitdatum; `dagen` (0–999, standaard 14), `naNummer`, `limit` (1–100, standaard 50). |
+| POST `/afkeurrapport/{rapnr}/boeken` | Geen body; `{rapnr, stempel:"V", stockGeboekt}`. 409 bij conflict of tweede aanroep, 403 wanneer `AFKEUR_BOEKEN_WRITES_ENABLED` uit staat of het pilotpermit ontbreekt. |
 
 Voor offertes is `versie` verplicht. Optionele layoutparameters:
 `merk=lichthuis|nomaled`, `taal=nl|fr|en|de`, `prijs=met|zonder`,
-`prijsBasis=netto|inclusief-btw`. Zie [deel 7](docs/modules/documenten.md)
+`prijsBasis=netto|inclusief-btw`. Voor het afkeurrapport markeert
+`rappelDagen` de preview, PDF of herdruk als rappel en past het hetzelfde selectiecriterium toe. Zie [deel 7](docs/modules/documenten.md)
 voor sleutels, defaults en ontbrekende V12-layouts en [Bruno](bruno/Documenten)
 voor voorbeelden. Stel in Bruno per type `<soort>Nummer` en voor offertes
 `offerteVersie` in op de gekozen testdocumenten. Gebruik geen productie-DB.
