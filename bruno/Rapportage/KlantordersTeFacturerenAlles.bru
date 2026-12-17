@@ -1,0 +1,35 @@
+meta {
+  name: Klantorders TeFacturerenAlles
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/klantorders/te-factureren?datumVan=2026-12-01&datumTot=2026-12-31&gevalideerd=true&alles=true
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.groepen: isArray
+  res.body.aantal: isNumber
+  res.body.hasMore: isBoolean
+}
+
+docs {
+  Read-only week 52 selection. Representative response:
+  {
+    "items": [{ "groep": "Test", "klnr": 1, "naam": "Test", "paknr": 6000123, "bonnr": 5000904, "lijnnr": 1, "datum": "2026-12-17", "artnr": "ABC", "omschrijving": "Spot", "teLeveren": 2, "prijs": 10, "bedrag": 20 }],
+    "groepen": [{ "groep": "Test", "totaal": 20 }],
+    "aantal": 1,
+    "totaal": 20,
+    "hasMore": false
+  }
+}

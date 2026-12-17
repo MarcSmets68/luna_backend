@@ -196,9 +196,10 @@ required.
 - `handler15=Luna.Web.RapportageHandler: /rapportage` — maps
   `/web/rapportage` (and, via the implicit trailing wildcard,
   `/web/rapportage/{report}`) to the Rapportage WebHandler. Reports include
-  `verkoop-fur`, `omzetanalyse-dealers` and
-  [`open-inkoop`](docs/modules/open-inkoop.md). Open inkoop uses this existing
-  mapping; no additional handler number is needed. An unknown report is a
+  `verkoop-fur`, `omzetanalyse-dealers`, `vervaldagbalans`,
+  [`open-inkoop`](docs/modules/open-inkoop.md) and
+  [`klantorders/{lijst}`](docs/modules/klantorder-overzicht.md).
+  These routes use the existing mapping; no additional handler number is needed. An unknown report is a
   400, any method other than GET is a 405. Added to the actual
   `openedge.properties` at `C:\OpenEdge\MarcOepas\conf` (outside this
   workspace) and the PASOE instance has been restarted to pick it up.
