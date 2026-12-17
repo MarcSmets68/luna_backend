@@ -178,7 +178,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
 
     METHOD PUBLIC JsonObject Preview(INPUT pcSoort AS CHARACTER, INPUT piNummer AS INTEGER,
             INPUT piVersie AS INTEGER, INPUT pcMerk AS CHARACTER, INPUT pcTaal AS CHARACTER,
-            INPUT pcPrijs AS CHARACTER, INPUT pcPrijsBasis AS CHARACTER):
+            INPUT pcPrijs AS CHARACTER, INPUT pcPrijsBasis AS CHARACTER, INPUT piRappelDagen AS INTEGER):
         DEFINE VARIABLE oData AS JsonObject NO-UNDO.
         DEFINE VARIABLE oAdres AS JsonArray NO-UNDO.
         DEFINE VARIABLE oLeveradres AS JsonArray NO-UNDO.
@@ -401,8 +401,13 @@ CLASS Luna.BusinessLogic.DocumentenBE:
             WHEN "afkeurrapport":u THEN DO:
                 FIND FIRST afkeur NO-LOCK WHERE afkeur.rapnr EQ piNummer NO-ERROR.
                 IF NOT AVAILABLE afkeur THEN UNDO, THROW NEW AppError("Document niet gevonden.":u, 404).
+                IF piRappelDagen NE ? AND (afkeur.stempel NE "V":u OR afkeur.stempel EQ ?
+                    OR afkeur.datum-afsluiting NE ? OR afkeur.datum EQ ? OR afkeur.datum GT TODAY - piRappelDagen) THEN
+                    UNDO, THROW NEW AppError("Afkeurrapport komt niet in aanmerking voor dit rappel.":u, 404).
                 FIND FIRST lever NO-LOCK WHERE lever.levnr EQ afkeur.levnr NO-ERROR.
-                ASSIGN cTitels = "Afkeurrapport|Rapport de non-conformité|Rejection report|Beanstandungsbericht":u
+                ASSIGN cTitels = (IF piRappelDagen EQ ? THEN
+                           "Afkeurrapport|Rapport de non-conformité|Rejection report|Beanstandungsbericht":u
+                       ELSE "Rappel afkeurrapport|Rappel de non-conformité|Rejection report reminder|Erinnerung zur Beanstandung":u)
                        cStempel = afkeur.stempel dDatum = afkeur.datum lNomaled = lCompanyNoma
                        cTaal = IF AVAILABLE lever THEN lever.taal ELSE "N":u.
                 IF AVAILABLE lever THEN Address(oAdres, afkeur.naam, lever.naam1, lever.adres, lever.postnr, lever.stad, lever.land).
@@ -429,6 +434,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
 
         oData = NEW JsonObject().
         oData:Add("soort":u, pcSoort).
+        IF piRappelDagen NE ? THEN oData:Add("rappel":u, TRUE).
         oData:Add("nummer":u, piNummer).
         oData:Add("versie":u, piVersie).
         oData:Add("titel":u, ENTRY(iTaal, cTitels, "|":u)).

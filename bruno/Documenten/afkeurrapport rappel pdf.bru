@@ -1,0 +1,34 @@
+meta {
+  name: Afkeurrapport rappel PDF
+  type: http
+  seq: 35
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/afkeurrapport/{{afkeurRappelNummer}}/pdf?rappelDagen=14
+  body: none
+  auth: none
+}
+
+params:query {
+  rappelDagen: 14
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("rappel is als PDF herkenbaar", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.bestandsnaam).to.equal("rappel-afkeurrapport-" + bru.getEnvVar("afkeurRappelNummer") + ".pdf");
+    expect(res.body.mediaType).to.equal("application/pdf");
+    expect(res.body.base64).to.match(/^JVBERi0/);
+  });
+}
+
+docs {
+  `{"bestandsnaam":"rappel-afkeurrapport-91004.pdf","mediaType":"application/pdf","base64":"JVBERi0xLjQK…"}`.
+  Ook preview en herdruk accepteren rappelDagen. Rapport buiten de selectie: 404.
+}

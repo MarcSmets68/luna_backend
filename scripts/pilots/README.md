@@ -1,5 +1,31 @@
 # Pakbon/factuur definitief — MarcTest pilot (7-4/7-5)
 
+## Afkeurrapport boeken — MarcTest pilot (7-9)
+
+In het exclusieve LH-BART-slot, met de afkeurbranch in de dedicated
+`C:\Users\Marc\pilots-wt`-worktree en de bestaande Documenten-mapping:
+
+```powershell
+& 'C:\Users\Marc\pilots-wt\scripts\pilots\Run-AfkeurBoekenPilot.ps1' -Approval 'Marc-11790-123.206227-1' -CredentialFile 'C:\Users\Marc\.luna-pilot-cred.xml' -OutputDirectory 'C:\Users\Marc\afkeur-7-9-proof'
+```
+
+De opdracht compileert, bewaart de vorige workspace-build en start
+MarcTest met een tijdelijk rapportpermit. De vaste proef maakt één
+synthetisch afkeurrapport (11790, 123.206227, één stuk); ze controleert
+preview/PDF/rappel zonder wijzigingen, boekt één keer, eist 409 op de
+herhaling, vergelijkt exacte rijen en verifieert de vlag uit plus 403.
+Gebruik nooit V12-previews. Bij afgebroken of onduidelijke uitvoering:
+inspecteer de bewijsmap en rijen, niet opnieuw uitvoeren of automatisch
+opruimen. Permits verlopen na 180 seconden en worden in `finally`
+verwijderd.
+
+Maak na `AFKEUR_PILOT_OK` in de webbranch een screenshot van het
+verwerkte rapport (Rapportage → Documenten → Afkeurrapport) en het
+rappel (0 dagen voor het proefrapport). Herstel daarna de bewaarde build
+met `scripts\RestartMarcDev.ps1 -BuildPath <bewijsmap>\previous-build -EnvFile <workspace>\scripts\luna-env.local`.
+
+## Pakbon/factuur
+
 Run from `C:\Users\Marc\pilots-wt` on LH-BART. Agree an exclusive
 MarcTest deploy window first. The pilot itself never compiles the backend,
 restarts PASOE, opens V12 or contacts production.
