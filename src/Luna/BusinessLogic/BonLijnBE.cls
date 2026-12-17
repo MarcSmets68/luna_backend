@@ -64,9 +64,11 @@
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
+USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.BonBE.
 USING Luna.BusinessLogic.BonHerstelBE.
+USING Luna.BusinessLogic.OrderbevestigingPrintTotals.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -193,8 +195,8 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         IF poBody:Has("korting":u)      THEN pbBonLijn.korting     = poBody:GetDecimal("korting":u).
         IF poBody:Has("btwKode":u)      THEN pbBonLijn.btw-kode    = poBody:GetCharacter("btwKode":u).
         IF poBody:Has("bedrag":u)       THEN pbBonLijn.bedrag      = poBody:GetDecimal("bedrag":u).
-        IF poBody:Has("levDatum":u)     THEN pbBonLijn.lev-dat     = poBody:GetDate("levDatum":u).
-        IF poBody:Has("bestelDatum":u)  THEN pbBonLijn.bestel-dat  = poBody:GetDate("bestelDatum":u).
+        IF poBody:Has("levDatum":u)     THEN pbBonLijn.lev-dat     = ReadDate(poBody, "levDatum":u).
+        IF poBody:Has("bestelDatum":u)  THEN pbBonLijn.bestel-dat  = ReadDate(poBody, "bestelDatum":u).
         IF poBody:Has("klnr":u)         THEN pbBonLijn.klnr        = poBody:GetInteger("klnr":u).
         IF poBody:Has("groepnr":u)      THEN pbBonLijn.groepnr     = poBody:GetInteger("groepnr":u).
         IF poBody:Has("subgroepnr":u)   THEN pbBonLijn.subgroepnr  = poBody:GetInteger("subgroepnr":u).
@@ -204,6 +206,17 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         IF poBody:Has("kolomtitel":u)   THEN pbBonLijn.kolomtitel  = poBody:GetLogical("kolomtitel":u).
         IF poBody:Has("infolijn":u)     THEN pbBonLijn.infolijn    = poBody:GetLogical("infolijn":u).
 
+    END METHOD.
+
+    METHOD PRIVATE DATE ReadDate(INPUT poBody AS JsonObject, INPUT pcField AS CHARACTER):
+        DEFINE VARIABLE dValue AS DATE NO-UNDO.
+
+        ASSIGN dValue = poBody:GetDate(pcField) NO-ERROR.
+        IF ERROR-STATUS:ERROR OR ERROR-STATUS:NUM-MESSAGES GT 0
+            OR (dValue EQ ? AND NOT poBody:IsNull(pcField)) THEN
+            UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
+
+        RETURN dValue.
     END METHOD.
 
     /*------------------------------------------------------------------------------
@@ -333,6 +346,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
 
         RETURN CreateBonLijnInternal( piBonnr, poBody, 0 ).
 
+        CATCH oError AS JsonError:
+            UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
+        END CATCH.
     END METHOD.
 
     /*------------------------------------------------------------------------------
@@ -454,6 +470,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
             IF bon.type EQ "HERSTELLING":u THEN
                 NEW BonHerstelBE():CheckAutoTransitionToInHerstelling( piBonnr ).
 
+            IF piExplicitLijnnr EQ 0 AND bon.type EQ "ORDERBEVESTIGING":u THEN
+                OrderbevestigingPrintTotals:RefreshStoredOpenBon(BUFFER bon, BUFFER bonlijn, FALSE).
+
             CREATE ttBonLijn.
             CopyToTt( BUFFER bonlijn, BUFFER ttBonLijn ).
             RELEASE bon.
@@ -507,6 +526,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
             IF HasConflictingFlags(bonlijn.subtotaal, bonlijn.kolomtitel, bonlijn.infolijn) THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     "A line can be at most one of subtotaal/kolomtitel/infolijn":u, 400).
+
+            IF bon.type EQ "ORDERBEVESTIGING":u THEN
+                OrderbevestigingPrintTotals:RefreshStoredOpenBon(BUFFER bon, BUFFER bonlijn, FALSE).
 
             CREATE ttBonLijn.
             CopyToTt( BUFFER bonlijn, BUFFER ttBonLijn ).
@@ -564,6 +586,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
                     SUBSTITUTE("Bonlijn &1/&2 not found":u, piBonnr, piLijnnr), 404).
 
             oBonBE:ReleaseReservationForLijn( BUFFER bonlijn, BUFFER bon ).
+
+            IF bon.type EQ "ORDERBEVESTIGING":u THEN
+                OrderbevestigingPrintTotals:RefreshStoredOpenBon(BUFFER bon, BUFFER bonlijn, TRUE).
 
             DELETE bonlijn.
             RELEASE bon.
