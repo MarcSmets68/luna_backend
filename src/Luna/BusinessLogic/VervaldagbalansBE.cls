@@ -60,6 +60,7 @@ CLASS Luna.BusinessLogic.VervaldagbalansBE:
     DEFINE PRIVATE VARIABLE iOntbrekendeFacturen  AS INTEGER    NO-UNDO.
     DEFINE PRIVATE VARIABLE iOntbrekendeVervaldat AS INTEGER    NO-UNDO.
     DEFINE PRIVATE VARIABLE iOntbrekendeBedragen  AS INTEGER    NO-UNDO.
+    DEFINE PRIVATE VARIABLE iOntbrekendeValutas   AS INTEGER    NO-UNDO.
     DEFINE PRIVATE VARIABLE cValutas              AS CHARACTER  NO-UNDO.
     DEFINE PRIVATE VARIABLE oItems                AS JsonArray  NO-UNDO.
 
@@ -188,9 +189,11 @@ CLASS Luna.BusinessLogic.VervaldagbalansBE:
                 deBedrag = pbBetaal.bedrag * iMpl
                 deSaldo  = pbBetaal.saldo  * iMpl.
 
-        /* Track currencies to detect mixed-currency totals. */
+        /* Track currencies to detect missing or mixed-currency totals. */
         cMunt = CAPS(TRIM(IF pbBetaal.munt NE ? THEN pbBetaal.munt ELSE "":u)).
-        IF cMunt NE "":u AND LOOKUP(cMunt, cValutas) EQ 0 THEN
+        IF cMunt EQ "":u THEN
+            iOntbrekendeValutas = iOntbrekendeValutas + 1.
+        ELSE IF LOOKUP(cMunt, cValutas) EQ 0 THEN
             cValutas = (IF cValutas EQ "":u THEN cMunt ELSE cValutas + ",":u + cMunt).
 
         /* Accumulate exact totals per Vervallen / Openstaand and aging bucket. */
@@ -330,6 +333,7 @@ CLASS Luna.BusinessLogic.VervaldagbalansBE:
             iOntbrekendeFacturen  = 0
             iOntbrekendeVervaldat = 0
             iOntbrekendeBedragen  = 0
+            iOntbrekendeValutas   = 0
             cValutas              = "":u
             oItems                = NEW JsonArray().
 
@@ -382,6 +386,14 @@ CLASS Luna.BusinessLogic.VervaldagbalansBE:
             oWaarschuwingen:Add(SUBSTITUTE(
                 "&1 openstaande post(en) met ontbrekend bedrag of saldo: totaal is niet volledig exact.":u,
                 iOntbrekendeBedragen)).
+        END.
+
+        IF iOntbrekendeValutas GT 0 THEN
+        DO:
+            lExactTotaal = FALSE.
+            oWaarschuwingen:Add(SUBSTITUTE(
+                "&1 openstaande post(en) zonder valuta: totaal is niet volledig exact.":u,
+                iOntbrekendeValutas)).
         END.
 
         IF cValutas NE "":u AND NUM-ENTRIES(cValutas) GT 1 THEN
