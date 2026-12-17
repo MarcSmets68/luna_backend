@@ -63,10 +63,15 @@ try {
     $ErrorActionPreference = 'Stop'
     Pop-Location
 }
-if ($compileExit -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $build 'Luna\Web\DocumentenHandler.r'))) {
-    throw "Backend compile failed (exit $compileExit); full output: $compileLog. No usage check or restart attempted."
+$compiled = $compileExit -eq 0 -and (Test-Path -LiteralPath (Join-Path $build 'Luna\Web\DocumentenHandler.r'))
+if ($compiled) {
+    Write-Host "ABL compile OK: $commit"
+} else {
+    Write-Warning "Backend compile failed (exit $compileExit); full output: $compileLog. No restart attempted."
+    if (Select-String -LiteralPath $compileLog -Pattern 'connection refused|server has no more connections|there is no server for database|unable to connect to database|could not connect to server' -Quiet) {
+        throw '4500 connection failed during compilation; no further connection attempted.'
+    }
 }
-Write-Host "ABL compile OK: $commit"
 
 $pilots = Join-Path $Worktree 'scripts\pilots'
 . (Join-Path $pilots 'Invoke-DocumentenAblBatch.ps1')
@@ -87,5 +92,6 @@ if ($counts.Count -ne 6 -or $counts[0] -notmatch $expected[0] -or $counts[3] -no
     throw "Unexpected usage output; see $evidence\usage.log. No restart attempted."
 }
 $counts | Write-Output
+if (-not $compiled) { throw 'Read-only usage check completed, but compile failed; deployment not authorized.' }
 [IO.File]::WriteAllText($stamp, $commit)
 Write-Host "Compile and read-only usage check complete. No MarcTest restart. Evidence: $evidence"
