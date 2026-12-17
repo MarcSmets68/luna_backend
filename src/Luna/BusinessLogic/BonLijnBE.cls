@@ -351,7 +351,7 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         END CATCH.
     END METHOD.
 
-    METHOD PRIVATE VOID RefreshOpenOrderTotals(BUFFER pbBon FOR bon):
+    METHOD PRIVATE VOID RefreshOpenOrderTotals(BUFFER pbBon FOR bon, BUFFER pbNewLine FOR bonlijn):
         DEFINE VARIABLE oTotals AS OrderbevestigingPrintTotals NO-UNDO.
         DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
@@ -363,9 +363,12 @@ CLASS Luna.BusinessLogic.BonLijnBE:
             oTotals = OrderbevestigingPrintTotals:ForOpenBon(BUFFER pbBon).
             IF NOT VALID-OBJECT(oTotals) THEN RETURN.
 
-            FOR EACH bTotalLine NO-LOCK WHERE bTotalLine.bonnr EQ pbBon.bonnr BY bTotalLine.lijnnr:
+            FOR EACH bTotalLine NO-LOCK
+                WHERE bTotalLine.bonnr EQ pbBon.bonnr AND bTotalLine.lijnnr NE pbNewLine.lijnnr
+                BY bTotalLine.lijnnr:
                 oTotals:AddBonLine(BUFFER bTotalLine).
             END.
+            oTotals:AddBonLine(BUFFER pbNewLine).
             oTotals:GetTotals(OUTPUT dNetto, OUTPUT dRecupel, OUTPUT dBtw, OUTPUT dTotaal).
 
             CATCH oError AS AppError:
@@ -503,7 +506,7 @@ CLASS Luna.BusinessLogic.BonLijnBE:
                 NEW BonHerstelBE():CheckAutoTransitionToInHerstelling( piBonnr ).
 
             IF piExplicitLijnnr EQ 0 AND bon.type EQ "ORDERBEVESTIGING":u THEN
-                RefreshOpenOrderTotals(BUFFER bon).
+                RefreshOpenOrderTotals(BUFFER bon, BUFFER bonlijn).
 
             CREATE ttBonLijn.
             CopyToTt( BUFFER bonlijn, BUFFER ttBonLijn ).

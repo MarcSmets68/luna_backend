@@ -55,6 +55,18 @@ script:post-response {
     if (response.status === 201) lineIds.push(response.data.lijnnr);
     return response;
   }
+  async function checkHeader(expectedNet) {
+    const header = await api.get(bon);
+    if (header.status !== 200) throw new Error("Could not read the open bon: HTTP " + header.status);
+    if (bru.getEnvVar("bonLijnExpectStoredTotals") === "false") {
+      if (header.data.bedrag !== res.body.bedrag || header.data.btw !== res.body.btw) {
+        throw new Error("Open bon with unresolved VAT should retain its stored totals: " + JSON.stringify(header.data));
+      }
+    } else if (Math.abs(header.data.bedrag - header.data.btw - expectedNet) > 0.001 ||
+               !Number.isFinite(header.data.bedrag - header.data.btw)) {
+      throw new Error("Open bon should have a net amount of " + expectedNet + ": " + JSON.stringify(header.data));
+    }
+  }
   try {
     const blank = await createLine({ levDatum: "" });
     if (blank.status !== 400) throw new Error("Blank levDatum: expected 400, got " + blank.status);
@@ -66,18 +78,10 @@ script:post-response {
     if (invalidOrderDate.status !== 400) throw new Error("Invalid bestelDatum: expected 400, got " + invalidOrderDate.status);
     const omitted = await createLine({ bedrag: 40, btwKode: "3" });
     if (omitted.status !== 201) throw new Error("Omitted levDatum: expected 201, got " + omitted.status);
-    const dated = await createLine({ levDatum: "2027-01-20" });
+    await checkHeader(40);
+    const dated = await createLine({ levDatum: "2027-01-20", aantal: 1, bedrag: 20, btwKode: "3" });
     if (dated.status !== 201 || dated.data.levDatum !== "2027-01-20") throw new Error("Valid ISO levDatum was not stored");
-    const header = await api.get(bon);
-    if (header.status !== 200) throw new Error("Could not read the open bon: HTTP " + header.status);
-    if (bru.getEnvVar("bonLijnExpectStoredTotals") === "false") {
-      if (header.data.bedrag !== res.body.bedrag || header.data.btw !== res.body.btw) {
-        throw new Error("Open bon with unresolved VAT should retain its stored totals: " + JSON.stringify(header.data));
-      }
-    } else if (Math.abs(header.data.bedrag - header.data.btw - 40) > 0.001 ||
-               !Number.isFinite(header.data.bedrag - header.data.btw)) {
-      throw new Error("Open bon should include the 40 line amount: " + JSON.stringify(header.data));
-    }
+    await checkHeader(60);
   } finally {
     for (const id of lineIds) await api.delete(bon + "/lijn/" + id);
     await api.delete(bon);
