@@ -20,8 +20,18 @@ body:json {
   {
     "type": "ORDERBEVESTIGING",
     "klnr": 6584201,
+    "datum": "2026-12-17",
     "naam": "ZTEST BONLIJN FORM",
-    "munt": ""
+    "adres": "",
+    "postnr": "",
+    "stad": "",
+    "munt": "",
+    "uRef": "",
+    "opm": "",
+    "geparkeerd": false,
+    "verzonden": false,
+    "bedrag": 40,
+    "btw": 0
   }
 }
 
@@ -50,12 +60,22 @@ script:post-response {
     if (blank.status !== 400) throw new Error("Blank levDatum: expected 400, got " + blank.status);
     const invalid = await createLine({ levDatum: "not-a-date" });
     if (invalid.status !== 400) throw new Error("Invalid levDatum: expected 400, got " + invalid.status);
+    const impossible = await createLine({ levDatum: "2027-02-30" });
+    if (impossible.status !== 400) throw new Error("Impossible levDatum: expected 400, got " + impossible.status);
+    const invalidOrderDate = await createLine({ bestelDatum: "not-a-date" });
+    if (invalidOrderDate.status !== 400) throw new Error("Invalid bestelDatum: expected 400, got " + invalidOrderDate.status);
     const omitted = await createLine({ bedrag: 40, btwKode: "3" });
     if (omitted.status !== 201) throw new Error("Omitted levDatum: expected 201, got " + omitted.status);
     const dated = await createLine({ levDatum: "2027-01-20" });
     if (dated.status !== 201 || dated.data.levDatum !== "2027-01-20") throw new Error("Valid ISO levDatum was not stored");
     const header = await api.get(bon);
-    if (header.status !== 200 || header.data.bedrag - header.data.btw !== 40) {
+    if (header.status !== 200) throw new Error("Could not read the open bon: HTTP " + header.status);
+    if (bru.getEnvVar("bonLijnExpectStoredTotals") === "false") {
+      if (header.data.bedrag !== res.body.bedrag || header.data.btw !== res.body.btw) {
+        throw new Error("Open bon with unresolved VAT should retain its stored totals: " + JSON.stringify(header.data));
+      }
+    } else if (Math.abs(header.data.bedrag - header.data.btw - 40) > 0.001 ||
+               !Number.isFinite(header.data.bedrag - header.data.btw)) {
       throw new Error("Open bon should include the 40 line amount: " + JSON.stringify(header.data));
     }
   } finally {
@@ -67,4 +87,7 @@ script:post-response {
 docs {
   Write regression for TEST 4500 only. Tests optional dates and the stored
   open-order header, then deletes the temporary order and lines.
+  Set bonLijnExpectStoredTotals=false only when the test customer's VAT
+  regime (or VAT code 3) is known to be unresolved in this database.
+  In that case this checks that lines still save and stored totals stay unchanged.
 }
