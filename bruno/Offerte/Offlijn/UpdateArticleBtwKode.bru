@@ -1,0 +1,53 @@
+meta {
+  name: UpdateArticleBtwKode
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{baseUrl}}/web/offerte
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "klnr": 6584201,
+    "naam": "ZTEST OFFLIJN BTW"
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:post-response {
+  if (res.status !== 201) throw new Error("Could not create a test offerte");
+  const api = require("axios").create({
+    baseURL: bru.getEnvVar("baseUrl") + "/web",
+    headers: { "X-Auth-Token": bru.getVar("authToken") }
+  });
+  const offerte = "/offerte/" + res.body.offnr + "/" + res.body.versie;
+  try {
+    const line = await api.post(offerte + "/lijn", { artnr: "TESTART", btwKode: "1" });
+    const path = offerte + "/lijn/" + line.data.lijnnr;
+    const replaced = await api.put(path, { artnr: "123.206227" });
+    if (replaced.data.btwKode !== "3") throw new Error("Changed article must use VAT code 3, got " + replaced.data.btwKode);
+    const explicit = await api.put(path, { artnr: "TESTART", btwKode: "2" });
+    if (explicit.data.btwKode !== "2") throw new Error("Explicit VAT code must win on article change");
+    const unchanged = await api.put(path, { artnr: "TESTART", aantal: 2 });
+    if (unchanged.data.btwKode !== "2") throw new Error("Unchanged article must retain its VAT code");
+  } finally {
+    await api.delete(offerte);
+  }
+}
+
+docs {
+  Write regression for TEST 4500 only. Article 123.206227 uses VAT code "3".
+}

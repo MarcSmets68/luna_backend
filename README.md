@@ -972,7 +972,8 @@ computes `offnr` as `(last offerte.offnr, via the offerte-x1 index) + 1` and
 
 When creating or updating an offertelijn, a blank `btwKode` uses the
 article's VAT code, then the standard VAT code if the article has none or
-cannot be found. Conversion resolves blank codes the same way for both
+cannot be found. Changing the article without supplying `btwKode` also
+reapplies that default. Conversion resolves blank codes the same way for both
 the new bonlijn and VAT calculation, without rewriting the source code.
 Non-blank codes are preserved and still subject to VAT validation.
 LunaV12 reference: `Offerte.w:6475` requires a code, `:11201,11246,11730`
