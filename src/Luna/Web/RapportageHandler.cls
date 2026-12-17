@@ -8,8 +8,7 @@
                   overview (see Luna.BusinessLogic.VerkoopFurBE).
     Description : Thin WebHandler only - routing/parsing/response shaping.
                   The path after /rapportage/ must be a known literal report
-                  route: "verkoop-fur", "omzetanalyse-dealers" or
-                  "omzetanalyse-dealers/soorten". Unknown -> 400. All
+                  route. Unknown -> 400. All
                   business logic and DB access lives in
                   Luna.BusinessLogic.VerkoopFurBE / OmzetanalyseDealersBE. See
                   docs/architecture/verkoop-fur-ontwerp.md for the full
@@ -27,6 +26,7 @@ USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.VerkoopFurBE.
+USING Luna.BusinessLogic.KlantorderOverzichtBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersCacheService.
 USING Luna.Web.Util.QueryParamHelper.
@@ -46,6 +46,7 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
     DEFINE PRIVATE VARIABLE cVerkoopFurSegment AS CHARACTER NO-UNDO INITIAL "verkoop-fur":u.
     DEFINE PRIVATE VARIABLE cOmzetSegment        AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers":u.
     DEFINE PRIVATE VARIABLE cOmzetSoortenSegment AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers/soorten":u.
+    DEFINE PRIVATE VARIABLE cKlantorderSegment AS CHARACTER NO-UNDO INITIAL "klantorders":u.
 
     /*------------------------------------------------------------------------------
         Purpose: Extracts the path segment(s) (if any) after the mount
@@ -450,11 +451,59 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
 
     END METHOD.
 
+    METHOD PRIVATE INTEGER PositiefGetal(INPUT pcValue AS CHARACTER, INPUT piDefault AS INTEGER,
+        INPUT pcNaam AS CHARACTER):
+        IF pcValue EQ "":u THEN RETURN piDefault.
+        IF LENGTH(pcValue) GT 9 OR NOT IsDigits(pcValue) THEN
+            UNDO, THROW NEW AppError(SUBSTITUTE("Ongeldige &1 - verwacht een positief geheel getal":u, pcNaam), 400).
+        IF INTEGER(pcValue) LE 0 THEN
+            UNDO, THROW NEW AppError(SUBSTITUTE("Ongeldige &1 - verwacht een positief geheel getal":u, pcNaam), 400).
+        RETURN INTEGER(pcValue).
+    END METHOD.
+
+    METHOD PRIVATE VOID HandleKlantorders(INPUT poRequest AS IWebRequest, INPUT pcMode AS CHARACTER):
+        DEFINE VARIABLE oService AS KlantorderOverzichtBE NO-UNDO.
+        DEFINE VARIABLE dVan AS DATE NO-UNDO.
+        DEFINE VARIABLE dTot AS DATE NO-UNDO.
+        DEFINE VARIABLE cWijze AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iKlnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iPage AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iSize AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lAlles AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lGevalideerd AS LOGICAL NO-UNDO.
+
+        IF LOOKUP(pcMode, "open,levertijden,nog-af-te-halen,te-factureren":u) EQ 0 THEN
+            UNDO, THROW NEW AppError("Onbekende klantorderlijst":u, 400).
+        IF NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumVan":u), OUTPUT dVan)
+            OR NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumTot":u), OUTPUT dTot) THEN
+            UNDO, THROW NEW AppError("Ongeldige datum - verwacht YYYY-MM-DD":u, 400).
+        IF dVan NE ? AND dTot NE ? AND dVan GT dTot THEN
+            UNDO, THROW NEW AppError("Datum van ligt na datum tot":u, 400).
+        IF NOT TryParseBool(QueryParamHelper:GetQueryValue(poRequest, "alles":u), FALSE, OUTPUT lAlles)
+            OR NOT TryParseBool(QueryParamHelper:GetQueryValue(poRequest, "gevalideerd":u), FALSE, OUTPUT lGevalideerd) THEN
+            UNDO, THROW NEW AppError("Ongeldige optie - verwacht true of false":u, 400).
+
+        ASSIGN
+            iKlnr = PositiefGetal(QueryParamHelper:GetQueryValue(poRequest, "klnr":u), 0, "klnr":u)
+            iPage = PositiefGetal(QueryParamHelper:GetQueryValue(poRequest, "page":u), 1, "page":u)
+            iSize = PositiefGetal(QueryParamHelper:GetQueryValue(poRequest, "pageSize":u), 25, "pageSize":u)
+            cWijze = QueryParamHelper:GetQueryValue(poRequest, "plaatsingWijze":u).
+        IF iSize GT 100 THEN
+            UNDO, THROW NEW AppError("pageSize is maximaal 100":u, 400).
+        IF cWijze NE "":u AND LOOKUP(cWijze, "Af te halen,Te plaatsen,Te leveren":u) EQ 0 THEN
+            UNDO, THROW NEW AppError("Ongeldige plaatsingswijze":u, 400).
+
+        oService = NEW KlantorderOverzichtBE().
+        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oService:GetOverzicht(pcMode, iKlnr, dVan, dTot, cWijze,
+            QueryParamHelper:GetQueryValue(poRequest, "voorzetsel":u), lGevalideerd, iPage, iSize, lAlles)).
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: Routes GET /rapportage/<report>. Route table:
                    verkoop-fur                     -> VerkoopFurBE
                    omzetanalyse-dealers            -> OmzetanalyseDealersBE:GetAnalyse
                    omzetanalyse-dealers/soorten    -> OmzetanalyseDealersBE:GetSoorten
+                   klantorders/{lijst}             -> KlantorderOverzichtBE:GetOverzicht
                  Anything else -> 400.
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
@@ -467,11 +516,20 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
         DEFINE VARIABLE dPeriodeVan AS DATE      NO-UNDO.
         DEFINE VARIABLE dPeriodeTot AS DATE      NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
-            RETURN 0.
-
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
+
+        IF cRemainder EQ cKlantorderSegment OR cRemainder BEGINS cKlantorderSegment + "/":u THEN
+        DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+            IF iSegCount NE 2 THEN
+                UNDO, THROW NEW AppError("Onbekende klantorderlijst":u, 400).
+            HandleKlantorders(poRequest, ENTRY(2, cRemainder, "/":u)).
+            RETURN 0.
+        END.
+
+        IF NOT AuthGuard:Check(poRequest) THEN
+            RETURN 0.
 
         IF iSegCount GE 1 AND iSegCount LE 2
            AND (cRemainder EQ cOmzetSegment OR cRemainder EQ cOmzetSoortenSegment) THEN
@@ -483,8 +541,8 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
         IF iSegCount NE 1 OR cRemainder NE cVerkoopFurSegment THEN
         DO:
             WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3 or /rapportage/&4":u,
-                    cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment)).
+                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4 or /rapportage/&5/{lijst}":u,
+                    cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cKlantorderSegment)).
             RETURN 0.
         END.
 

@@ -1,0 +1,35 @@
+meta {
+  name: Klantorders NogAfTeHalen
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/klantorders/nog-af-te-halen?datumVan=2026-12-01&datumTot=2026-12-31
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.groepen: isArray
+  res.body.aantal: isNumber
+  res.body.hasMore: isBoolean
+}
+
+docs {
+  Read-only week 52 selection. Representative response:
+  {
+    "items": [{ "groep": "1", "klnr": 1, "naam": "Test", "paknr": 6000123, "datum": "2026-12-17", "referentie": "ABC-123", "bedrag": 24.2, "bonnrs": [5000904] }],
+    "groepen": [{ "groep": "1", "totaal": 24.2 }],
+    "aantal": 1,
+    "totaal": 24.2,
+    "hasMore": false
+  }
+}

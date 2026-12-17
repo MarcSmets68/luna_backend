@@ -1,0 +1,21 @@
+meta {
+  name: Klantorders ongeldige periode
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/klantorders/nog-af-te-halen?datumVan=2026-12-31&datumTot=2026-12-01
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}

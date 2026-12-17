@@ -1,0 +1,35 @@
+meta {
+  name: Klantorders Open
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/klantorders/open?klnr=1&pageSize=25
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.groepen: isArray
+  res.body.aantal: isNumber
+  res.body.hasMore: isBoolean
+}
+
+docs {
+  Read-only week 52 selection. Representative response:
+  {
+    "items": [{ "groep": "5000904", "klnr": 1, "naam": "Test", "bonnr": 5000904, "lijnnr": 1, "datum": "2026-12-17", "levDatum": null, "artnr": "ABC", "omschrijving": "Spot", "teLeveren": 2, "prijs": 10, "bedrag": 20 }],
+    "groepen": [{ "groep": "5000904", "totaal": 20 }],
+    "aantal": 1,
+    "totaal": 20,
+    "hasMore": false
+  }
+}

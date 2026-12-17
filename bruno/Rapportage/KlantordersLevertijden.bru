@@ -1,0 +1,35 @@
+meta {
+  name: Klantorders Levertijden
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/klantorders/levertijden?datumTot=2026-12-31
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+  res.body.groepen: isArray
+  res.body.aantal: isNumber
+  res.body.hasMore: isBoolean
+}
+
+docs {
+  Read-only week 52 selection. Representative response:
+  {
+    "items": [{ "groep": "272", "klnr": 1, "naam": "Test", "bonnr": 5000904, "lijnnr": 1, "levDatum": "2026-12-24", "artnr": "ABC", "omschrijving": "Spot", "teLeveren": 2, "besteld": 2, "ordnr": 3000123, "levnr": 272, "opvolging": true, "referentie": "ABC-123" }],
+    "groepen": [],
+    "aantal": 1,
+    "totaal": null,
+    "hasMore": false
+  }
+}
