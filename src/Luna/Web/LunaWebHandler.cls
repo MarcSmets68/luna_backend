@@ -17,7 +17,7 @@ CLASS Luna.Web.LunaWebHandler INHERITS WebHandler ABSTRACT:
 
         cFlag = OS-GETENV("LUNA_READ_ONLY":u).
         IF cFlag EQ ? OR CAPS(TRIM(cFlag)) NE "TRUE":u THEN
-            RETURN SUPER().
+            RETURN SUPER:HandleRequest().
 
         oRequest = NEW WebRequest().
         ASSIGN
@@ -26,7 +26,7 @@ CLASS Luna.Web.LunaWebHandler INHERITS WebHandler ABSTRACT:
 
         IF cMethod EQ "GET":u OR cMethod EQ "HEAD":u OR cMethod EQ "OPTIONS":u
             OR (cMethod EQ "POST":u AND (cPath EQ "/login":u OR cPath EQ "/logout":u)) THEN
-            RETURN SUPER().
+            RETURN SUPER:HandleRequest().
 
         WriteReadOnlyResponse().
         RETURN 0.
