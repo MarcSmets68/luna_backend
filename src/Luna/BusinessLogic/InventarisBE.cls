@@ -297,7 +297,7 @@ CLASS Luna.BusinessLogic.InventarisBE:
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
 
         oItems = NEW JsonArray().
-        FOR EACH bStock FIELDS (artnr omschr-n groep magazijn aantal gereserveerd winkel x-aantal)
+        FOR EACH bStock FIELDS (artnr omschr-n groep magazijn aantal gereserveerd winkel x-aantal pickingkode pickingkleur)
             WHERE (bStock.aantal + bStock.gereserveerd + bStock.winkel + bStock.x-aantal) GT 0
             USE-INDEX artikel-x01 NO-LOCK BY bStock.artnr:
             dStock = bStock.aantal + bStock.gereserveerd + bStock.winkel + bStock.x-aantal.
@@ -308,6 +308,10 @@ CLASS Luna.BusinessLogic.InventarisBE:
             oItem:Add("groep":u, bStock.groep).
             oItem:Add("magazijn":u, bStock.magazijn).
             oItem:Add("lijstAantal":u, dStock).
+            oItem:Add("pickingkode":u, bStock.pickingkode).
+            oItem:Add("pickingkleur":u, bStock.pickingkleur).
+            oItem:Add("extern":u, bStock.x-aantal).
+            oItem:Add("winkel":u, bStock.winkel).
             oItems:Add(oItem).
         END.
         oResult = NEW JsonObject().

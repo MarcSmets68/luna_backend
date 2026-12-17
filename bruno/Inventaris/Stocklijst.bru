@@ -21,17 +21,25 @@ assert {
 }
 
 tests {
-  test("Stocklijst bevat alleen de vijf exportvelden en positieve voorraad", function () {
+  test("Stocklijst bevat de exportvelden en alleen positieve totale voorraad", function () {
     const body = res.getBody();
     expect(Object.keys(body)).to.deep.equal(["items"]);
     for (const item of body.items) {
-      expect(Object.keys(item).sort()).to.deep.equal(["artnr", "groep", "lijstAantal", "magazijn", "omschrijving"]);
+      expect(Object.keys(item).sort()).to.deep.equal([
+        "artnr", "extern", "groep", "lijstAantal", "magazijn", "omschrijving", "pickingkleur", "pickingkode", "winkel",
+      ]);
       expect(Number.isFinite(item.lijstAantal) && item.lijstAantal > 0).to.equal(true);
+      for (const key of ["pickingkode", "pickingkleur"]) {
+        expect(item[key] === null || typeof item[key] === "string").to.equal(true);
+      }
+      for (const key of ["extern", "winkel"]) {
+        expect(item[key] === null || Number.isFinite(item[key])).to.equal(true);
+      }
     }
   });
 }
 
 docs {
-  `{"items":[{"artnr":"DEMO-1","omschrijving":"Spot 36°","groep":"NOMA","magazijn":"M1","lijstAantal":2.5}]}`
+  `{"items":[{"artnr":"DEMO-1","omschrijving":"Spot 36°","groep":"NOMA","magazijn":"M1","lijstAantal":2.5,"pickingkode":"A1","pickingkleur":"WIT","extern":1.5,"winkel":1}]}`
   Alle artikelen met positieve totale voorraad (vrij + gereserveerd + winkel + extern), zonder paginering.
 }
