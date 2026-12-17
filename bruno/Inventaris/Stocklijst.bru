@@ -26,13 +26,13 @@ tests {
     expect(Object.keys(body)).to.deep.equal(["items"]);
     for (const item of body.items) {
       expect(Object.keys(item).sort()).to.deep.equal([
-        "artnr", "extern", "groep", "lijstAantal", "magazijn", "omschrijving", "pickingkleur", "pickingkode", "winkel",
+        "artnr", "extern", "groep", "lijstAantal", "magazijn", "omschrijving", "pickingkleur", "pickingkode", "telstock", "winkel",
       ]);
       expect(Number.isFinite(item.lijstAantal) && item.lijstAantal > 0).to.equal(true);
       for (const key of ["pickingkode", "pickingkleur"]) {
         expect(item[key] === null || typeof item[key] === "string").to.equal(true);
       }
-      for (const key of ["extern", "winkel"]) {
+      for (const key of ["telstock", "extern", "winkel"]) {
         expect(item[key] === null || Number.isFinite(item[key])).to.equal(true);
       }
     }
@@ -40,6 +40,6 @@ tests {
 }
 
 docs {
-  `{"items":[{"artnr":"DEMO-1","omschrijving":"Spot 36°","groep":"NOMA","magazijn":"M1","lijstAantal":2.5,"pickingkode":"A1","pickingkleur":"WIT","extern":1.5,"winkel":1}]}`
+  `{"items":[{"artnr":"DEMO-1","omschrijving":"Spot 36°","groep":"NOMA","magazijn":"M1","lijstAantal":2.5,"telstock":0,"pickingkode":"A1","pickingkleur":"WIT","extern":1.5,"winkel":1}]}`
   Alle artikelen met positieve totale voorraad (vrij + gereserveerd + winkel + extern), zonder paginering.
 }

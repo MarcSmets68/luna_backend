@@ -289,6 +289,30 @@ CLASS Luna.BusinessLogic.InventarisBE:
         RETURN oResult.
     END METHOD.
 
+    METHOD PRIVATE DECIMAL Telstock(INPUT pcArtnr AS CHARACTER, INPUT pdVrij AS DECIMAL, INPUT pdGereserv AS DECIMAL):
+        DEFINE BUFFER bLijn FOR bonlijn.
+        DEFINE BUFFER bMontage FOR bonlijn.
+        DEFINE VARIABLE dGemonteerd AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dEffectief AS DECIMAL NO-UNDO.
+
+        FOR EACH bLijn FIELDS (artnr te-lev groepnr swLed bonnr gereserv swEffectief)
+            WHERE bLijn.artnr EQ pcArtnr AND bLijn.te-lev NE 0
+            USE-INDEX bonlijn-x2 NO-LOCK:
+            IF bLijn.groepnr NE 0 AND bLijn.swLed THEN DO:
+                FIND FIRST bMontage WHERE bMontage.bonnr EQ bLijn.bonnr AND bMontage.groepnr EQ bLijn.groepnr
+                    AND bMontage.montage NO-LOCK NO-ERROR.
+                IF AVAILABLE bMontage THEN DO:
+                    IF bMontage.gereserv NE 0 OR (bMontage.besteld NE 0 AND bMontage.ledmontage) THEN
+                        dGemonteerd = dGemonteerd + bLijn.gereserv.
+                    ELSE IF bMontage.swEffectief THEN dEffectief = dEffectief + bLijn.gereserv.
+                    NEXT.
+                END.
+            END.
+            IF bLijn.swEffectief THEN dEffectief = dEffectief + bLijn.gereserv.
+        END.
+        RETURN pdVrij + (pdGereserv - dGemonteerd - dEffectief).
+    END METHOD.
+
     METHOD PUBLIC JsonObject StocklijstExport():
         DEFINE BUFFER bStock FOR artikel.
         DEFINE VARIABLE dStock AS DECIMAL NO-UNDO.
@@ -308,6 +332,7 @@ CLASS Luna.BusinessLogic.InventarisBE:
             oItem:Add("groep":u, bStock.groep).
             oItem:Add("magazijn":u, bStock.magazijn).
             oItem:Add("lijstAantal":u, dStock).
+            oItem:Add("telstock":u, Telstock(bStock.artnr, bStock.aantal, bStock.gereserveerd)).
             oItem:Add("pickingkode":u, bStock.pickingkode).
             oItem:Add("pickingkleur":u, bStock.pickingkleur).
             oItem:Add("extern":u, bStock.x-aantal).
