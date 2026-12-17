@@ -1,0 +1,68 @@
+meta {
+  name: CreateLijnFormRegression
+  type: http
+  seq: 104
+}
+
+post {
+  url: {{baseUrl}}/web/bon
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "type": "ORDERBEVESTIGING",
+    "klnr": 6584201,
+    "naam": "ZTEST BONLIJN FORM",
+    "munt": "EUR"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.stempel: eq O
+}
+
+script:post-response {
+  if (res.status !== 201) throw new Error("Could not create an open test bon");
+
+  const api = require("axios").create({
+    baseURL: bru.getEnvVar("baseUrl") + "/web",
+    headers: { "X-Auth-Token": bru.getVar("authToken") },
+    validateStatus: () => true
+  });
+  const bon = "/bon/" + res.body.bonnr;
+  const lineIds = [];
+  async function createLine(body) {
+    const response = await api.post(bon + "/lijn", { artnr: "123.206227", aantal: 2, vprijs: 20, ...body });
+    if (response.status === 201) lineIds.push(response.data.lijnnr);
+    return response;
+  }
+  try {
+    const blank = await createLine({ levDatum: "" });
+    if (blank.status !== 400) throw new Error("Blank levDatum: expected 400, got " + blank.status);
+    const omitted = await createLine({ bedrag: 40, btwKode: "6" });
+    if (omitted.status !== 201) throw new Error("Omitted levDatum: expected 201, got " + omitted.status);
+    const dated = await createLine({ levDatum: "2027-01-20" });
+    if (dated.status !== 201 || dated.data.levDatum !== "2027-01-20") throw new Error("Valid ISO levDatum was not stored");
+    const header = await api.get(bon);
+    if (header.status !== 200 || header.data.bedrag - header.data.btw !== 40) {
+      throw new Error("Open bon should include the EUR 40 line amount: " + JSON.stringify(header.data));
+    }
+  } finally {
+    for (const id of lineIds) await api.delete(bon + "/lijn/" + id);
+    await api.delete(bon);
+  }
+}
+
+docs {
+  Write regression for TEST 4500 only. Tests optional dates and the stored
+  open-order header, then deletes the temporary order and lines.
+}
