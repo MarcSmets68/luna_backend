@@ -128,7 +128,10 @@ fasefilters uit de V12-`OPEN QUERY BROWSER-1`-paden. Beide zijn lees-only:
 de V12-lussen die contactvelden, notities en blokkering bijwerken worden
 niet uitgevoerd. Afhaallijsten lezen de bestaande rijen op pakbonnummer.
 
-Open een factuur uit bellijstfase 4 (AN1) of 5 (AN2). De aparte voorbereidings-GET
+In fase 4 (AN1) en 5 (AN2) blijven alle V12-lijstrijen zichtbaar, maar
+`kanRegistrerenAanmaning` is alleen waar voor een vervallen, onbetaalde
+factuur van dezelfde klant. Proforma's, geplande en nog niet verwerkte
+facturen bieden geen registratiepad. De aparte voorbereidings-GET
 legt de geselecteerde bron en de open posten vast. De POST verwacht de
 ongewijzigde selectie en bevestiging dat de aanmaning al verzonden is:
 de API verzendt, print en exporteert zelf niets. Bij conflict, duplicaat

@@ -54,6 +54,8 @@ CLASS Luna.BusinessLogic.OpvolglijstBE:
     METHOD PUBLIC JsonObject Bel(INPUT piFase AS INTEGER, INPUT plAlles AS LOGICAL,
         INPUT piNa AS INTEGER, INPUT plNaProforma AS LOGICAL, INPUT piLimit AS INTEGER):
         DEFINE BUFFER bBel FOR bellijst.
+        DEFINE BUFFER bFactuur FOR factuur.
+        DEFINE BUFFER bBetaal FOR betaal.
         DEFINE VARIABLE oItems AS JsonArray NO-UNDO.
         DEFINE VARIABLE oRij AS JsonObject NO-UNDO.
         DEFINE VARIABLE dDatum AS DATE NO-UNDO.
@@ -77,6 +79,19 @@ CLASS Luna.BusinessLogic.OpvolglijstBE:
             END CASE.
             oRij = Rij(bBel.facnr, bBel.klnr, bBel.naam, bBel.b-bedrag, dDatum).
             oRij:Add("swProforma":u, bBel.swProforma).
+            IF piFase EQ 4 OR piFase EQ 5 THEN DO:
+                IF bBel.swProforma EQ FALSE THEN DO:
+                    FIND bFactuur WHERE bFactuur.facnr EQ bBel.facnr AND bFactuur.klnr EQ bBel.klnr NO-LOCK NO-ERROR.
+                    FIND bBetaal WHERE bBetaal.facnr EQ bBel.facnr AND bBetaal.klnr EQ bBel.klnr NO-LOCK NO-ERROR.
+                END.
+                ELSE DO:
+                    RELEASE bFactuur.
+                    RELEASE bBetaal.
+                END.
+                oRij:Add("kanRegistrerenAanmaning":u, AVAILABLE bFactuur AND AVAILABLE bBetaal
+                    AND bBetaal.swBetaald EQ FALSE AND dDatum LE TODAY
+                    AND (piFase EQ 4 OR bBel.aanm-datum1 NE ?)).
+            END.
             oRij:Add("saldo":u, bBel.saldo).
             oItems:Add(oRij).
         END.
