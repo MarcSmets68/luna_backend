@@ -541,7 +541,7 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
         IF iSegCount NE 1 OR cRemainder NE cVerkoopFurSegment THEN
         DO:
             WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4 or /rapportage/&5/{lijst}":u,
+                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4 or /rapportage/&5/<lijst>":u,
                     cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cKlantorderSegment)).
             RETURN 0.
         END.
