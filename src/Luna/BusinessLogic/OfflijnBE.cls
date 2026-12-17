@@ -45,6 +45,7 @@
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
+USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -338,6 +339,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
 
         RETURN TEMP-TABLE ttOfflijn:HANDLE.
 
+        CATCH oError AS JsonError:
+            UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
+        END CATCH.
     END METHOD.
 
     /*------------------------------------------------------------------------------

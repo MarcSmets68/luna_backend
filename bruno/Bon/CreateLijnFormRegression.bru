@@ -21,7 +21,7 @@ body:json {
     "type": "ORDERBEVESTIGING",
     "klnr": 6584201,
     "naam": "ZTEST BONLIJN FORM",
-    "munt": "EUR"
+    "munt": ""
   }
 }
 
@@ -48,13 +48,15 @@ script:post-response {
   try {
     const blank = await createLine({ levDatum: "" });
     if (blank.status !== 400) throw new Error("Blank levDatum: expected 400, got " + blank.status);
-    const omitted = await createLine({ bedrag: 40, btwKode: "6" });
+    const invalid = await createLine({ levDatum: "not-a-date" });
+    if (invalid.status !== 400) throw new Error("Invalid levDatum: expected 400, got " + invalid.status);
+    const omitted = await createLine({ bedrag: 40, btwKode: "3" });
     if (omitted.status !== 201) throw new Error("Omitted levDatum: expected 201, got " + omitted.status);
     const dated = await createLine({ levDatum: "2027-01-20" });
     if (dated.status !== 201 || dated.data.levDatum !== "2027-01-20") throw new Error("Valid ISO levDatum was not stored");
     const header = await api.get(bon);
     if (header.status !== 200 || header.data.bedrag - header.data.btw !== 40) {
-      throw new Error("Open bon should include the EUR 40 line amount: " + JSON.stringify(header.data));
+      throw new Error("Open bon should include the 40 line amount: " + JSON.stringify(header.data));
     }
   } finally {
     for (const id of lineIds) await api.delete(bon + "/lijn/" + id);

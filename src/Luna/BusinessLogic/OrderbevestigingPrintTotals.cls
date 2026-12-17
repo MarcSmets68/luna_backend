@@ -20,6 +20,28 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         ASSIGN lBtw = plBtw dKortPct = pdKortPct.
     END CONSTRUCTOR.
 
+    METHOD PUBLIC STATIC OrderbevestigingPrintTotals ForOpenBon(BUFFER pbBon FOR bon):
+        DEFINE BUFFER bBtwReg FOR btw-regime.
+
+        IF pbBon.stempel NE "O":u THEN RETURN ?.
+        FIND FIRST bBtwReg NO-LOCK WHERE bBtwReg.kode EQ pbBon.btw-reg NO-ERROR.
+        IF NOT AVAILABLE bBtwReg THEN
+            UNDO, THROW NEW AppError("Onbekend BTW-regime op de bon.":u, 409).
+
+        RETURN NEW OrderbevestigingPrintTotals(bBtwReg.sw1 EQ TRUE, pbBon.korting).
+    END METHOD.
+
+    METHOD PUBLIC VOID AddBonLine(BUFFER pbBonLijn FOR bonlijn):
+        DEFINE VARIABLE dTarief AS DECIMAL INITIAL ? NO-UNDO.
+        DEFINE BUFFER bBtwKode FOR btw-kode.
+
+        IF lBtw AND pbBonLijn.bedrag + pbBonLijn.totaal-recupel NE 0 THEN DO:
+            FIND FIRST bBtwKode NO-LOCK WHERE bBtwKode.kode EQ pbBonLijn.btw-kode NO-ERROR.
+            IF AVAILABLE bBtwKode THEN dTarief = bBtwKode.btw.
+        END.
+        AddLine(pbBonLijn.bedrag, pbBonLijn.totaal-recupel, pbBonLijn.btw-kode, dTarief).
+    END METHOD.
+
     METHOD PUBLIC VOID AddLine(INPUT pdBedrag AS DECIMAL, INPUT pdRecupel AS DECIMAL,
                                INPUT pcCode AS CHARACTER, INPUT pdTarief AS DECIMAL):
         ASSIGN dNetto = dNetto + pdBedrag dRecupel = dRecupel + pdRecupel.

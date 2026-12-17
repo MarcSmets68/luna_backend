@@ -64,9 +64,11 @@
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
+USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.BonBE.
 USING Luna.BusinessLogic.BonHerstelBE.
+USING Luna.BusinessLogic.OrderbevestigingPrintTotals.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -333,6 +335,34 @@ CLASS Luna.BusinessLogic.BonLijnBE:
 
         RETURN CreateBonLijnInternal( piBonnr, poBody, 0 ).
 
+        CATCH oError AS JsonError:
+            UNDO, THROW NEW AppError("Ongeldige waarden in het JSON-object.":u, 400).
+        END CATCH.
+    END METHOD.
+
+    METHOD PRIVATE VOID RefreshOpenOrderTotals(BUFFER pbBon FOR bon):
+        DEFINE VARIABLE oTotals AS OrderbevestigingPrintTotals NO-UNDO.
+        DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dBtw AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dTotaal AS DECIMAL NO-UNDO.
+        DEFINE BUFFER bTotalLine FOR bonlijn.
+
+        oTotals = OrderbevestigingPrintTotals:ForOpenBon(BUFFER pbBon).
+        IF NOT VALID-OBJECT(oTotals) THEN RETURN.
+
+        FOR EACH bTotalLine NO-LOCK WHERE bTotalLine.bonnr EQ pbBon.bonnr BY bTotalLine.lijnnr:
+            oTotals:AddBonLine(BUFFER bTotalLine).
+        END.
+        oTotals:GetTotals(OUTPUT dNetto, OUTPUT dRecupel, OUTPUT dBtw, OUTPUT dTotaal).
+        ASSIGN pbBon.n-bedrag = dNetto
+               pbBon.recupel-bedrag = dRecupel
+               pbBon.tot-btw = dBtw
+               pbBon.b-bedrag = dTotaal.
+
+        FINALLY:
+            IF VALID-OBJECT(oTotals) THEN DELETE OBJECT oTotals.
+        END FINALLY.
     END METHOD.
 
     /*------------------------------------------------------------------------------
@@ -453,6 +483,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
 
             IF bon.type EQ "HERSTELLING":u THEN
                 NEW BonHerstelBE():CheckAutoTransitionToInHerstelling( piBonnr ).
+
+            IF piExplicitLijnnr EQ 0 AND bon.type EQ "ORDERBEVESTIGING":u THEN
+                RefreshOpenOrderTotals(BUFFER bon).
 
             CREATE ttBonLijn.
             CopyToTt( BUFFER bonlijn, BUFFER ttBonLijn ).

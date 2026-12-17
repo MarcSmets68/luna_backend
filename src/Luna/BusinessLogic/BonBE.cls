@@ -307,6 +307,7 @@ CLASS Luna.BusinessLogic.BonBE:
     METHOD PUBLIC HANDLE CreateBon( INPUT poBody AS JsonObject ):
 
         DEFINE VARIABLE iNewBonnr AS INTEGER NO-UNDO.
+        DEFINE BUFFER bCustomer FOR klant.
 
         EMPTY TEMP-TABLE ttBon.
 
@@ -317,6 +318,11 @@ CLASS Luna.BusinessLogic.BonBE:
             ASSIGN bon.bonnr = iNewBonnr.
 
             ApplyFields( INPUT poBody, BUFFER bon ).
+
+            IF bon.type EQ "ORDERBEVESTIGING":u THEN DO:
+                FIND FIRST bCustomer NO-LOCK WHERE bCustomer.klnr EQ bon.klnr NO-ERROR.
+                IF AVAILABLE bCustomer THEN bon.btw-reg = bCustomer.btw-reg.
+            END.
 
             CREATE ttBon.
             CopyToTt( BUFFER bon, BUFFER ttBon ).
