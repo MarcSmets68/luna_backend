@@ -911,7 +911,12 @@ Full CRUD over a curated core subset of the `offerte` (quote) table (~90
 fields in total; only identification, customer, amount and status fields
 are exposed for now). See `Luna.BusinessLogic.OfferteBE` for the
 JSON-key-to-column field map. Offerte response objects include the raw,
-read-only `stempel` status code (`"O"` for open offertes).
+read-only `stempel` status code (`"O"` for open offertes) and `typeKorting`
+(`offerte.type-korting`). Creating an offerte defaults a blank type to
+`"K1"`, like LunaV12 (`Offerte.w:13386` sets the default, `:14082–14087`
+saves it, and `:17669` lists the K1–K5 options). Converting an existing
+offerte with a blank type uses K1 for line pricing without changing its
+stored type. An unrecognized non-blank type still returns 400.
 
 | Method | Path                            | Purpose                              |
 |--------|---------------------------------|---------------------------------------|

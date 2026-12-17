@@ -481,13 +481,16 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
     END METHOD.
 
     /*------------------------------------------------------------------------------
-        Purpose: Returns the typeKorting to pass into PricingEngineBE:
-                 SUBSTRING(offerte.type-korting,1,2) if it BEGINS "K1".."K5",
-                 otherwise "" (silent fallback - see design doc).
+        Purpose: Uses K1 for web offertes created without a discount type.
+                 Recognized prefixes are passed through; other types are
+                 rejected by PricingEngineBE.
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE CHARACTER BepaalTypeKortingVoorPricing():
 
         DEFINE VARIABLE cKort AS CHARACTER NO-UNDO.
+
+        IF TRIM(cTypeKortingOfferte) EQ "":u THEN
+            RETURN "K1":u.
 
         cKort = SUBSTRING(cTypeKortingOfferte, 1, 2).
 
