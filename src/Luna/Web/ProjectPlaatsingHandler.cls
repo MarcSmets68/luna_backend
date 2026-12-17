@@ -1,6 +1,5 @@
 USING Progress.Lang.AppError.
 USING OpenEdge.Web.IWebRequest.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.IHttpResponse.
@@ -10,7 +9,7 @@ USING Luna.BusinessLogic.ProjectPlaatsingBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.ProjectPlaatsingHandler INHERITS WebHandler:
+CLASS Luna.Web.ProjectPlaatsingHandler INHERITS Luna.Web.LunaWebHandler:
 
     METHOD PRIVATE LOGICAL IsProject(INPUT poRequest AS IWebRequest):
         RETURN poRequest:PathInfo BEGINS "/project":u.

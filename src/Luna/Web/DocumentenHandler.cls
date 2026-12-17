@@ -4,7 +4,6 @@ USING Progress.Json.ObjectModel.JsonObject.
 USING OpenEdge.Net.HTTP.HttpHeader.
 USING OpenEdge.Net.HTTP.IHttpResponse.
 USING OpenEdge.Web.IWebRequest.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING Luna.BusinessLogic.AuthGuard.
@@ -19,7 +18,7 @@ USING Luna.BusinessLogic.PakbonPickBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.DocumentenHandler INHERITS WebHandler:
+CLASS Luna.Web.DocumentenHandler INHERITS Luna.Web.LunaWebHandler:
 
     METHOD PRIVATE CHARACTER QueryValue(INPUT poRequest AS IWebRequest, INPUT pcName AS CHARACTER):
         DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.

@@ -408,16 +408,28 @@ first); each handler group has a `MissingAuthToken401` request that only
 passes with `AUTH_ENFORCE=true`.
 
 ### PASOE environment variables (`scripts/luna-env.local`)
-`AUTH_ENFORCE`, `DEV_ENDPOINTS_ENABLED`, `AUTH_EVERYONE_ADMIN` and
-`GEMINI_API_KEY` are OS environment variables that the PASOE agents inherit
+`AUTH_ENFORCE`, `DEV_ENDPOINTS_ENABLED`, `AUTH_EVERYONE_ADMIN`,
+`GEMINI_API_KEY` and `LUNA_READ_ONLY` are OS environment variables that the PASOE agents inherit
 from the process that starts the instance. `RestartPasoe.ps1`,
 `RestartMarcDev.ps1` and `start-luna-env.ps1` therefore dot-source
 `scripts/Load-LunaEnv.ps1`, which reads `scripts/luna-env.local` (one
-`NAME=VALUE` per line, gitignored, only these four names accepted, values
+`NAME=VALUE` per line, gitignored, only allowlisted names accepted, values
 never printed). Copy `scripts/luna-env.example` to `scripts/luna-env.local`
 and fill it in; a PASOE restart is needed for changes to apply. Starting
 PASOE by any other route (e.g. `tcman start` from a plain shell) does NOT
 load this file.
+
+Set `LUNA_READ_ONLY=true` in the production PASOE instance's own environment
+and leave `AUTH_ENFORCE=true`. Unset, blank, or any value other than trimmed
+`true` (case-insensitive) leaves existing behavior unchanged. The guard lets
+GET, HEAD, OPTIONS, and POST to `/web/login` or `/web/logout` reach the
+handler; other methods receive a JSON 403. This does not make the database
+connection read-only: login and logout still maintain authentication tokens.
+
+After deployment, verify the guard with
+`scripts/Verify-ReadOnlyGuard.ps1 -BaseUrl http://localhost:8081/web -Credential (Get-Credential)`
+(use the actual production PASOE port). Add `-FullMatrix` only in an approved
+MarcTest slot to also check PUT, PATCH, DELETE and logout.
 
 ## Compiling (CLI workflow — no PDSOE/Eclipse)
 ```powershell

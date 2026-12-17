@@ -12,7 +12,6 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.NPPPlanningBE.
@@ -20,7 +19,7 @@ USING Luna.BusinessLogic.AuthGuard.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.NPPPlanningHandler INHERITS WebHandler:
+CLASS Luna.Web.NPPPlanningHandler INHERITS Luna.Web.LunaWebHandler:
 
     /*------------------------------------------------------------------------------
         Purpose: Writes a JSON response with the given status code.

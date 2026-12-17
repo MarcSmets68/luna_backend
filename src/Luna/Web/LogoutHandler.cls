@@ -19,14 +19,13 @@ USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
 USING OpenEdge.Net.HTTP.HttpHeader.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.AuthBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.LogoutHandler INHERITS WebHandler:
+CLASS Luna.Web.LogoutHandler INHERITS Luna.Web.LunaWebHandler:
 
     /* Extracts the session token from the X-Auth-Token header.
        DEVIATION FROM ORIGINAL ONTWERP (paragraaf 1.4): the ontwerp
