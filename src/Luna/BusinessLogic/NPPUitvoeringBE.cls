@@ -1,6 +1,7 @@
 USING Progress.Lang.*.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.ArtlogDocnr.
 USING Luna.BusinessLogic.BonBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -545,7 +546,7 @@ CLASS Luna.BusinessLogic.NPPUitvoeringBE:
         CREATE bLog.
         ASSIGN bLog.artnr = pbArticle.artnr bLog.lijnnr = iNext bLog.datum = TODAY
             bLog.uur = STRING(TIME, "HH:MM:SS":u)
-            bLog.docnr = "BON":u + STRING(bLine.bonnr, "999,9999":u)
+            bLog.docnr = ArtlogDocnr:Format("BON":u, bLine.bonnr)
             bLog.omschr = pcOmschrijving bLog.kllev = bBon.klnr bLog.naam = bBon.naam
             bLog.beweging = "P":u bLog.aantal = pdAmount bLog.aprijs = pbArticle.aprijs
             bLog.munt = pbArticle.munt bLog.koers = (IF AVAILABLE bCurrency THEN bCurrency.koers ELSE 1)

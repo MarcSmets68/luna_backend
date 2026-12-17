@@ -195,11 +195,10 @@ required.
   wildcard (same approach as handler5/handler7 above).
 - `handler15=Luna.Web.RapportageHandler: /rapportage` — maps
   `/web/rapportage` (and, via the implicit trailing wildcard,
-  `/web/rapportage/{report}`) to the new Rapportage WebHandler. Today
-  only the literal 1st path segment `verkoop-fur` is valid
-  (`GET /web/rapportage/verkoop-fur` — Verkoop FUR dealer overview, see
-  `Luna.BusinessLogic.VerkoopFurBE` and
-  `docs/architecture/verkoop-fur-ontwerp.md`); any other segment is a
+  `/web/rapportage/{report}`) to the Rapportage WebHandler. Reports include
+  `verkoop-fur`, `omzetanalyse-dealers` and
+  [`open-inkoop`](docs/modules/open-inkoop.md). Open inkoop uses this existing
+  mapping; no additional handler number is needed. An unknown report is a
   400, any method other than GET is a 405. Added to the actual
   `openedge.properties` at `C:\OpenEdge\MarcOepas\conf` (outside this
   workspace) and the PASOE instance has been restarted to pick it up.
