@@ -7,7 +7,10 @@
     the project's primary compile workflow (no PDSOE/Eclipse).
 #>
 
-param([string]$BackendRoot = (Split-Path -Parent $PSScriptRoot))
+param(
+    [string]$BackendRoot = (Split-Path -Parent $PSScriptRoot),
+    [string]$TempDirectory
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -49,10 +52,20 @@ foreach ($name in $checkOnly) {
     $file = Join-Path (Join-Path $backendRoot 'scripts\pilots') $name
     if (Test-Path -LiteralPath $file -PathType Leaf) { $compileParam += ";$file" }
 }
-$output = & "$dlc\bin\_progres.exe" -b -p "$PSScriptRoot\compile.p" -param $compileParam -db LunaNew -H lhdc01 -S 4500 -N TCP -cpstream UTF-8 -cpinternal UTF-8 2>&1
-$output | Write-Output
+$tempArgs = @()
+if ($TempDirectory) { $tempArgs = @('-T', (Resolve-Path -LiteralPath $TempDirectory).ProviderPath) }
+if ($TempDirectory) {
+    $ErrorActionPreference = 'Continue'
+}
+try {
+    $output = & "$dlc\bin\_progres.exe" -b @tempArgs -p "$PSScriptRoot\compile.p" -param $compileParam -db LunaNew -H lhdc01 -S 4500 -N TCP -cpstream UTF-8 -cpinternal UTF-8 2>&1
+    $compileExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = 'Stop'
+}
+$output | ForEach-Object { $_.ToString() } | Write-Output
 
-if ($output -match "ERROR compiling" -or $LASTEXITCODE -ne 0) {
+if ($output -match "ERROR compiling" -or $compileExit -ne 0) {
     Write-Error "Compile failed - see ERROR lines above."
     exit 1
 }

@@ -50,10 +50,21 @@ if (Test-Path -LiteralPath $build) {
 }
 $powershell = Join-Path $PSHOME 'powershell.exe'
 $compile = Join-Path $Worktree 'scripts\compile.ps1'
-& $powershell -NoProfile -ExecutionPolicy Bypass -File $compile -BackendRoot $Worktree |
-    Tee-Object -FilePath (Join-Path $evidence 'compile.log')
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $build 'Luna\Web\DocumentenHandler.r'))) {
-    throw 'Backend compile did not finish successfully. No usage check or restart attempted.'
+$tempDirectory = [IO.Directory]::CreateDirectory((Join-Path $evidence 'abl-temp')).FullName
+$compileLog = Join-Path $evidence 'compile.log'
+Write-Host "Compiling from $Worktree with OpenEdge temporary directory $tempDirectory"
+Push-Location -LiteralPath $Worktree
+try {
+    $ErrorActionPreference = 'Continue'
+    & $powershell -NoProfile -ExecutionPolicy Bypass -File $compile -BackendRoot $Worktree -TempDirectory $tempDirectory 2>&1 |
+        ForEach-Object { $_.ToString() } | Tee-Object -FilePath $compileLog
+    $compileExit = $LASTEXITCODE
+} finally {
+    $ErrorActionPreference = 'Stop'
+    Pop-Location
+}
+if ($compileExit -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $build 'Luna\Web\DocumentenHandler.r'))) {
+    throw "Backend compile failed (exit $compileExit); full output: $compileLog. No usage check or restart attempted."
 }
 Write-Host "ABL compile OK: $commit"
 
@@ -61,7 +72,7 @@ $pilots = Join-Path $Worktree 'scripts\pilots'
 . (Join-Path $pilots 'Invoke-DocumentenAblBatch.ps1')
 $dlc = if ($env:DLC) { $env:DLC } else { 'C:\Progress\OpenEdge' }
 $usage = Join-Path $pilots '7-aanmaning-gebruik.p'
-$arguments = "-p `"$usage`" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA"
+$arguments = "-T `"$tempDirectory`" -p `"$usage`" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA"
 $counts = @(Invoke-DocumentenAblBatch (Join-Path $dlc 'bin\_progres.exe') $arguments (Join-Path $evidence 'usage.log') |
     Where-Object { $_ })
 $expected = @(
