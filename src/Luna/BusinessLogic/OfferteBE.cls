@@ -19,6 +19,8 @@
                   btw              -> tot-btw
                   offgroep         -> offgroep
                   soort            -> soort
+                  stempel          -> stempel            (raw code, read-only)
+                  typeKorting      -> type-korting       (raw code, read-only)
                   passief          -> passief
                   verloren         -> verloren
                   verkocht         -> verkocht
@@ -71,6 +73,8 @@ CLASS Luna.BusinessLogic.OfferteBE:
         FIELD btw           AS DECIMAL   SERIALIZE-NAME "btw":u
         FIELD offgroep      AS CHARACTER SERIALIZE-NAME "offgroep":u
         FIELD soort         AS CHARACTER SERIALIZE-NAME "soort":u
+        FIELD stempel       AS CHARACTER SERIALIZE-NAME "stempel":u
+        FIELD typeKorting   AS CHARACTER SERIALIZE-NAME "typeKorting":u
         FIELD passief       AS LOGICAL   SERIALIZE-NAME "passief":u
         FIELD verloren      AS LOGICAL   SERIALIZE-NAME "verloren":u
         FIELD verkocht      AS LOGICAL   SERIALIZE-NAME "verkocht":u
@@ -101,6 +105,8 @@ CLASS Luna.BusinessLogic.OfferteBE:
             pbTt.btw           = pbOfferte.tot-btw
             pbTt.offgroep      = pbOfferte.offgroep
             pbTt.soort         = pbOfferte.soort
+            pbTt.stempel       = pbOfferte.stempel
+            pbTt.typeKorting   = pbOfferte.type-korting
             pbTt.passief       = pbOfferte.passief
             pbTt.verloren      = pbOfferte.verloren
             pbTt.verkocht      = pbOfferte.verkocht
@@ -141,6 +147,15 @@ CLASS Luna.BusinessLogic.OfferteBE:
         IF poBody:Has("besteldatum":u)   THEN pbOfferte.besteldatum   = poBody:GetDate("besteldatum":u).
         IF poBody:Has("verkochtdatum":u) THEN pbOfferte.verkochtdatum = poBody:GetDate("verkochtdatum":u).
         IF poBody:Has("opm":u)           THEN pbOfferte.opm           = poBody:GetCharacter("opm":u).
+
+    END METHOD.
+
+    METHOD PRIVATE VOID ApplyCreateFields( INPUT poBody AS JsonObject, BUFFER pbOfferte FOR offerte ):
+
+        ApplyFields( INPUT poBody, BUFFER pbOfferte ).
+
+        IF TRIM(pbOfferte.type-korting) EQ "":u THEN
+            pbOfferte.type-korting = "K1":u.
 
     END METHOD.
 
@@ -288,7 +303,7 @@ CLASS Luna.BusinessLogic.OfferteBE:
                     offerte.versie = iVersie
                     .
 
-                ApplyFields( INPUT poBody, BUFFER offerte ).
+                ApplyCreateFields( INPUT poBody, BUFFER offerte ).
 
                 CREATE ttOfferte.
                 CopyToTt( BUFFER offerte, BUFFER ttOfferte ).
@@ -322,7 +337,7 @@ CLASS Luna.BusinessLogic.OfferteBE:
                 offerte.versie = iVersie
                 .
 
-            ApplyFields( INPUT poBody, BUFFER offerte ).
+            ApplyCreateFields( INPUT poBody, BUFFER offerte ).
 
             CREATE ttOfferte.
             CopyToTt( BUFFER offerte, BUFFER ttOfferte ).

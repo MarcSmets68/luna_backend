@@ -135,14 +135,42 @@ CLASS Luna.BusinessLogic.OfflijnBE:
 
     END METHOD.
 
+    METHOD PUBLIC STATIC CHARACTER ResolveBtwKode( INPUT pcArtnr AS CHARACTER, INPUT pcBtwKode AS CHARACTER ):
+
+        DEFINE BUFFER bArtikel FOR artikel.
+        DEFINE BUFFER bBtwKode FOR btw-kode.
+
+        IF pcBtwKode NE ? AND TRIM(pcBtwKode) NE "":u THEN
+            RETURN pcBtwKode.
+
+        IF pcArtnr NE ? AND TRIM(pcArtnr) NE "":u THEN
+        DO:
+            FIND FIRST bArtikel NO-LOCK WHERE bArtikel.artnr EQ pcArtnr NO-ERROR.
+            IF AVAILABLE bArtikel AND bArtikel.btw-kode NE ? AND TRIM(bArtikel.btw-kode) NE "":u THEN
+                RETURN bArtikel.btw-kode.
+        END.
+
+        FIND FIRST bBtwKode NO-LOCK WHERE bBtwKode.standaard NO-ERROR.
+        IF AVAILABLE bBtwKode THEN
+            RETURN bBtwKode.kode.
+
+        RETURN pcBtwKode.
+
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: Applies every field present in the JSON request body onto
                  the given `offlijn` buffer. Fields absent from the body are
-                 left untouched, so this also works for partial updates.
+                 left untouched except that btw-kode is re-defaulted if
+                 blank or if the article changes without an explicit code.
                  `offnr`/`versie`/`lijnnr` are never touched here - they are
                  set once on create and are immutable.
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE VOID ApplyFields( INPUT poBody AS JsonObject, BUFFER pbOfflijn FOR offlijn ):
+
+        DEFINE VARIABLE cOldArtnr AS CHARACTER NO-UNDO.
+
+        cOldArtnr = pbOfflijn.artnr.
 
         IF poBody:Has("groepnr":u)             THEN pbOfflijn.groepnr    = poBody:GetInteger("groepnr":u).
         IF poBody:Has("subgroepnr":u)          THEN pbOfflijn.subgroepnr = poBody:GetInteger("subgroepnr":u).
@@ -155,6 +183,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         IF poBody:Has("brutoVerkoopprijs":u)    THEN pbOfflijn.bprijs     = poBody:GetDecimal("brutoVerkoopprijs":u).
         IF poBody:Has("korting":u)              THEN pbOfflijn.korting    = poBody:GetDecimal("korting":u).
         IF poBody:Has("btwKode":u)              THEN pbOfflijn.btw-kode   = poBody:GetCharacter("btwKode":u).
+        ELSE IF pbOfflijn.artnr NE cOldArtnr    THEN pbOfflijn.btw-kode   = "":u.
         IF poBody:Has("bedrag":u)               THEN pbOfflijn.bedrag     = poBody:GetDecimal("bedrag":u).
         IF poBody:Has("bruto":u)                THEN pbOfflijn.bruto      = poBody:GetDecimal("bruto":u).
         IF poBody:Has("aankoopprijs":u)         THEN pbOfflijn.aprijs     = poBody:GetDecimal("aankoopprijs":u).
@@ -164,6 +193,8 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         IF poBody:Has("subtotaal":u)             THEN pbOfflijn.subtotaal  = poBody:GetLogical("subtotaal":u).
         IF poBody:Has("kolomtitel":u)            THEN pbOfflijn.kolomtitel = poBody:GetLogical("kolomtitel":u).
         IF poBody:Has("infolijn":u)              THEN pbOfflijn.infolijn   = poBody:GetLogical("infolijn":u).
+
+        pbOfflijn.btw-kode = ResolveBtwKode(pbOfflijn.artnr, pbOfflijn.btw-kode).
 
     END METHOD.
 

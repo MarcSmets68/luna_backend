@@ -933,7 +933,13 @@ still returns `201`/`200` as documented.
 Full CRUD over a curated core subset of the `offerte` (quote) table (~90
 fields in total; only identification, customer, amount and status fields
 are exposed for now). See `Luna.BusinessLogic.OfferteBE` for the
-JSON-key-to-column field map.
+JSON-key-to-column field map. Offerte response objects include the raw,
+read-only `stempel` status code (`"O"` for open offertes) and `typeKorting`
+(`offerte.type-korting`). Creating an offerte defaults a blank type to
+`"K1"`, like LunaV12 (`Offerte.w:13386` sets the default, `:14082–14087`
+saves it, and `:17669` lists the K1–K5 options). Converting an existing
+offerte with a blank type uses K1 for line pricing without changing its
+stored type. An unrecognized non-blank type still returns 400.
 
 | Method | Path                            | Purpose                              |
 |--------|---------------------------------|---------------------------------------|
@@ -964,6 +970,18 @@ computes `offnr` as `(last offerte.offnr, via the offerte-x1 index) + 1` and
 `bonnr` allocation. The explicit-`offnr`+`versie` path is unchanged.
 
 ## Offlijn CRUD (`/web/offerte/{offnr}/{versie}/lijn`)
+
+When creating or updating an offertelijn, a blank `btwKode` uses the
+article's VAT code, then the standard VAT code if the article has none or
+cannot be found. Changing the article without supplying `btwKode` also
+reapplies that default. Conversion resolves blank codes the same way for both
+the new bonlijn and VAT calculation, without rewriting the source code.
+Non-blank codes are preserved and still subject to VAT validation.
+Converted headings and info lines are copied to the order but do not
+count toward its VAT codes.
+LunaV12 reference: `Offerte.w:6475` requires a code, `:11201,11246,11730`
+default line VAT from the article, `:13145–13148` look up the standard
+code for a blank, and `:11936` copies the offertelijn code to the bonlijn.
 Full CRUD over a curated core subset of the `offlijn` (quote line) table
 (~60 fields in total; only identification, article, quantity, pricing and
 status fields are exposed for now). See `Luna.BusinessLogic.OfflijnBE` for

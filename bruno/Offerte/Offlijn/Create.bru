@@ -19,7 +19,7 @@ headers {
 body:json {
   {
     "lijnnr": 10,
-    "artnr": "TESTART",
+    "artnr": "123.206227",
     "omschrijving": "Test offertelijn voor CRUD",
     "aantal": 2,
     "verkoopprijs": 49.95,
@@ -30,6 +30,12 @@ body:json {
 assert {
   res.status: eq 201
   res.body.lijnnr: eq 10
+}
+
+tests {
+  test("defaults to the article VAT code", function () {
+    expect(res.body.btwKode).to.equal("3");
+  });
 }
 
 docs {

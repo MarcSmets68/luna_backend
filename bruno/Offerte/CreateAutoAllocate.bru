@@ -28,6 +28,7 @@ body:json {
 assert {
   res.status: eq 201
   res.body.versie: eq 1
+  res.body.typeKorting: eq K1
 }
 
 script:post-response {
