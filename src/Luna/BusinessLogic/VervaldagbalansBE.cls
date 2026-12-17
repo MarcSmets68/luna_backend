@@ -303,7 +303,8 @@ CLASS Luna.BusinessLogic.VervaldagbalansBE:
 
         cModus = TRIM(IF pcModus NE ? AND pcModus NE "":u THEN LC(pcModus) ELSE "openstaand-vervallen":u).
 
-        IF LOOKUP(cModus, "openstaand-vervallen,vervallen,vervallen-op-datum,30-60,60-90,90-plus":u) EQ 0 THEN
+        IF INDEX(cModus, ",":u) GT 0
+           OR LOOKUP(cModus, "openstaand-vervallen,vervallen,vervallen-op-datum,30-60,60-90,90-plus":u) EQ 0 THEN
             UNDO, THROW NEW AppError(
                 SUBSTITUTE("Ongeldige modus '&1' - verwacht openstaand-vervallen, vervallen, vervallen-op-datum, 30-60, 60-90 of 90-plus":u, cModus),
                 400).
