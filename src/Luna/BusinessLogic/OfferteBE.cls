@@ -19,6 +19,7 @@
                   btw              -> tot-btw
                   offgroep         -> offgroep
                   soort            -> soort
+                  stempel          -> stempel            (raw code, read-only)
                   passief          -> passief
                   verloren         -> verloren
                   verkocht         -> verkocht
@@ -71,6 +72,7 @@ CLASS Luna.BusinessLogic.OfferteBE:
         FIELD btw           AS DECIMAL   SERIALIZE-NAME "btw":u
         FIELD offgroep      AS CHARACTER SERIALIZE-NAME "offgroep":u
         FIELD soort         AS CHARACTER SERIALIZE-NAME "soort":u
+        FIELD stempel       AS CHARACTER SERIALIZE-NAME "stempel":u
         FIELD passief       AS LOGICAL   SERIALIZE-NAME "passief":u
         FIELD verloren      AS LOGICAL   SERIALIZE-NAME "verloren":u
         FIELD verkocht      AS LOGICAL   SERIALIZE-NAME "verkocht":u
@@ -101,6 +103,7 @@ CLASS Luna.BusinessLogic.OfferteBE:
             pbTt.btw           = pbOfferte.tot-btw
             pbTt.offgroep      = pbOfferte.offgroep
             pbTt.soort         = pbOfferte.soort
+            pbTt.stempel       = pbOfferte.stempel
             pbTt.passief       = pbOfferte.passief
             pbTt.verloren      = pbOfferte.verloren
             pbTt.verkocht      = pbOfferte.verkocht

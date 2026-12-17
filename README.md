@@ -911,7 +911,8 @@ still returns `201`/`200` as documented.
 Full CRUD over a curated core subset of the `offerte` (quote) table (~90
 fields in total; only identification, customer, amount and status fields
 are exposed for now). See `Luna.BusinessLogic.OfferteBE` for the
-JSON-key-to-column field map.
+JSON-key-to-column field map. Offerte response objects include the raw,
+read-only `stempel` status code (`"O"` for open offertes).
 
 | Method | Path                            | Purpose                              |
 |--------|---------------------------------|---------------------------------------|
