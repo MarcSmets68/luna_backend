@@ -16,5 +16,6 @@ Schrijvers nemen locks in de volgorde artikel → staging (waar van toepassing) 
 Een exact artikelnummer of opgeslagen barcode krijgt voorrang op de interpretatie als nummer-aantal. Anders kan een opgeslagen barcode met koppelteken naar een ander artikel verwijzen.
 
 `GET /web/inventaris/stocklijst` leest in één doorgang alle artikelen met een positieve som van vrije, gereserveerde, winkel- en externe voorraad. Het exportpad gebruikt geen schrijfbevoegdheid of sessie-opruiming en staat los van de gepagineerde inventarislijst.
+Naast de totale voorraad (`lijstAantal`) geeft het exportpad `pickingkode`, `pickingkleur`, `extern` (`artikel.x-aantal`, vóór aftrek van externe reserveringen) en `winkel` (`artikel.winkel`) terug.
 
 Bruno: `Inventaris/` bevat lezen, read-only preview, vlag-uit en afzonderlijke testfixtures. Vul `inventarisArtnr`, `inventarisScan`, `telVersion`, `inventarisVersion` en `artikelVersion` uitsluitend met geverifieerde testwaarden. Voor `ScanBarcodeFixture`: gebruik als `inventarisScan` een bestaande barcode in de vorm nummer-aantal waarvan het nummer naar een ander testartikel verwijst, en als `inventarisArtnr` het artikel van de opgeslagen barcode. Voer geen collectiebrede run met actieve writes uit.
