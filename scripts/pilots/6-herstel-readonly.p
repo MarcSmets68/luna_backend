@@ -15,6 +15,7 @@ DEFINE VARIABLE iRapnr AS INTEGER NO-UNDO.
 DEFINE VARIABLE iRapClosed AS INTEGER NO-UNDO.
 DEFINE VARIABLE iRapLog AS INTEGER NO-UNDO.
 DEFINE VARIABLE cSku AS CHARACTER NO-UNDO.
+DEFINE VARIABLE cDoc AS CHARACTER NO-UNDO.
 DEFINE VARIABLE iV AS INTEGER NO-UNDO.
 DEFINE VARIABLE iA AS INTEGER NO-UNDO.
 DEFINE VARIABLE iLogUnknown AS INTEGER NO-UNDO.
@@ -101,13 +102,14 @@ END.
 FOR EACH herstel NO-LOCK WHERE herstel.datum NE ? AND herstel.datum GE dToday - 365
     AND herstel.datum LE dToday AND herstel.stock AND herstel.artnr NE ? AND herstel.artnr NE ""
     BY herstel.datum DESCENDING BY herstel.rapnr DESCENDING:
-    IF NOT CAN-FIND(FIRST artlog WHERE artlog.docnr EQ "HER" + STRING(herstel.rapnr, "999,9999")
+    cDoc = "HER" + REPLACE(STRING(herstel.rapnr, "999,9999"), SESSION:NUMERIC-SEPARATOR, ".").
+    IF NOT CAN-FIND(FIRST artlog WHERE REPLACE(artlog.docnr, ",", ".") EQ cDoc
         AND artlog.artnr EQ herstel.artnr AND (artlog.beweging EQ "V" OR artlog.beweging EQ "A") NO-LOCK) THEN NEXT.
     ASSIGN iRapLog = herstel.rapnr cSku = herstel.artnr.
     LEAVE.
 END.
 IF iRapLog GT 0 THEN DO:
-    FOR EACH artlog NO-LOCK WHERE artlog.docnr EQ "HER" + STRING(iRapLog, "999,9999") AND artlog.artnr EQ cSku
+    FOR EACH artlog NO-LOCK WHERE REPLACE(artlog.docnr, ",", ".") EQ cDoc AND artlog.artnr EQ cSku
         AND (artlog.beweging EQ "V" OR artlog.beweging EQ "A"):
         IF artlog.datum EQ ? THEN iLogUnknown = iLogUnknown + 1.
         ELSE IF artlog.datum GE dToday - 365 AND artlog.datum LE dToday THEN DO:

@@ -68,7 +68,7 @@ FIND afkeur WHERE afkeur.rapnr EQ iRap NO-LOCK NO-ERROR.
 IF NOT AVAILABLE afkeur OR (afkeur.klnr EQ 11790 AND afkeur.artnr EQ artikel.artnr
     AND afkeur.aantal EQ 1 AND afkeur.stock AND afkeur.probleem EQ "ZTEST stuk 7 afkeur boeken") NE TRUE THEN
     UNDO, THROW NEW AppError("Not the bounded synthetic pilot report.").
-cDoc = "RAP" + STRING(iRap, "999,9999").
+cDoc = "RAP" + REPLACE(STRING(iRap, "999,9999"), SESSION:NUMERIC-SEPARATOR, ".").
 RUN RowValues(INPUT (BUFFER afkeur:HANDLE)).
 IF cMode EQ "snapshot" THEN RUN RowValues(INPUT (BUFFER artikel:HANDLE)).
 FIND LAST bLastLog WHERE bLastLog.artnr EQ artikel.artnr NO-LOCK USE-INDEX artlog-x1 NO-ERROR.

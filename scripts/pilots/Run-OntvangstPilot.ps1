@@ -427,8 +427,7 @@ function Assert-After($Before, $After) {
     $total = (Number $After 'artikel.aantal') + (Number $After 'artikel.xAantal') +
         (Number $After 'artikel.gereserveerd') + (Number $After 'artikel.winkel')
     if ($row.Count -ne 6 -or $row[0] -cne 'L' -or (Number @{ qty = $row[1] } 'qty') -ne $receiptQty -or
-        $row[2] -cnotmatch '^ORD[0-9., ]+$' -or
-        ($row[2] -replace '[., ]') -cne ($Before['order.doc'] -replace '[., ]') -or
+        $row[2] -cnotmatch '^ORD[0-9]{3}\.[0-9]{4}$' -or $row[2] -cne $Before['order.doc'] -or
         (Number @{ supplier = $row[3] } 'supplier') -ne (Number $Before 'order.levnr') -or
         $row[4] -cne $After['today'] -or (Number @{ stock = $row[5] } 'stock') -ne $total) {
         Stop-Pilot 'New artlog row does not match movement L, receipt quantity, purchase document, supplier, date and total stock.'

@@ -1,4 +1,5 @@
 USING Luna.BusinessLogic.BonBE.
+USING Luna.BusinessLogic.ArtlogDocnr.
 USING Luna.BusinessLogic.BonLijnBE.
 USING Luna.BusinessLogic.FactuurBE.
 USING Luna.BusinessLogic.FacLijnBE.
@@ -69,6 +70,8 @@ FUNCTION PakGate RETURNS LOGICAL (INPUT piPak AS INTEGER):
     DEFINE BUFFER o FOR bon.
     DEFINE BUFFER ol FOR bonlijn.
     DEFINE BUFFER r FOR reservatie.
+    DEFINE VARIABLE cDoc AS CHARACTER NO-UNDO.
+    cDoc = ArtlogDocnr:Format("PAK", piPak).
     FIND h WHERE h.paknr EQ piPak NO-LOCK NO-ERROR.
     IF NOT AVAILABLE h THEN RETURN FALSE.
     IF (h.stempel EQ "O" AND h.validatie EQ FALSE AND h.afgedrukt EQ FALSE AND h.facnr EQ 0
@@ -92,7 +95,7 @@ FUNCTION PakGate RETURNS LOGICAL (INPUT piPak AS INTEGER):
         AND CAN-FIND(FIRST r WHERE r.bonnr EQ l.bonnr AND r.lijnnr EQ l.blijnnr AND r.artnr EQ l.artnr)
         AND NOT CAN-FIND(FIRST r WHERE r.bonnr EQ l.bonnr AND r.lijnnr EQ l.blijnnr AND r.artnr NE l.artnr)
         AND NOT CAN-FIND(FIRST artlog WHERE artlog.artnr EQ l.artnr
-            AND artlog.docnr EQ ("PAK" + STRING(piPak, "999,9999")))) NE TRUE THEN RETURN FALSE.
+            AND (artlog.docnr EQ cDoc OR artlog.docnr EQ REPLACE(cDoc, ".", ",")))) NE TRUE THEN RETURN FALSE.
     RETURN TRUE.
 END FUNCTION.
 
@@ -100,6 +103,8 @@ FUNCTION FacGate RETURNS LOGICAL (INPUT piFac AS INTEGER):
     DEFINE BUFFER h FOR factuur.
     DEFINE BUFFER l FOR faclijn.
     DEFINE BUFFER a FOR artikel.
+    DEFINE VARIABLE cDoc AS CHARACTER NO-UNDO.
+    cDoc = ArtlogDocnr:Format("FAC", piFac).
     FIND h WHERE h.facnr EQ piFac NO-LOCK NO-ERROR.
     IF NOT AVAILABLE h THEN RETURN FALSE.
     IF (h.stempel EQ "O" AND h.type AND h.datum NE ? AND h.munt EQ "EUR"
@@ -114,7 +119,7 @@ FUNCTION FacGate RETURNS LOGICAL (INPUT piFac AS INTEGER):
         AND NOT l.kolomtitel AND NOT l.infolijn AND NOT l.subtotaal AND Ordinary(l.artnr)
         AND NOT CAN-FIND(FIRST faclijn WHERE faclijn.facnr EQ piFac AND faclijn.lijnnr NE l.lijnnr)
         AND NOT CAN-FIND(FIRST artlog WHERE artlog.artnr EQ l.artnr
-            AND artlog.docnr EQ ("FAC" + STRING(piFac, "999,9999")))) NE TRUE THEN RETURN FALSE.
+            AND (artlog.docnr EQ cDoc OR artlog.docnr EQ REPLACE(cDoc, ".", ",")))) NE TRUE THEN RETURN FALSE.
     RETURN CAN-FIND(FIRST a WHERE a.artnr EQ l.artnr AND a.aantal GE 1).
 END FUNCTION.
 
@@ -468,7 +473,7 @@ PROCEDURE UnlinkedSnapshot:
     RUN RowValues(INPUT (BUFFER bpakbon:HANDLE), "paknr klnr stempel validatie afgedrukt compleet afgehaald facnr datum munt btw-reg vperiode vrtgw u-ref n-bedrag b-bedrag tot-btw btwkode").
     RUN RowValues(INPUT (BUFFER bpaklijn:HANDLE), "paknr lijnnr bonnr blijnnr artnr stempel aantal te-leveren vprijs btw-kode bedrag").
     RUN RowValues(INPUT (BUFFER bklant:HANDLE), "klnr besteld to-boekhouding").
-    cDoc = "PAK" + STRING(iPak, "999,9999").
+    cDoc = ArtlogDocnr:Format("PAK", iPak).
     RUN ArticleRows(bpaklijn.artnr).
     FOR EACH bartlog NO-LOCK WHERE bartlog.artnr EQ bpaklijn.artnr BY bartlog.lijnnr:
         iAllLogs = iAllLogs + 1.
@@ -503,7 +508,7 @@ PROCEDURE UnlinkedSnapshot:
         RUN RowValues(INPUT (BUFFER bfaclijn:HANDLE), "facnr lijnnr paknr plijnnr bonnr blijnnr artnr type aantal bedrag btw-kode").
         RUN RowValues(INPUT (BUFFER bbetaal:HANDLE), "facnr klnr datum bedrag saldo vervaldat type munt aanm swBetaald").
         RUN RowValues(INPUT (BUFFER bbellijst:HANDLE), "facnr klnr swProforma aanm-datum1").
-        cDoc = "FAC" + STRING(iFac, "999,9999").
+        cDoc = ArtlogDocnr:Format("FAC", iFac).
         FOR EACH bartlog NO-LOCK WHERE bartlog.artnr EQ bpaklijn.artnr AND bartlog.docnr EQ cDoc BY bartlog.lijnnr:
             RUN RowValues(INPUT (BUFFER bartlog:HANDLE), "artnr lijnnr docnr beweging aantal stock").
             iFacLogs = iFacLogs + 1.
@@ -602,7 +607,7 @@ FIND bpakbon WHERE bpakbon.paknr EQ iPak NO-LOCK.
 RUN RowValues(INPUT (BUFFER bpakbon:HANDLE), "paknr klnr stempel validatie afgedrukt compleet facnr datum munt btw-reg n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot tot-btw btwkode btwtekst btwbasis btwbedrag").
 FIND bklant WHERE bklant.klnr EQ bpakbon.klnr NO-LOCK.
 RUN RowValues(INPUT (BUFFER bklant:HANDLE), "klnr besteld to-boekhouding").
-cDoc = "PAK" + STRING(iPak, "999,9999").
+cDoc = ArtlogDocnr:Format("PAK", iPak).
 FOR EACH bpaklijn NO-LOCK WHERE bpaklijn.paknr EQ iPak BY bpaklijn.lijnnr:
     RUN RowValues(INPUT (BUFFER bpaklijn:HANDLE), "paknr lijnnr bonnr blijnnr artnr stempel aantal te-leveren afgehaald bedrag brutoprijs").
     FIND bbon WHERE bbon.bonnr EQ bpaklijn.bonnr NO-LOCK.
@@ -623,7 +628,7 @@ FIND bfactuur WHERE bfactuur.facnr EQ iFac NO-LOCK.
 RUN RowValues(INPUT (BUFFER bfactuur:HANDLE), "facnr klnr stempel type datum munt btw-reg vperiode vervaldat bdatum swBetaald boekhouding swNoReferte swNomaled n-bedrag recupel-bedrag kort-bedrag b-bedrag kvk-bedrag voorschot totaal tot-btw btwkode btwtekst btwbasis btwbedrag").
 FIND bklant WHERE bklant.klnr EQ bfactuur.klnr NO-LOCK.
 RUN RowValues(INPUT (BUFFER bklant:HANDLE), "klnr besteld to-boekhouding").
-cDoc = "FAC" + STRING(iFac, "999,9999").
+cDoc = ArtlogDocnr:Format("FAC", iFac).
 FOR EACH bfaclijn NO-LOCK WHERE bfaclijn.facnr EQ iFac BY bfaclijn.lijnnr:
     RUN RowValues(INPUT (BUFFER bfaclijn:HANDLE), "facnr lijnnr paknr bonnr blijnnr artnr aantal bedrag brutoprijs").
     RUN ArticleRows(bfaclijn.artnr).

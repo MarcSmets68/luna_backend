@@ -79,7 +79,7 @@ PUT UNFORMATTED
     "order.levadres=" bOrder.levadres-lijnnr SKIP
     "order.levadresGevonden=" STRING(lAdresGevonden, "true/false") SKIP
     "order.externAdres=" STRING(lExternAdres, "true/false") SKIP
-    "order.doc=" "ORD" STRING(bOrder.ordnr, "999,9999") SKIP
+    "order.doc=" "ORD" REPLACE(STRING(bOrder.ordnr, "999,9999"), SESSION:NUMERIC-SEPARATOR, ".") SKIP
     "order.andereOpen=" STRING(CAN-FIND(FIRST bOverig WHERE bOverig.ordnr EQ iOrdnr
         AND bOverig.lijnnr NE iLijnnr AND bOverig.stempel NE "D" AND bOverig.aantal NE 0 NO-LOCK), "true/false") SKIP
     "order.probeAbsent=" STRING(NOT CAN-FIND(FIRST bOverig WHERE bOverig.ordnr EQ iOrdnr

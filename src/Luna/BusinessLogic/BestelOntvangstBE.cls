@@ -1,5 +1,6 @@
 USING Progress.Lang.AppError.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.ArtlogDocnr.
 USING Luna.BusinessLogic.OntvangstPickBE.
 USING Luna.BusinessLogic.BonHerstelBE.
 USING Luna.BusinessLogic.HerstelBE.
@@ -197,7 +198,7 @@ CLASS Luna.BusinessLogic.BestelOntvangstBE:
                 ASSIGN
                     bArtikel.gereserveerd = bArtikel.gereserveerd + dGeres
                     bArtikel.besteld-lv = bArtikel.besteld-lv - dAftrek
-                    cDoc = "ORD":u + STRING(piOrdnr, "999,9999":u)
+                    cDoc = ArtlogDocnr:Format("ORD":u, piOrdnr)
                     dOmzet = OntvangstPickBE:NaarEuro(dAftrek * bLijn.vprijs * (1 - bLijn.korting / 100), bOrder.munt).
                 IF lAdresExtern THEN
                     bArtikel.x-aantal = bArtikel.x-aantal + dAantal - dGeres.
