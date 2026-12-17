@@ -1,5 +1,6 @@
 USING Progress.Lang.AppError.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.ArtlogDocnr.
 USING Luna.BusinessLogic.OntvangstPickBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -242,7 +243,7 @@ CLASS Luna.BusinessLogic.PakbonPickBE:
                 UNDO, THROW NEW AppError("De validatiestatus van de pakbon is onbekend.":u, 409).
             IF bPakbon.facnr GT 0 THEN
                 UNDO, THROW NEW AppError("Een gefactureerde pakbon kan niet worden gevalideerd.":u, 409).
-            cDoc = "PAK":u + STRING(piPaknr, "999,9999":u).
+            cDoc = ArtlogDocnr:Format("PAK":u, piPaknr).
             lValideren = NOT plFinaliseer OR bPakbon.validatie EQ FALSE.
             IF plFinaliseer THEN BerekenDocument(BUFFER bPakbon).
 

@@ -1,0 +1,104 @@
+meta {
+  name: CreateLijnFormRegression
+  type: http
+  seq: 104
+}
+
+post {
+  url: {{baseUrl}}/web/bon
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "type": "ORDERBEVESTIGING",
+    "klnr": 6584201,
+    "datum": "2026-12-17",
+    "naam": "ZTEST BONLIJN FORM",
+    "adres": "",
+    "postnr": "",
+    "stad": "",
+    "munt": "",
+    "uRef": "",
+    "opm": "",
+    "geparkeerd": false,
+    "verzonden": false,
+    "bedrag": 40,
+    "btw": 0
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.stempel: eq O
+}
+
+script:post-response {
+  if (res.status !== 201) throw new Error("Could not create an open test bon");
+
+  const api = require("axios").create({
+    baseURL: bru.getEnvVar("baseUrl") + "/web",
+    headers: { "X-Auth-Token": bru.getVar("authToken") },
+    validateStatus: () => true
+  });
+  const bon = "/bon/" + res.body.bonnr;
+  const lineIds = [];
+  async function createLine(body) {
+    const response = await api.post(bon + "/lijn", { artnr: "123.206227", aantal: 2, vprijs: 20, ...body });
+    if (response.status === 201) lineIds.push(response.data.lijnnr);
+    return response;
+  }
+  async function checkHeader(expectedNet) {
+    const header = await api.get(bon);
+    if (header.status !== 200) throw new Error("Could not read the open bon: HTTP " + header.status);
+    if (bru.getEnvVar("bonLijnExpectStoredTotals") === "false") {
+      if (header.data.bedrag !== res.body.bedrag || header.data.btw !== res.body.btw) {
+        throw new Error("Open bon with unresolved VAT should retain its stored totals: " + JSON.stringify(header.data));
+      }
+    } else if (Math.abs(header.data.bedrag - header.data.btw - expectedNet) > 0.001 ||
+               !Number.isFinite(header.data.bedrag - header.data.btw)) {
+      throw new Error("Open bon should have a net amount of " + expectedNet + ": " + JSON.stringify(header.data));
+    }
+  }
+  try {
+    const blank = await createLine({ levDatum: "" });
+    if (blank.status !== 400) throw new Error("Blank levDatum: expected 400, got " + blank.status);
+    const invalid = await createLine({ levDatum: "not-a-date" });
+    if (invalid.status !== 400) throw new Error("Invalid levDatum: expected 400, got " + invalid.status);
+    const impossible = await createLine({ levDatum: "2027-02-30" });
+    if (impossible.status !== 400) throw new Error("Impossible levDatum: expected 400, got " + impossible.status);
+    const invalidOrderDate = await createLine({ bestelDatum: "not-a-date" });
+    if (invalidOrderDate.status !== 400) throw new Error("Invalid bestelDatum: expected 400, got " + invalidOrderDate.status);
+    const omitted = await createLine({ bedrag: 40, btwKode: "3" });
+    if (omitted.status !== 201) throw new Error("Omitted levDatum: expected 201, got " + omitted.status);
+    await checkHeader(40);
+    const dated = await createLine({ levDatum: "2027-01-20", aantal: 1, bedrag: 20, btwKode: "3" });
+    if (dated.status !== 201 || dated.data.levDatum !== "2027-01-20") throw new Error("Valid ISO levDatum was not stored");
+    await checkHeader(60);
+    const updated = await api.put(bon + "/lijn/" + omitted.data.lijnnr, { bedrag: 30 });
+    if (updated.status !== 200) throw new Error("Line update: expected 200, got " + updated.status);
+    await checkHeader(50);
+    const deleted = await api.delete(bon + "/lijn/" + dated.data.lijnnr);
+    if (deleted.status !== 200) throw new Error("Line delete: expected 200, got " + deleted.status);
+    lineIds.splice(lineIds.indexOf(dated.data.lijnnr), 1);
+    await checkHeader(30);
+  } finally {
+    for (const id of lineIds) await api.delete(bon + "/lijn/" + id);
+    await api.delete(bon);
+  }
+}
+
+docs {
+  Write regression for TEST 4500 only. Tests optional dates and the stored
+  open-order header, then deletes the temporary order and lines.
+  Set bonLijnExpectStoredTotals=false only when the test customer's VAT
+  regime (or VAT code 3) is known to be unresolved in this database.
+  In that case this checks that lines still save and stored totals stay unchanged.
+}

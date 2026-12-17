@@ -30,6 +30,7 @@ USING Luna.BusinessLogic.VerkoopFurBE.
 USING Luna.BusinessLogic.VervaldagbalansBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersCacheService.
+USING Luna.BusinessLogic.OpenInkoopBE.
 USING Luna.Web.Util.QueryParamHelper.
 USING Luna.BusinessLogic.AuthGuard.
 
@@ -452,6 +453,41 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
 
     END METHOD.
 
+    METHOD PRIVATE JsonObject GetOpenInkoop(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oInkoop AS OpenInkoopBE NO-UNDO.
+        DEFINE VARIABLE cMode AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cLevnr AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cArtnr AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iLevnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE dVan AS DATE NO-UNDO.
+        DEFINE VARIABLE dTot AS DATE NO-UNDO.
+
+        ASSIGN cMode = LC(QueryParamHelper:GetQueryValue(poRequest, "mode":u))
+               cLevnr = QueryParamHelper:GetQueryValue(poRequest, "levnr":u)
+               cArtnr = QueryParamHelper:GetQueryValue(poRequest, "artnr":u).
+        IF cMode EQ "":u THEN cMode = "open":u.
+        IF cMode NE "open":u AND cMode NE "overtijd":u AND cMode NE "leverancier":u THEN
+            UNDO, THROW NEW AppError("Ongeldige inkoopweergave.":u, 400).
+        IF cLevnr NE "":u THEN
+        DO:
+            IF NOT IsDigits(cLevnr) THEN
+                UNDO, THROW NEW AppError("Ongeldig leveranciersnummer.":u, 400).
+            iLevnr = INTEGER(cLevnr) NO-ERROR.
+            IF ERROR-STATUS:NUM-MESSAGES GT 0 THEN
+                UNDO, THROW NEW AppError("Ongeldig leveranciersnummer.":u, 400).
+        END.
+        IF NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumVan":u), OUTPUT dVan)
+            OR NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumTot":u), OUTPUT dTot) THEN
+            UNDO, THROW NEW AppError("Gebruik geldige datums (JJJJ-MM-DD).":u, 400).
+        IF cMode EQ "open":u AND (dVan NE ? OR dTot NE ?) THEN
+            UNDO, THROW NEW AppError("Deze inkoopweergave heeft geen datumfilter.":u, 400).
+        IF cMode NE "leverancier":u AND cArtnr NE "":u THEN
+            UNDO, THROW NEW AppError("Kies Per leverancier om op artikel te filteren.":u, 400).
+
+        oInkoop = NEW OpenInkoopBE().
+        RETURN oInkoop:GetOverzicht(cMode, iLevnr, dVan, dTot, cArtnr).
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: GET /rapportage/vervaldagbalans - parses query params (type
                  validation only), calls VervaldagbalansBE and writes JSON.
@@ -510,6 +546,7 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
                    verkoop-fur                     -> VerkoopFurBE
                    omzetanalyse-dealers            -> OmzetanalyseDealersBE:GetAnalyse
                    omzetanalyse-dealers/soorten    -> OmzetanalyseDealersBE:GetSoorten
+                   open-inkoop                     -> OpenInkoopBE:GetOverzicht
                    vervaldagbalans                 -> VervaldagbalansBE:GetVervaldagbalans
                  Anything else -> 400.
     ------------------------------------------------------------------------------*/
@@ -529,6 +566,12 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
 
+        IF cRemainder EQ "open-inkoop":u THEN
+        DO:
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), GetOpenInkoop(poRequest)).
+            RETURN 0.
+        END.
+
         IF iSegCount GE 1 AND iSegCount LE 2
            AND (cRemainder EQ cOmzetSegment OR cRemainder EQ cOmzetSoortenSegment) THEN
         DO:
@@ -545,7 +588,7 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
         IF iSegCount NE 1 OR cRemainder NE cVerkoopFurSegment THEN
         DO:
             WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4 or /rapportage/&5":u,
+                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop or /rapportage/&5":u,
                     cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cVervaldagbalansSegment)).
             RETURN 0.
         END.

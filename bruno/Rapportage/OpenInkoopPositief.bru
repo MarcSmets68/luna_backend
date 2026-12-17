@@ -1,0 +1,42 @@
+meta {
+  name: Open inkoop per leverancier
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/open-inkoop?mode=leverancier&datumVan=2026-01-01&datumTot=2026-12-31
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.leveranciers: isArray
+}
+
+tests {
+  test("Verwachte ontvangsten zijn positief en op besteldatum geselecteerd", () => {
+    for (const leverancier of res.body.leveranciers) {
+      expect(leverancier.regels.length).to.be.greaterThan(0);
+      expect(leverancier).to.not.have.property("totaal");
+      for (const regel of leverancier.regels) {
+        expect(regel.teLeveren).to.be.greaterThan(0);
+        expect(regel.besteldatum >= "2026-01-01" && regel.besteldatum <= "2026-12-31").to.equal(true);
+        expect(regel).to.not.have.property("bedrag");
+      }
+    }
+  });
+}
+
+docs {
+  The supplier view filters on order date, including both bounds. The same
+  selection in mode=overtijd does not include an article filter. The recorded
+  line delivery date need not be in the past.
+  See OpenInkoop.bru for the shared response structure without prices/totals.
+}

@@ -28,6 +28,9 @@ DEFINE VARIABLE iAanm AS INTEGER NO-UNDO.
 DEFINE VARIABLE iAfkeur AS INTEGER NO-UNDO.
 DEFINE VARIABLE i AS INTEGER NO-UNDO.
 DEFINE VARIABLE iDepth AS INTEGER NO-UNDO.
+DEFINE VARIABLE cRap AS CHARACTER NO-UNDO.
+DEFINE VARIABLE cFac AS CHARACTER NO-UNDO.
+DEFINE VARIABLE cExtraFac AS CHARACTER NO-UNDO.
 
 /* Negative proforma and aflevernota keys request an absence check. */
 FUNCTION NumberParam RETURNS INTEGER (INPUT piPos AS INTEGER):
@@ -202,10 +205,14 @@ FOR EACH ttArticle BY ttArticle.cArt:
     FIND FIRST artikel NO-LOCK WHERE artikel.artnr EQ ttArticle.cArt NO-ERROR.
     IF AVAILABLE artikel THEN RUN Digest(INPUT (BUFFER artikel:HANDLE)).
 END.
-FOR EACH artlog NO-LOCK WHERE artlog.docnr EQ ("RAP" + STRING(iAfkeur, "999,9999"))
-    OR artlog.docnr EQ ("FAC" + STRING(iFac, "999,9999")) OR artlog.docnr EQ ("CRE" + STRING(iFac, "999,9999"))
-    OR (iExtraFac GT 0 AND (artlog.docnr EQ ("FAC" + STRING(iExtraFac, "999,9999"))
-        OR artlog.docnr EQ ("CRE" + STRING(iExtraFac, "999,9999"))))
+ASSIGN
+    cRap = REPLACE(STRING(iAfkeur, "999,9999"), SESSION:NUMERIC-SEPARATOR, ".")
+    cFac = REPLACE(STRING(iFac, "999,9999"), SESSION:NUMERIC-SEPARATOR, ".")
+    cExtraFac = REPLACE(STRING(iExtraFac, "999,9999"), SESSION:NUMERIC-SEPARATOR, ".").
+FOR EACH artlog NO-LOCK WHERE REPLACE(artlog.docnr, ",", ".") EQ "RAP" + cRap
+    OR REPLACE(artlog.docnr, ",", ".") EQ "FAC" + cFac OR REPLACE(artlog.docnr, ",", ".") EQ "CRE" + cFac
+    OR (iExtraFac GT 0 AND (REPLACE(artlog.docnr, ",", ".") EQ "FAC" + cExtraFac
+        OR REPLACE(artlog.docnr, ",", ".") EQ "CRE" + cExtraFac))
     BY artlog.artnr BY artlog.lijnnr:
     RUN Digest(INPUT (BUFFER artlog:HANDLE)).
 END.

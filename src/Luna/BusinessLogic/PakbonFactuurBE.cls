@@ -2,6 +2,7 @@ USING Progress.Lang.AppError.
 USING Luna.BusinessLogic.OntvangstPickBE.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.ArtlogDocnr.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -954,7 +955,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
         DEFINE VARIABLE dAantal AS DECIMAL NO-UNDO.
         DEFINE VARIABLE cDoc AS CHARACTER NO-UNDO.
 
-        cDoc = (IF bFac.type THEN "FAC":u ELSE "CRE":u) + STRING(bFac.facnr, "999,9999":u).
+        cDoc = ArtlogDocnr:Format((IF bFac.type THEN "FAC":u ELSE "CRE":u), bFac.facnr).
         FOR EACH bLijn NO-LOCK WHERE bLijn.facnr EQ bFac.facnr AND bLijn.paknr EQ 0
             AND bLijn.artnr NE "" BY bLijn.artnr BY bLijn.lijnnr:
             FIND bArt WHERE bArt.artnr EQ bLijn.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
@@ -965,7 +966,7 @@ CLASS Luna.BusinessLogic.PakbonFactuurBE:
                 UNDO, THROW NEW AppError("Deze voorraadboeking vereist controle in V12.":u, 409).
             dAantal = IF bFac.type THEN 0 - bLijn.aantal ELSE bLijn.aantal.
             IF bArt.soort AND bArt.swAutoProductie THEN DO:
-                BoekAutomatischeProductie(BUFFER bArt, dAantal, "FAC":u + STRING(bFac.facnr, "999,9999":u), pcKode).
+                BoekAutomatischeProductie(BUFFER bArt, dAantal, ArtlogDocnr:Format("FAC":u, bFac.facnr), pcKode).
                 RELEASE bArt.
                 NEXT.
             END.
