@@ -27,6 +27,7 @@ USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.VerkoopFurBE.
+USING Luna.BusinessLogic.VervaldagbalansBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersCacheService.
 USING Luna.BusinessLogic.OpenInkoopBE.
@@ -44,9 +45,10 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
        segment(s). */
     DEFINE PRIVATE VARIABLE cMountPoint AS CHARACTER NO-UNDO INITIAL "/rapportage":u.
 
-    DEFINE PRIVATE VARIABLE cVerkoopFurSegment AS CHARACTER NO-UNDO INITIAL "verkoop-fur":u.
-    DEFINE PRIVATE VARIABLE cOmzetSegment        AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers":u.
-    DEFINE PRIVATE VARIABLE cOmzetSoortenSegment AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers/soorten":u.
+    DEFINE PRIVATE VARIABLE cVerkoopFurSegment      AS CHARACTER NO-UNDO INITIAL "verkoop-fur":u.
+    DEFINE PRIVATE VARIABLE cOmzetSegment           AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers":u.
+    DEFINE PRIVATE VARIABLE cOmzetSoortenSegment    AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers/soorten":u.
+    DEFINE PRIVATE VARIABLE cVervaldagbalansSegment AS CHARACTER NO-UNDO INITIAL "vervaldagbalans":u.
 
     /*------------------------------------------------------------------------------
         Purpose: Extracts the path segment(s) (if any) after the mount
@@ -487,11 +489,65 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
     END METHOD.
 
     /*------------------------------------------------------------------------------
+        Purpose: GET /rapportage/vervaldagbalans - parses query params (type
+                 validation only), calls VervaldagbalansBE and writes JSON.
+    ------------------------------------------------------------------------------*/
+    METHOD PRIVATE VOID HandleVervaldagbalans( INPUT poRequest AS IWebRequest ):
+
+        DEFINE VARIABLE oService         AS VervaldagbalansBE NO-UNDO.
+        DEFINE VARIABLE oBody            AS JsonObject        NO-UNDO.
+        DEFINE VARIABLE cModus           AS CHARACTER         NO-UNDO.
+        DEFINE VARIABLE cVervalDatum     AS CHARACTER         NO-UNDO.
+        DEFINE VARIABLE cAlleenVoorschot AS CHARACTER         NO-UNDO.
+        DEFINE VARIABLE cKlnr            AS CHARACTER         NO-UNDO.
+        DEFINE VARIABLE dVervalDatum     AS DATE              NO-UNDO.
+        DEFINE VARIABLE lAlleenVoorschot AS LOGICAL           NO-UNDO.
+        DEFINE VARIABLE iKlnr            AS INTEGER           NO-UNDO.
+
+        ASSIGN
+            cModus           = QueryParamHelper:GetQueryValue(poRequest, "modus":u)
+            cVervalDatum     = QueryParamHelper:GetQueryValue(poRequest, "vervalDatum":u)
+            cAlleenVoorschot = QueryParamHelper:GetQueryValue(poRequest, "alleenVoorschot":u)
+            cKlnr            = QueryParamHelper:GetQueryValue(poRequest, "klnr":u)
+            .
+
+        IF NOT TryParseDate(cVervalDatum, OUTPUT dVervalDatum) THEN
+        DO:
+            WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "Ongeldige vervalDatum - verwacht formaat YYYY-MM-DD":u).
+            RETURN.
+        END.
+
+        IF NOT TryParseBool(cAlleenVoorschot, FALSE, OUTPUT lAlleenVoorschot) THEN
+        DO:
+            WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "Ongeldige alleenVoorschot - verwacht true of false":u).
+            RETURN.
+        END.
+
+        iKlnr = ?.
+        IF cKlnr NE "":u THEN
+        DO:
+            IF LENGTH(cKlnr) GT 9 OR NOT IsDigits(cKlnr) OR INTEGER(cKlnr) LE 0 THEN
+            DO:
+                WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "Ongeldige klnr - verwacht een positief geheel getal":u).
+                RETURN.
+            END.
+            iKlnr = INTEGER(cKlnr).
+        END.
+
+        oService = NEW VervaldagbalansBE().
+        oBody    = oService:GetVervaldagbalans(cModus, dVervalDatum, lAlleenVoorschot, iKlnr).
+
+        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+
+    END METHOD.
+
+    /*------------------------------------------------------------------------------
         Purpose: Routes GET /rapportage/<report>. Route table:
                    verkoop-fur                     -> VerkoopFurBE
                    omzetanalyse-dealers            -> OmzetanalyseDealersBE:GetAnalyse
                    omzetanalyse-dealers/soorten    -> OmzetanalyseDealersBE:GetSoorten
                    open-inkoop                     -> OpenInkoopBE:GetOverzicht
+                   vervaldagbalans                 -> VervaldagbalansBE:GetVervaldagbalans
                  Anything else -> 400.
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
@@ -523,11 +579,17 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
             RETURN 0.
         END.
 
+        IF iSegCount EQ 1 AND cRemainder EQ cVervaldagbalansSegment THEN
+        DO:
+            HandleVervaldagbalans(poRequest).
+            RETURN 0.
+        END.
+
         IF iSegCount NE 1 OR cRemainder NE cVerkoopFurSegment THEN
         DO:
             WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4 or /rapportage/open-inkoop":u,
-                    cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment)).
+                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop or /rapportage/&5":u,
+                    cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cVervaldagbalansSegment)).
             RETURN 0.
         END.
 
