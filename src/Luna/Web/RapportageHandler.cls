@@ -20,21 +20,22 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.VerkoopFurBE.
 USING Luna.BusinessLogic.KlantorderOverzichtBE.
+USING Luna.BusinessLogic.VervaldagbalansBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersCacheService.
+USING Luna.BusinessLogic.OpenInkoopBE.
 USING Luna.Web.Util.QueryParamHelper.
 USING Luna.BusinessLogic.AuthGuard.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
+CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
 
     /* URI mapping in openedge.properties is "/rapportage" with the
        implicit trailing wildcard, so this also matches every nested path
@@ -43,10 +44,11 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
        segment(s). */
     DEFINE PRIVATE VARIABLE cMountPoint AS CHARACTER NO-UNDO INITIAL "/rapportage":u.
 
-    DEFINE PRIVATE VARIABLE cVerkoopFurSegment AS CHARACTER NO-UNDO INITIAL "verkoop-fur":u.
-    DEFINE PRIVATE VARIABLE cOmzetSegment        AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers":u.
-    DEFINE PRIVATE VARIABLE cOmzetSoortenSegment AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers/soorten":u.
-    DEFINE PRIVATE VARIABLE cKlantorderSegment AS CHARACTER NO-UNDO INITIAL "klantorders":u.
+    DEFINE PRIVATE VARIABLE cVerkoopFurSegment      AS CHARACTER NO-UNDO INITIAL "verkoop-fur":u.
+    DEFINE PRIVATE VARIABLE cOmzetSegment           AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers":u.
+    DEFINE PRIVATE VARIABLE cOmzetSoortenSegment    AS CHARACTER NO-UNDO INITIAL "omzetanalyse-dealers/soorten":u.
+    DEFINE PRIVATE VARIABLE cVervaldagbalansSegment AS CHARACTER NO-UNDO INITIAL "vervaldagbalans":u.
+    DEFINE PRIVATE VARIABLE cKlantorderSegment      AS CHARACTER NO-UNDO INITIAL "klantorders":u.
 
     /*------------------------------------------------------------------------------
         Purpose: Extracts the path segment(s) (if any) after the mount
@@ -498,12 +500,102 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
             QueryParamHelper:GetQueryValue(poRequest, "voorzetsel":u), lGevalideerd, iPage, iSize, lAlles)).
     END METHOD.
 
+    METHOD PRIVATE JsonObject GetOpenInkoop(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oInkoop AS OpenInkoopBE NO-UNDO.
+        DEFINE VARIABLE cMode AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cLevnr AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cArtnr AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iLevnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE dVan AS DATE NO-UNDO.
+        DEFINE VARIABLE dTot AS DATE NO-UNDO.
+
+        ASSIGN cMode = LC(QueryParamHelper:GetQueryValue(poRequest, "mode":u))
+               cLevnr = QueryParamHelper:GetQueryValue(poRequest, "levnr":u)
+               cArtnr = QueryParamHelper:GetQueryValue(poRequest, "artnr":u).
+        IF cMode EQ "":u THEN cMode = "open":u.
+        IF cMode NE "open":u AND cMode NE "overtijd":u AND cMode NE "leverancier":u THEN
+            UNDO, THROW NEW AppError("Ongeldige inkoopweergave.":u, 400).
+        IF cLevnr NE "":u THEN
+        DO:
+            IF NOT IsDigits(cLevnr) THEN
+                UNDO, THROW NEW AppError("Ongeldig leveranciersnummer.":u, 400).
+            iLevnr = INTEGER(cLevnr) NO-ERROR.
+            IF ERROR-STATUS:NUM-MESSAGES GT 0 THEN
+                UNDO, THROW NEW AppError("Ongeldig leveranciersnummer.":u, 400).
+        END.
+        IF NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumVan":u), OUTPUT dVan)
+            OR NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumTot":u), OUTPUT dTot) THEN
+            UNDO, THROW NEW AppError("Gebruik geldige datums (JJJJ-MM-DD).":u, 400).
+        IF cMode EQ "open":u AND (dVan NE ? OR dTot NE ?) THEN
+            UNDO, THROW NEW AppError("Deze inkoopweergave heeft geen datumfilter.":u, 400).
+        IF cMode NE "leverancier":u AND cArtnr NE "":u THEN
+            UNDO, THROW NEW AppError("Kies Per leverancier om op artikel te filteren.":u, 400).
+
+        oInkoop = NEW OpenInkoopBE().
+        RETURN oInkoop:GetOverzicht(cMode, iLevnr, dVan, dTot, cArtnr).
+    END METHOD.
+
+    /*------------------------------------------------------------------------------
+        Purpose: GET /rapportage/vervaldagbalans - parses query params (type
+                 validation only), calls VervaldagbalansBE and writes JSON.
+    ------------------------------------------------------------------------------*/
+    METHOD PRIVATE VOID HandleVervaldagbalans( INPUT poRequest AS IWebRequest ):
+
+        DEFINE VARIABLE oService         AS VervaldagbalansBE NO-UNDO.
+        DEFINE VARIABLE oBody            AS JsonObject        NO-UNDO.
+        DEFINE VARIABLE cModus           AS CHARACTER         NO-UNDO.
+        DEFINE VARIABLE cVervalDatum     AS CHARACTER         NO-UNDO.
+        DEFINE VARIABLE cAlleenVoorschot AS CHARACTER         NO-UNDO.
+        DEFINE VARIABLE cKlnr            AS CHARACTER         NO-UNDO.
+        DEFINE VARIABLE dVervalDatum     AS DATE              NO-UNDO.
+        DEFINE VARIABLE lAlleenVoorschot AS LOGICAL           NO-UNDO.
+        DEFINE VARIABLE iKlnr            AS INTEGER           NO-UNDO.
+
+        ASSIGN
+            cModus           = QueryParamHelper:GetQueryValue(poRequest, "modus":u)
+            cVervalDatum     = QueryParamHelper:GetQueryValue(poRequest, "vervalDatum":u)
+            cAlleenVoorschot = QueryParamHelper:GetQueryValue(poRequest, "alleenVoorschot":u)
+            cKlnr            = QueryParamHelper:GetQueryValue(poRequest, "klnr":u)
+            .
+
+        IF NOT TryParseDate(cVervalDatum, OUTPUT dVervalDatum) THEN
+        DO:
+            WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "Ongeldige vervalDatum - verwacht formaat YYYY-MM-DD":u).
+            RETURN.
+        END.
+
+        IF NOT TryParseBool(cAlleenVoorschot, FALSE, OUTPUT lAlleenVoorschot) THEN
+        DO:
+            WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "Ongeldige alleenVoorschot - verwacht true of false":u).
+            RETURN.
+        END.
+
+        iKlnr = ?.
+        IF cKlnr NE "":u THEN
+        DO:
+            IF LENGTH(cKlnr) GT 9 OR NOT IsDigits(cKlnr) OR INTEGER(cKlnr) LE 0 THEN
+            DO:
+                WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "Ongeldige klnr - verwacht een positief geheel getal":u).
+                RETURN.
+            END.
+            iKlnr = INTEGER(cKlnr).
+        END.
+
+        oService = NEW VervaldagbalansBE().
+        oBody    = oService:GetVervaldagbalans(cModus, dVervalDatum, lAlleenVoorschot, iKlnr).
+
+        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: Routes GET /rapportage/<report>. Route table:
                    verkoop-fur                     -> VerkoopFurBE
                    omzetanalyse-dealers            -> OmzetanalyseDealersBE:GetAnalyse
                    omzetanalyse-dealers/soorten    -> OmzetanalyseDealersBE:GetSoorten
                    klantorders/{lijst}             -> KlantorderOverzichtBE:GetOverzicht
+                   open-inkoop                     -> OpenInkoopBE:GetOverzicht
+                   vervaldagbalans                 -> VervaldagbalansBE:GetVervaldagbalans
                  Anything else -> 400.
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
@@ -531,6 +623,12 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
 
+        IF cRemainder EQ "open-inkoop":u THEN
+        DO:
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), GetOpenInkoop(poRequest)).
+            RETURN 0.
+        END.
+
         IF iSegCount GE 1 AND iSegCount LE 2
            AND (cRemainder EQ cOmzetSegment OR cRemainder EQ cOmzetSoortenSegment) THEN
         DO:
@@ -538,11 +636,18 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
             RETURN 0.
         END.
 
+        IF iSegCount EQ 1 AND cRemainder EQ cVervaldagbalansSegment THEN
+        DO:
+            HandleVervaldagbalans(poRequest).
+            RETURN 0.
+        END.
+
         IF iSegCount NE 1 OR cRemainder NE cVerkoopFurSegment THEN
         DO:
             WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4 or /rapportage/&5/<lijst>":u,
-                    cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cKlantorderSegment)).
+                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop, /rapportage/&5 or /rapportage/&6/<lijst>":u,
+                    cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cVervaldagbalansSegment,
+                    cKlantorderSegment)).
             RETURN 0.
         END.
 

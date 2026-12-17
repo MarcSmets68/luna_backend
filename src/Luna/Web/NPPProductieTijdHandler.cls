@@ -15,7 +15,6 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.NPPProductieTijdBE.
@@ -24,7 +23,7 @@ USING Luna.BusinessLogic.AuthGuard.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.NPPProductieTijdHandler INHERITS WebHandler:
+CLASS Luna.Web.NPPProductieTijdHandler INHERITS Luna.Web.LunaWebHandler:
 
     METHOD PRIVATE VOID WriteJsonResponse( INPUT piStatusCode AS INTEGER, INPUT poBody AS JsonObject ):
 

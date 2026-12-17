@@ -14,32 +14,16 @@ CLASS Luna.BusinessLogic.DocumentenBE:
             OUTPUT pdNetto AS DECIMAL, OUTPUT pdRecupel AS DECIMAL,
             OUTPUT pdBtw AS DECIMAL, OUTPUT pdTotaal AS DECIMAL):
         DEFINE VARIABLE oTotals AS OrderbevestigingPrintTotals NO-UNDO.
-        DEFINE VARIABLE lBtw AS LOGICAL NO-UNDO.
-        DEFINE VARIABLE dTarief AS DECIMAL NO-UNDO.
-        DEFINE BUFFER bBtwReg FOR btw-regime.
-        DEFINE BUFFER bBtwKode FOR btw-kode.
-
-        IF lMetPrijs AND pbBon.munt NE ? AND pbBon.munt NE "" AND pbBon.stempel EQ "O":u THEN DO:
-            FIND bBtwReg NO-LOCK WHERE bBtwReg.kode EQ pbBon.btw-reg NO-ERROR.
-            IF NOT AVAILABLE bBtwReg THEN
-                UNDO, THROW NEW AppError("Onbekend BTW-regime op de bon.":u, 409).
-            ASSIGN lBtw = bBtwReg.sw1 EQ TRUE
-                   oTotals = NEW OrderbevestigingPrintTotals(lBtw, pbBon.korting).
-        END.
-        ELSE ASSIGN pdNetto = pbBon.n-bedrag pdRecupel = pbBon.recupel-bedrag
+        IF lMetPrijs AND pbBon.munt NE ? AND pbBon.munt NE "" THEN
+            oTotals = OrderbevestigingPrintTotals:ForOpenBon(BUFFER pbBon).
+        IF NOT VALID-OBJECT(oTotals) THEN
+            ASSIGN pdNetto = pbBon.n-bedrag pdRecupel = pbBon.recupel-bedrag
                     pdBtw = pbBon.tot-btw pdTotaal = pbBon.b-bedrag.
         FOR EACH bonlijn NO-LOCK WHERE bonlijn.bonnr EQ pbBon.bonnr BY bonlijn.lijnnr:
             AddRow(IF bonlijn.kolomtitel THEN "titel":u ELSE IF bonlijn.infolijn THEN "info":u
                 ELSE IF bonlijn.subtotaal THEN "subtotaal":u ELSE "artikel":u,
                 bonlijn.lijnnr, bonlijn.artnr, bonlijn.omschr, bonlijn.aantal, bonlijn.vprijs, bonlijn.bedrag, pbBon.munt).
-            IF VALID-OBJECT(oTotals) THEN DO:
-                dTarief = ?.
-                IF lBtw AND bonlijn.bedrag + bonlijn.totaal-recupel NE 0 THEN DO:
-                    FIND bBtwKode NO-LOCK WHERE bBtwKode.kode EQ bonlijn.btw-kode NO-ERROR.
-                    IF AVAILABLE bBtwKode THEN dTarief = bBtwKode.btw.
-                END.
-                oTotals:AddLine(bonlijn.bedrag, bonlijn.totaal-recupel, bonlijn.btw-kode, dTarief).
-            END.
+            IF VALID-OBJECT(oTotals) THEN oTotals:AddBonLine(BUFFER bonlijn).
         END.
         IF VALID-OBJECT(oTotals) THEN
             oTotals:GetTotals(OUTPUT pdNetto, OUTPUT pdRecupel, OUTPUT pdBtw, OUTPUT pdTotaal).

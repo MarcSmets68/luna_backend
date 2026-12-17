@@ -20,6 +20,67 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         ASSIGN lBtw = plBtw dKortPct = pdKortPct.
     END CONSTRUCTOR.
 
+    METHOD PUBLIC STATIC Luna.BusinessLogic.OrderbevestigingPrintTotals ForOpenBon(BUFFER pbBon FOR bon):
+        DEFINE BUFFER bBtwReg FOR btw-regime.
+
+        IF pbBon.stempel NE "O":u THEN RETURN ?.
+        FIND FIRST bBtwReg NO-LOCK WHERE bBtwReg.kode EQ pbBon.btw-reg NO-ERROR.
+        IF NOT AVAILABLE bBtwReg THEN
+            UNDO, THROW NEW AppError("Onbekend BTW-regime op de bon.":u, 409).
+
+        RETURN NEW Luna.BusinessLogic.OrderbevestigingPrintTotals(bBtwReg.sw1 EQ TRUE, pbBon.korting).
+    END METHOD.
+
+    METHOD PUBLIC STATIC VOID RefreshStoredOpenBon(BUFFER pbBon FOR bon, BUFFER pbLine FOR bonlijn, INPUT plDeleting AS LOGICAL):
+        DEFINE VARIABLE oTotals AS Luna.BusinessLogic.OrderbevestigingPrintTotals NO-UNDO.
+        DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dBtw AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dTotaal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE iChangedLine AS INTEGER INITIAL ? NO-UNDO.
+        DEFINE BUFFER bTotalLine FOR bonlijn.
+
+        IF AVAILABLE pbLine THEN iChangedLine = pbLine.lijnnr.
+
+        DO ON ERROR UNDO, THROW:
+            oTotals = Luna.BusinessLogic.OrderbevestigingPrintTotals:ForOpenBon(BUFFER pbBon).
+            IF NOT VALID-OBJECT(oTotals) THEN RETURN.
+
+            FOR EACH bTotalLine NO-LOCK
+                WHERE bTotalLine.bonnr EQ pbBon.bonnr
+                  AND (iChangedLine EQ ? OR bTotalLine.lijnnr NE iChangedLine)
+                BY bTotalLine.lijnnr:
+                oTotals:AddBonLine(BUFFER bTotalLine).
+            END.
+            IF AVAILABLE pbLine AND NOT plDeleting THEN oTotals:AddBonLine(BUFFER pbLine).
+            oTotals:GetTotals(OUTPUT dNetto, OUTPUT dRecupel, OUTPUT dBtw, OUTPUT dTotaal).
+
+            CATCH oError AS AppError:
+                IF oError:GetMessageNum(1) NE 409 THEN UNDO, THROW oError.
+                RETURN.
+            END CATCH.
+        END.
+        ASSIGN pbBon.n-bedrag = dNetto
+               pbBon.recupel-bedrag = dRecupel
+               pbBon.tot-btw = dBtw
+               pbBon.b-bedrag = dTotaal.
+
+        FINALLY:
+            IF VALID-OBJECT(oTotals) THEN DELETE OBJECT oTotals.
+        END FINALLY.
+    END METHOD.
+
+    METHOD PUBLIC VOID AddBonLine(BUFFER pbBonLijn FOR bonlijn):
+        DEFINE VARIABLE dTarief AS DECIMAL INITIAL ? NO-UNDO.
+        DEFINE BUFFER bBtwKode FOR btw-kode.
+
+        IF lBtw AND pbBonLijn.bedrag + pbBonLijn.totaal-recupel NE 0 THEN DO:
+            FIND FIRST bBtwKode NO-LOCK WHERE bBtwKode.kode EQ pbBonLijn.btw-kode NO-ERROR.
+            IF AVAILABLE bBtwKode THEN dTarief = bBtwKode.btw.
+        END.
+        AddLine(pbBonLijn.bedrag, pbBonLijn.totaal-recupel, pbBonLijn.btw-kode, dTarief).
+    END METHOD.
+
     METHOD PUBLIC VOID AddLine(INPUT pdBedrag AS DECIMAL, INPUT pdRecupel AS DECIMAL,
                                INPUT pcCode AS CHARACTER, INPUT pdTarief AS DECIMAL):
         ASSIGN dNetto = dNetto + pdBedrag dRecupel = dRecupel + pdRecupel.

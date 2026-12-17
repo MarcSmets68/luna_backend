@@ -59,6 +59,7 @@
     Created     : 2026-08-11 
   ----------------------------------------------------------------------*/ 
  
+USING Luna.BusinessLogic.OrderbevestigingPrintTotals.
 USING Progress.Lang.*.
 USING Progress.Json.ObjectModel.JsonObject. 
  
@@ -318,12 +319,21 @@ CLASS Luna.BusinessLogic.BonBE:
 
             ApplyFields( INPUT poBody, BUFFER bon ).
 
+            IF bon.type EQ "ORDERBEVESTIGING":u THEN CopyCustomerVatRegime(BUFFER bon).
+
             CREATE ttBon.
             CopyToTt( BUFFER bon, BUFFER ttBon ).
         END.
 
         RETURN TEMP-TABLE ttBon:HANDLE.
 
+    END METHOD.
+
+    METHOD PRIVATE VOID CopyCustomerVatRegime(BUFFER pbBon FOR bon):
+        DEFINE BUFFER bCustomer FOR klant.
+
+        FIND FIRST bCustomer NO-LOCK WHERE bCustomer.klnr EQ pbBon.klnr NO-ERROR.
+        pbBon.btw-reg = IF AVAILABLE bCustomer THEN bCustomer.btw-reg ELSE 0.
     END METHOD.
 
     /*------------------------------------------------------------------------------
@@ -338,6 +348,7 @@ CLASS Luna.BusinessLogic.BonBE:
 
         DEFINE VARIABLE cOldStempel AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iOldKlnr    AS INTEGER   NO-UNDO.
+        DEFINE BUFFER bUnchangedLine FOR bonlijn.
 
         EMPTY TEMP-TABLE ttBon.
 
@@ -361,6 +372,11 @@ CLASS Luna.BusinessLogic.BonBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Maak de orderbevestiging definitief via POST /web/documenten/orderbevestiging/&1/definitief.":u,
                         piBonnr), 409).
+
+            IF cOldStempel EQ "O":u AND bon.type EQ "ORDERBEVESTIGING":u AND bon.klnr NE iOldKlnr THEN DO:
+                CopyCustomerVatRegime(BUFFER bon).
+                OrderbevestigingPrintTotals:RefreshStoredOpenBon(BUFFER bon, BUFFER bUnchangedLine, FALSE).
+            END.
 
             CREATE ttBon.
             CopyToTt( BUFFER bon, BUFFER ttBon ).

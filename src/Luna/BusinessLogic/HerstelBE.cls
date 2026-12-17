@@ -2,6 +2,7 @@ USING Progress.Lang.AppError.
 USING Progress.Lang.SysError.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
+USING Luna.BusinessLogic.ArtlogDocnr.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -263,9 +264,10 @@ CLASS Luna.BusinessLogic.HerstelBE:
         DEFINE VARIABLE dDelta AS DECIMAL NO-UNDO.
         DEFINE VARIABLE iLijn AS INTEGER NO-UNDO.
         IF bRap.stock NE TRUE OR bRap.artnr EQ "" OR bRap.artnr EQ ? THEN RETURN.
-        cDoc = "HER":u + STRING(bRap.rapnr, "999,9999":u).
+        cDoc = ArtlogDocnr:Format("HER":u, bRap.rapnr).
         IF INDEX(cDoc, "*":u) GT 0 THEN UNDO, THROW NEW AppError("Rapportnummer past niet in het HER-journaal.":u, 409).
-        FIND LAST bPrevious WHERE bPrevious.artnr EQ bRap.artnr AND bPrevious.docnr EQ cDoc
+        FIND LAST bPrevious WHERE bPrevious.artnr EQ bRap.artnr
+            AND (bPrevious.docnr EQ cDoc OR bPrevious.docnr EQ REPLACE(cDoc, ".":u, ",":u))
             AND (bPrevious.beweging EQ "V":u OR bPrevious.beweging EQ "A":u) NO-LOCK USE-INDEX artlog-x1 NO-ERROR.
         IF NOT plRelease AND (NOT AVAILABLE bPrevious OR bPrevious.beweging NE "V":u) THEN RETURN.
         FIND bArt WHERE bArt.artnr EQ bRap.artnr EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
@@ -347,12 +349,14 @@ CLASS Luna.BusinessLogic.HerstelBE:
     METHOD PUBLIC VOID DeleteRapport(INPUT piRapnr AS INTEGER):
         DEFINE BUFFER bRap FOR herstel.
         DEFINE BUFFER bLog FOR artlog.
+        DEFINE VARIABLE cDoc AS CHARACTER NO-UNDO.
         RequireWrite().
         DO TRANSACTION:
             FindForWrite(piRapnr, BUFFER bRap).
             IF bRap.stempel NE "O":u AND bRap.stempel NE "D":u THEN
                 UNDO, THROW NEW AppError("Alleen een open of gesloten rapport kan worden verwijderd.":u, 409).
-            IF CAN-FIND(FIRST bLog WHERE bLog.docnr EQ "HER":u + STRING(piRapnr, "999,9999":u)) THEN
+            cDoc = ArtlogDocnr:Format("HER":u, piRapnr).
+            IF CAN-FIND(FIRST bLog WHERE bLog.docnr EQ cDoc OR bLog.docnr EQ REPLACE(cDoc, ".":u, ",":u)) THEN
                 UNDO, THROW NEW AppError("Een rapport met HER-voorraadhistoriek kan niet worden verwijderd.":u, 409).
             DELETE bRap.
         END.

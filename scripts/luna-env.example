@@ -6,6 +6,10 @@
 # true = answer 401 without a valid X-Auth-Token. Default when unset: false.
 AUTH_ENFORCE=false
 
+# Refuse non-read HTTP methods except POST /web/login and /web/logout.
+# Enable only on the production PASOE instance after verification.
+LUNA_READ_ONLY=false
+
 # Expliciete werkvloerreservatiebevestiging. Laat uit tot de pilot is goedgekeurd.
 NPP_RESERVATIE_WRITES_ENABLED=false
 NPP_UITVOERING_WRITES_ENABLED=false

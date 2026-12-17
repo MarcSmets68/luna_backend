@@ -13,13 +13,12 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Web.WebHandler.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
-CLASS Luna.Web.TestHandler INHERITS WebHandler:
+CLASS Luna.Web.TestHandler INHERITS Luna.Web.LunaWebHandler:
 
     /*------------------------------------------------------------------------------
         Purpose: Default handler for the HTTP GET method. Returns a small JSON
