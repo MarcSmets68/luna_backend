@@ -947,6 +947,15 @@ computes `offnr` as `(last offerte.offnr, via the offerte-x1 index) + 1` and
 `bonnr` allocation. The explicit-`offnr`+`versie` path is unchanged.
 
 ## Offlijn CRUD (`/web/offerte/{offnr}/{versie}/lijn`)
+
+When creating or updating an offertelijn, a blank `btwKode` uses the
+article's VAT code, then the standard VAT code if the article has none or
+cannot be found. Conversion resolves blank codes the same way for both
+the new bonlijn and VAT calculation, without rewriting the source code.
+Non-blank codes are preserved and still subject to VAT validation.
+LunaV12 reference: `Offerte.w:6475` requires a code, `:11201,11246,11730`
+default line VAT from the article, `:13145–13148` look up the standard
+code for a blank, and `:11936` copies the offertelijn code to the bonlijn.
 Full CRUD over a curated core subset of the `offlijn` (quote line) table
 (~60 fields in total; only identification, article, quantity, pricing and
 status fields are exposed for now). See `Luna.BusinessLogic.OfflijnBE` for

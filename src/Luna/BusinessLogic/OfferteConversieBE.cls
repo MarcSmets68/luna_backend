@@ -118,6 +118,7 @@ USING Luna.BusinessLogic.BonBE.
 USING Luna.BusinessLogic.BonLijnBE.
 USING Luna.BusinessLogic.PricingEngineBE.
 USING Luna.BusinessLogic.BtwBerekeningBE.
+USING Luna.BusinessLogic.OfflijnBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -725,7 +726,9 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
 
         DEFINE VARIABLE oBody   AS JsonObject NO-UNDO.
         DEFINE VARIABLE hResult AS HANDLE     NO-UNDO.
+        DEFINE VARIABLE cBtwKode AS CHARACTER NO-UNDO.
 
+        cBtwKode = OfflijnBE:ResolveBtwKode(pbSubtotaalLijn.artnr, pbSubtotaalLijn.btw-kode).
         oBody = NEW JsonObject().
         oBody:Add("artnr":u, pbSubtotaalLijn.artnr).
         oBody:Add("omschrijving":u, pbSubtotaalLijn.omschr).
@@ -734,7 +737,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("vprijs":u, pbSubtotaalLijn.vprijs).
         oBody:Add("aprijs":u, pbSubtotaalLijn.aprijs).
         oBody:Add("korting":u, pbSubtotaalLijn.korting).
-        oBody:Add("btwKode":u, pbSubtotaalLijn.btw-kode).
+        oBody:Add("btwKode":u, cBtwKode).
         oBody:Add("bedrag":u, 0.0).
         oBody:Add("klnr":u, bon.klnr).
         oBody:Add("groepnr":u, piNieuwGroep).
@@ -773,7 +776,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                 .
         END.
 
-        VoegBtwInvoerlijnToe(pbSubtotaalLijn.btw-kode, 0.0, 0.0).
+        VoegBtwInvoerlijnToe(cBtwKode, 0.0, 0.0).
 
     END METHOD.
 
@@ -796,6 +799,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         INPUT plSplitsen AS LOGICAL, INPUT piCopyIndex AS INTEGER ):
 
         DEFINE VARIABLE cTypeKortingPricing AS CHARACTER       NO-UNDO.
+        DEFINE VARIABLE cBtwKode            AS CHARACTER       NO-UNDO.
         DEFINE VARIABLE oPricingService     AS PricingEngineBE NO-UNDO.
         DEFINE VARIABLE hPricingTable       AS HANDLE          NO-UNDO.
         DEFINE VARIABLE hPricingBuffer      AS HANDLE          NO-UNDO.
@@ -848,6 +852,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         IF lIsItemLijn THEN
             dBedrag = ROUND(dAantalOpBonlijn * dVprijs * (1 - dKorting / 100), 2).
 
+        cBtwKode = OfflijnBE:ResolveBtwKode(pbOfflijn.artnr, pbOfflijn.btw-kode).
         oBody = NEW JsonObject().
         oBody:Add("artnr":u, pbOfflijn.artnr).
         oBody:Add("omschrijving":u, pbOfflijn.omschr).
@@ -856,7 +861,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("vprijs":u, dVprijs).
         oBody:Add("aprijs":u, dAprijs).
         oBody:Add("korting":u, dKorting).
-        oBody:Add("btwKode":u, pbOfflijn.btw-kode).
+        oBody:Add("btwKode":u, cBtwKode).
         oBody:Add("bedrag":u, dBedrag).
         oBody:Add("klnr":u, bon.klnr).
         oBody:Add("groepnr":u, piNieuwGroep).
@@ -901,7 +906,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                 .
         END.
 
-        VoegBtwInvoerlijnToe(pbOfflijn.btw-kode, dBedrag, 0.0).
+        VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0.0).
 
     END METHOD.
 
@@ -914,6 +919,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
     METHOD PRIVATE VOID CreateOngroepeerdeLijn( BUFFER pbOfferte FOR offerte, BUFFER pbOfflijn FOR offlijn ):
 
         DEFINE VARIABLE cTypeKortingPricing AS CHARACTER       NO-UNDO.
+        DEFINE VARIABLE cBtwKode            AS CHARACTER       NO-UNDO.
         DEFINE VARIABLE oPricingService     AS PricingEngineBE NO-UNDO.
         DEFINE VARIABLE hPricingTable       AS HANDLE          NO-UNDO.
         DEFINE VARIABLE hPricingBuffer      AS HANDLE          NO-UNDO.
@@ -956,6 +962,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         IF lIsItemLijn THEN
             dBedrag = ROUND(pbOfflijn.aantal * dVprijs * (1 - dKorting / 100), 2).
 
+        cBtwKode = OfflijnBE:ResolveBtwKode(pbOfflijn.artnr, pbOfflijn.btw-kode).
         oBody = NEW JsonObject().
         oBody:Add("artnr":u, pbOfflijn.artnr).
         oBody:Add("omschrijving":u, pbOfflijn.omschr).
@@ -964,7 +971,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("vprijs":u, dVprijs).
         oBody:Add("aprijs":u, dAprijs).
         oBody:Add("korting":u, dKorting).
-        oBody:Add("btwKode":u, pbOfflijn.btw-kode).
+        oBody:Add("btwKode":u, cBtwKode).
         oBody:Add("bedrag":u, dBedrag).
         oBody:Add("klnr":u, bon.klnr).
         oBody:Add("groepnr":u, 0).
@@ -1005,7 +1012,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
             ttLijnnrMap.bonLijnnr = iNewLijnnr
             .
 
-        VoegBtwInvoerlijnToe(pbOfflijn.btw-kode, dBedrag, 0.0).
+        VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0.0).
 
     END METHOD.
 

@@ -19,6 +19,7 @@ headers {
 body:json {
   {
     "aantal": 3,
+    "btwKode": "",
     "opm": "Bijgewerkt via Bruno CRUD test"
   }
 }
@@ -26,6 +27,12 @@ body:json {
 assert {
   res.status: eq 200
   res.body.aantal: eq 3
+}
+
+tests {
+  test("defaults an explicitly blank VAT code", function () {
+    expect(res.body.btwKode).to.equal("3");
+  });
 }
 
 docs {

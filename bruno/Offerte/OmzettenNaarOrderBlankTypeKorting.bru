@@ -33,11 +33,13 @@ assert {
   res.body.versie: eq 1
   res.body.bonnr: gt 0
   res.body.aantalLijnenOvergenomen: eq 1
+  res.body.totaalBasis: eq 26
 }
 
 docs {
   One-off TEST pilot for open web-created offerte 2167939/1 (testklant
-  6584201), which has a blank type-korting and one transferable item.
+  6584201), which has a blank type-korting and one transferable item
+  with a blank btw-kode. Verify the resulting bonlijn has btwKode "3".
   Skipped by default. Enable convertBlankTypeKorting2167939=true only
   for a single request on MarcTest at localhost:8080 after confirming
   LunaNew TEST 4500 and fixture identity. Do not re-run after success
