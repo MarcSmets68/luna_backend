@@ -289,6 +289,32 @@ CLASS Luna.BusinessLogic.InventarisBE:
         RETURN oResult.
     END METHOD.
 
+    METHOD PUBLIC JsonObject StocklijstExport():
+        DEFINE BUFFER bStock FOR artikel.
+        DEFINE VARIABLE dStock AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE oItems AS JsonArray NO-UNDO.
+        DEFINE VARIABLE oItem AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
+
+        oItems = NEW JsonArray().
+        FOR EACH bStock FIELDS (artnr omschr-n groep magazijn aantal gereserveerd winkel x-aantal)
+            WHERE (bStock.aantal + bStock.gereserveerd + bStock.winkel + bStock.x-aantal) GT 0
+            USE-INDEX artikel-x01 NO-LOCK BY bStock.artnr:
+            dStock = bStock.aantal + bStock.gereserveerd + bStock.winkel + bStock.x-aantal.
+
+            oItem = NEW JsonObject().
+            oItem:Add("artnr":u, bStock.artnr).
+            oItem:Add("omschrijving":u, bStock.omschr-n).
+            oItem:Add("groep":u, bStock.groep).
+            oItem:Add("magazijn":u, bStock.magazijn).
+            oItem:Add("lijstAantal":u, dStock).
+            oItems:Add(oItem).
+        END.
+        oResult = NEW JsonObject().
+        oResult:Add("items":u, oItems).
+        RETURN oResult.
+    END METHOD.
+
     METHOD PRIVATE JsonObject CountAddition(INPUT pcTeller AS CHARACTER, INPUT pcArtnr AS CHARACTER, INPUT pdAdd AS DECIMAL,
         BUFFER bCount FOR inventaris):
         DEFINE VARIABLE oItem AS JsonObject NO-UNDO.
