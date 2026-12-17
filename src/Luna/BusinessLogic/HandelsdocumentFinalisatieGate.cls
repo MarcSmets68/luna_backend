@@ -9,9 +9,14 @@ CLASS Luna.BusinessLogic.HandelsdocumentFinalisatieGate:
 
     METHOD PUBLIC STATIC LOGICAL Toegestaan(INPUT pcSoort AS CHARACTER,
         INPUT pcFlag AS CHARACTER, INPUT piNummer AS INTEGER):
+        RETURN Toegestaan(pcSoort, pcFlag, piNummer, "LUNA_MARCTEST_HANDELSDOCUMENT_PILOT":u).
+    END METHOD.
+
+    METHOD PUBLIC STATIC LOGICAL Toegestaan(INPUT pcSoort AS CHARACTER,
+        INPUT pcFlag AS CHARACTER, INPUT piNummer AS INTEGER, INPUT pcPilotFlag AS CHARACTER):
         DEFINE VARIABLE cPilot AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cFlag AS CHARACTER NO-UNDO.
-        cPilot = OS-GETENV("LUNA_MARCTEST_HANDELSDOCUMENT_PILOT":u).
+        cPilot = OS-GETENV(pcPilotFlag).
         IF cPilot NE ? AND cPilot NE "" THEN DO:
             IF NOT GeldigeMarker(cPilot + "/":u + pcSoort + ".enabled":u) THEN RETURN FALSE.
             IF piNummer EQ ? THEN RETURN TRUE.

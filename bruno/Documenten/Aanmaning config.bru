@@ -1,0 +1,24 @@
+meta {
+  name: Aanmaning config
+  type: http
+  seq: 41
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/config
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.aanmaningWritesEnabled: eq {{aanmaningWritesEnabled}}
+}
+
+docs {
+  {"writesEnabled":false,"pakbonWritesEnabled":false,"factuurWritesEnabled":false,"aanmaningWritesEnabled":false}
+}

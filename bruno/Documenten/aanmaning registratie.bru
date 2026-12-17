@@ -1,0 +1,24 @@
+meta {
+  name: aanmaning registratie voorbereiden
+  type: http
+  seq: 44
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/aanmaning/11790/registratie?facnr=91001&niveau=1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.selectie: eq {{aanmaningSelectie}}
+}
+
+docs {
+  {"klnr":11790,"facnr":91001,"niveau":1,"datum":"2026-12-16","aanmaning":"","taal":"N","regels":[{"facnr":91001,"saldo":98,"munt":"EUR","vervaldat":"2026-12-01","type":true,"markering":"","belKlnr":11790,"aanmDatum1":"2026-12-01","aanmDatum2":null,"aanmDatum3":null,"afgehandeldDatum":null}],"selectie":"<selection snapshot hash>"}
+}

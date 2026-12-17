@@ -743,13 +743,17 @@ Alle routes vereisen `X-Auth-Token`. Voorbeeld, PDF, herdruk, rappel en werklijs
 
 | Pad onder `/web/documenten` | Respons |
 | --- | --- |
-| GET `/config` | `{writesEnabled, pakbonWritesEnabled, factuurWritesEnabled, afkeurWritesEnabled}`; elk standaard false. Optioneel `afkeurNummer` controleert ook het rapportpermit in pilotmodus. |
+| GET `/config` | `{writesEnabled, pakbonWritesEnabled, factuurWritesEnabled, afkeurWritesEnabled, aanmaningWritesEnabled}`; elk standaard false. Optioneel `afkeurNummer` controleert ook het rapportpermit in pilotmodus. |
 | `/werklijst` | `{items, hasMore}` met alleen stempel O; `soort`, `naNummer`, `naVersie`, `limit` (1–100, standaard 50) |
 | `/{soort}/{nummer}/preview` | Documentmodel voor scherm |
 | `/{soort}/{nummer}/pdf` en `/{soort}/{nummer}/herdruk` | `{mediaType, bestandsnaam, base64}` met dezelfde PDF-bytes bij identieke gegevens en opties |
 | POST `/orderbevestiging/{bonnr}/definitief` | Geen body; `{bonnr, stempel}`. Alleen vanuit O; 409 bij conflict of tweede aanroep, 403 zonder `DOCUMENTEN_WRITES_ENABLED=TRUE`. |
 | POST `/verzendnota/{paknr}/definitief` | Geen body; `{paknr, stempel, validatie, afgedrukt, compleet, printBijlage}`. Alleen vanuit O; 409 bij conflict of tweede aanroep, 403 zonder `PAKBON_DEFINITIEF_WRITES_ENABLED=TRUE`. |
 | POST `/factuur/{facnr}/definitief` | Geen body; `{facnr, stempel, proforma:false}`. Alleen vanuit O; 409 bij conflict of tweede aanroep, 403 zonder `FACTUUR_DEFINITIEF_WRITES_ENABLED=TRUE`. |
+| GET `/bellijst` | `{items, hasMore}`; `fase` (1–7), `alles`, cursor `naNummer` + `naProforma`, `limit` (1–100). |
+| GET `/afhaallijst` | `{items, hasMore}`; `fase` (1–3), `plaatsing` (fase 1–2), cursor `naNummer`, `limit` (1–100). |
+| GET `/aanmaning/{klnr}/registratie` | Voorbereiding met `facnr` en `niveau` (1–2); bevat `selectie` voor de POST. |
+| POST `/aanmaning/{klnr}/registreren` | `{facnr, niveau, selectie, dispatchBevestigd:true}` → `{klnr, niveau, bijgewerkt}`. 403 zolang uitgeschakeld, 409 bij gewijzigde of verwerkte selectie. |
 | GET `/afkeurrapport/rappel` | `{items, hasMore}` met stempel V zonder afsluitdatum; `dagen` (0–999, standaard 14), `naNummer`, `limit` (1–100, standaard 50). |
 | POST `/afkeurrapport/{rapnr}/boeken` | Geen body; `{rapnr, stempel:"V", stockGeboekt}`. 409 bij conflict of tweede aanroep, 403 wanneer `AFKEUR_BOEKEN_WRITES_ENABLED` uit staat of het pilotpermit ontbreekt. |
 
