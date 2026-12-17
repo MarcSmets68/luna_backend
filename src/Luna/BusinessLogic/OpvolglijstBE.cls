@@ -56,9 +56,11 @@ CLASS Luna.BusinessLogic.OpvolglijstBE:
         DEFINE BUFFER bBel FOR bellijst.
         DEFINE BUFFER bFactuur FOR factuur.
         DEFINE BUFFER bBetaal FOR betaal.
+        DEFINE BUFFER bProforma FOR proforma.
         DEFINE VARIABLE oItems AS JsonArray NO-UNDO.
         DEFINE VARIABLE oRij AS JsonObject NO-UNDO.
         DEFINE VARIABLE dDatum AS DATE NO-UNDO.
+        DEFINE VARIABLE dSaldo AS DECIMAL NO-UNDO.
 
         IF piFase GT 7 THEN UNDO, THROW NEW AppError("Ongeldige fase voor de bellijst.":u, 400).
         oItems = NEW JsonArray().
@@ -79,20 +81,24 @@ CLASS Luna.BusinessLogic.OpvolglijstBE:
             END CASE.
             oRij = Rij(bBel.facnr, bBel.klnr, bBel.naam, bBel.b-bedrag, dDatum).
             oRij:Add("swProforma":u, bBel.swProforma).
-            IF piFase EQ 4 OR piFase EQ 5 THEN DO:
-                IF bBel.swProforma EQ FALSE THEN DO:
-                    FIND bFactuur WHERE bFactuur.facnr EQ bBel.facnr AND bFactuur.klnr EQ bBel.klnr NO-LOCK NO-ERROR.
-                    FIND bBetaal WHERE bBetaal.facnr EQ bBel.facnr AND bBetaal.klnr EQ bBel.klnr NO-LOCK NO-ERROR.
-                END.
-                ELSE DO:
-                    RELEASE bFactuur.
-                    RELEASE bBetaal.
-                END.
+            dSaldo = ?.
+            IF bBel.swProforma EQ FALSE THEN DO:
+                FIND bFactuur WHERE bFactuur.facnr EQ bBel.facnr AND bFactuur.klnr EQ bBel.klnr NO-LOCK NO-ERROR.
+                FIND bBetaal WHERE bBetaal.facnr EQ bBel.facnr AND bBetaal.klnr EQ bBel.klnr NO-LOCK NO-ERROR.
+                IF AVAILABLE bFactuur AND AVAILABLE bBetaal THEN
+                    dSaldo = IF bFactuur.type THEN bBetaal.saldo ELSE - bBetaal.saldo.
+            END.
+            ELSE DO:
+                RELEASE bFactuur.
+                RELEASE bBetaal.
+                FIND bProforma WHERE bProforma.facnr EQ bBel.facnr AND bProforma.klnr EQ bBel.klnr NO-LOCK NO-ERROR.
+                IF AVAILABLE bProforma THEN dSaldo = bProforma.totaal.
+            END.
+            IF piFase EQ 4 OR piFase EQ 5 THEN
                 oRij:Add("kanRegistrerenAanmaning":u, AVAILABLE bFactuur AND AVAILABLE bBetaal
                     AND bBetaal.swBetaald EQ FALSE AND dDatum LE TODAY
                     AND (piFase EQ 4 OR bBel.aanm-datum1 NE ?)).
-            END.
-            oRij:Add("saldo":u, bBel.saldo).
+            oRij:Add("saldo":u, dSaldo).
             oItems:Add(oRij).
         END.
         RETURN Pagina(oItems, FALSE).

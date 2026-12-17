@@ -127,6 +127,8 @@ De bellijst gebruikt de zeven fasefilters en de afhaallijst de drie
 fasefilters uit de V12-`OPEN QUERY BROWSER-1`-paden. Beide zijn lees-only:
 de V12-lussen die contactvelden, notities en blokkering bijwerken worden
 niet uitgevoerd. Afhaallijsten lezen de bestaande rijen op pakbonnummer.
+De bellijst leest het actuele saldo uit `betaal` (met het V12-teken voor
+creditnota's) of `proforma.totaal`; zonder passende bron is het saldo leeg.
 
 In fase 4 (AN1) en 5 (AN2) blijven alle V12-lijstrijen zichtbaar, maar
 `kanRegistrerenAanmaning` is alleen waar voor een vervallen, onbetaalde
