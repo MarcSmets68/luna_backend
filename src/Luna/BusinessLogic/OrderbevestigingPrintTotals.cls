@@ -20,7 +20,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         ASSIGN lBtw = plBtw dKortPct = pdKortPct.
     END CONSTRUCTOR.
 
-    METHOD PUBLIC STATIC OrderbevestigingPrintTotals ForOpenBon(BUFFER pbBon FOR bon):
+    METHOD PUBLIC STATIC Luna.BusinessLogic.OrderbevestigingPrintTotals ForOpenBon(BUFFER pbBon FOR bon):
         DEFINE BUFFER bBtwReg FOR btw-regime.
 
         IF pbBon.stempel NE "O":u THEN RETURN ?.
@@ -28,7 +28,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         IF NOT AVAILABLE bBtwReg THEN
             UNDO, THROW NEW AppError("Onbekend BTW-regime op de bon.":u, 409).
 
-        RETURN NEW OrderbevestigingPrintTotals(bBtwReg.sw1 EQ TRUE, pbBon.korting).
+        RETURN NEW Luna.BusinessLogic.OrderbevestigingPrintTotals(bBtwReg.sw1 EQ TRUE, pbBon.korting).
     END METHOD.
 
     METHOD PUBLIC VOID AddBonLine(BUFFER pbBonLijn FOR bonlijn):
