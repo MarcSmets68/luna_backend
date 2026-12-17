@@ -464,7 +464,7 @@ CLASS Luna.Web.RapportageHandler INHERITS WebHandler:
                cLevnr = QueryParamHelper:GetQueryValue(poRequest, "levnr":u)
                cArtnr = QueryParamHelper:GetQueryValue(poRequest, "artnr":u).
         IF cMode EQ "":u THEN cMode = "open":u.
-        IF LOOKUP(cMode, "open,overtijd,leverancier":u) EQ 0 THEN
+        IF cMode NE "open":u AND cMode NE "overtijd":u AND cMode NE "leverancier":u THEN
             UNDO, THROW NEW AppError("Ongeldige inkoopweergave.":u, 400).
         IF cLevnr NE "":u THEN
         DO:

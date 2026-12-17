@@ -28,6 +28,9 @@ const server = createServer((req, res) => {
   if (url.search === "?mode=leverancier&datumVan=2026-01-01&datumTot=2026-12-31") {
     return send(200, { leveranciers: [{ ...leverancier, regels: [regel] }] });
   }
+  if (url.searchParams.get("mode") === "open,overtijd") {
+    return send(400, { error: { code: 400, message: "Ongeldige inkoopweergave." } });
+  }
   return send(400, { error: { code: 400 } });
 });
 server.listen(0, "127.0.0.1");
@@ -35,7 +38,7 @@ await once(server, "listening");
 try {
   const child = spawn(process.platform === "win32" ? "npx.cmd" : "npx", [
     "--offline", "@usebruno/cli@4.4.0", "run",
-    "Rapportage/OpenInkoop.bru", "Rapportage/OpenInkoopPositief.bru",
+    "Rapportage/OpenInkoop.bru", "Rapportage/OpenInkoopPositief.bru", "Rapportage/OpenInkoopOngeldigeMode.bru",
     "--env-var", `baseUrl=http://127.0.0.1:${server.address().port}`,
     "--env-var", "authToken=offline",
   ], { cwd: new URL("../bruno/", import.meta.url), stdio: "inherit", shell: process.platform === "win32" });
