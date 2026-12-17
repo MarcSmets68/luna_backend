@@ -59,6 +59,7 @@
     Created     : 2026-08-11 
   ----------------------------------------------------------------------*/ 
  
+USING Luna.BusinessLogic.OrderbevestigingPrintTotals.
 USING Progress.Lang.*.
 USING Progress.Json.ObjectModel.JsonObject. 
  
@@ -347,6 +348,7 @@ CLASS Luna.BusinessLogic.BonBE:
 
         DEFINE VARIABLE cOldStempel AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iOldKlnr    AS INTEGER   NO-UNDO.
+        DEFINE BUFFER bUnchangedLine FOR bonlijn.
 
         EMPTY TEMP-TABLE ttBon.
 
@@ -371,8 +373,10 @@ CLASS Luna.BusinessLogic.BonBE:
                     SUBSTITUTE("Maak de orderbevestiging definitief via POST /web/documenten/orderbevestiging/&1/definitief.":u,
                         piBonnr), 409).
 
-            IF cOldStempel EQ "O":u AND bon.type EQ "ORDERBEVESTIGING":u AND bon.klnr NE iOldKlnr THEN
+            IF cOldStempel EQ "O":u AND bon.type EQ "ORDERBEVESTIGING":u AND bon.klnr NE iOldKlnr THEN DO:
                 CopyCustomerVatRegime(BUFFER bon).
+                OrderbevestigingPrintTotals:RefreshStoredOpenBon(BUFFER bon, BUFFER bUnchangedLine, FALSE).
+            END.
 
             CREATE ttBon.
             CopyToTt( BUFFER bon, BUFFER ttBon ).
