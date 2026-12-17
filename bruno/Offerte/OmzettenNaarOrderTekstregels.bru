@@ -1,0 +1,91 @@
+meta {
+  name: OmzettenNaarOrderTekstregels
+  type: http
+  seq: 19
+}
+
+post {
+  url: {{baseUrl}}/web/offerte
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "klnr": 6584201,
+    "naam": "ZTEST OFFLIJN TEKST",
+    "munt": "EUR"
+  }
+}
+
+script:pre-request {
+  if (bru.getEnvVar("convertTestQuoteWithTextLines") !== "true" ||
+      bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:post-response {
+  if (res.status !== 201) throw new Error("Could not create a test offerte");
+  const api = require("axios").create({
+    baseURL: bru.getEnvVar("baseUrl") + "/web",
+    headers: { "X-Auth-Token": bru.getVar("authToken") },
+    validateStatus: () => true
+  });
+  const offerte = "/offerte/" + res.body.offnr + "/" + res.body.versie;
+  let bon;
+  try {
+    for (const line of [
+      { artnr: "123.206227", aantal: 1, teLeveren: 1, btwKode: "1" },
+      { artnr: "123.206227", aantal: 1, teLeveren: 1, btwKode: "2", groepnr: 1 },
+      { kolomtitel: true, omschrijving: "Test heading", btwKode: "3" },
+      { infolijn: true, omschrijving: "Test info", btwKode: "3", groepnr: 1 }
+    ]) {
+      const created = await api.post(offerte + "/lijn", line);
+      if (created.status !== 201) throw new Error("Could not create an offertelijn: " + JSON.stringify(created.data));
+    }
+    const converted = await api.post(offerte + "/omzetten-naar-order", {});
+    if (converted.status !== 200) throw new Error("Text lines must not add a third VAT code: " + JSON.stringify(converted.data));
+    bon = "/bon/" + converted.data.bonnr;
+    const lines = await api.get(bon + "/lijn");
+    if (lines.status !== 200 || lines.data.items.length !== 4 ||
+        !lines.data.items.some(line => line.kolomtitel && line.bedrag === 0) ||
+        !lines.data.items.some(line => line.infolijn && line.bedrag === 0)) {
+      throw new Error("Expected two items and both zero-value text lines in the order");
+    }
+  } finally {
+    try {
+      if (bon) {
+        const lines = await api.get(bon + "/lijn");
+        if (lines.status !== 200) throw new Error("Could not read lines for cleanup: " + bon);
+        for (const line of lines.data.items) {
+          const deleted = await api.delete(bon + "/lijn/" + line.lijnnr);
+          if (deleted.status !== 200) throw new Error("Could not clean up " + bon + "/lijn/" + line.lijnnr);
+        }
+        const deleted = await api.delete(bon);
+        if (deleted.status !== 200) throw new Error("Could not clean up " + bon);
+      }
+    } finally {
+      const deleted = await api.delete(offerte);
+      if (deleted.status !== 200) throw new Error("Could not clean up " + offerte);
+    }
+  }
+}
+
+docs {
+  Opt-in write regression for TEST 4500 only. Enable
+  convertTestQuoteWithTextLines=true on MarcTest at localhost:8080
+  after confirming TEST 4500 and authorization for a separate conversion.
+  Item codes 1 and 2 use the two VAT groups; the heading and info line
+  have code 3 but are copied to the order without adding a VAT group.
+}

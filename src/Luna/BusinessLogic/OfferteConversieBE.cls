@@ -906,7 +906,8 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                 .
         END.
 
-        VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0.0).
+        IF lIsItemLijn THEN
+            VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0.0).
 
     END METHOD.
 
@@ -1012,7 +1013,8 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
             ttLijnnrMap.bonLijnnr = iNewLijnnr
             .
 
-        VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0.0).
+        IF lIsItemLijn THEN
+            VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0.0).
 
     END METHOD.
 

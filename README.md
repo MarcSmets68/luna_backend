@@ -976,6 +976,8 @@ cannot be found. Changing the article without supplying `btwKode` also
 reapplies that default. Conversion resolves blank codes the same way for both
 the new bonlijn and VAT calculation, without rewriting the source code.
 Non-blank codes are preserved and still subject to VAT validation.
+Converted headings and info lines are copied to the order but do not
+count toward its VAT codes.
 LunaV12 reference: `Offerte.w:6475` requires a code, `:11201,11246,11730`
 default line VAT from the article, `:13145–13148` look up the standard
 code for a blank, and `:11936` copies the offertelijn code to the bonlijn.
