@@ -25,8 +25,7 @@ CLASS Luna.BusinessLogic.OmzetMargeBE:
         poObject:Add("marge":u, DecimalText(pdOmzet - pdKost)).
         poObject:Add("margePct":u, DecimalText(
             IF dBasis EQ 0 THEN 0
-            ELSE IF plMargeOpAankoop THEN (pdOmzet / pdKost) * 100 - 100
-            ELSE ((pdOmzet - pdKost) / pdOmzet) * 100)).
+            ELSE ROUND(((pdOmzet - pdKost) * 100) / dBasis, 10))).
     END METHOD.
 
     METHOD PUBLIC JsonObject GetOverzicht(INPUT pdVan AS DATE, INPUT pdTot AS DATE,
