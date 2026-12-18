@@ -72,8 +72,8 @@ CLASS Luna.BusinessLogic.OmzetMargeBE:
 
             FOR EACH bLijn FIELDS(lijnnr artnr omschr kolomtitel infolijn subtotaal groepnr aantal aprijs vprijs korting)
                 WHERE bLijn.facnr EQ bFactuur.facnr
-                  AND bLijn.artnr NE "":u AND bLijn.kolomtitel EQ FALSE
-                  AND bLijn.infolijn EQ FALSE AND bLijn.subtotaal EQ FALSE
+                  AND bLijn.artnr NE "":u AND bLijn.kolomtitel NE TRUE
+                  AND bLijn.infolijn NE TRUE AND bLijn.subtotaal NE TRUE
                   AND (pcVoorzetsel EQ "":u OR bLijn.artnr BEGINS pcVoorzetsel)
                 NO-LOCK:
 
@@ -83,7 +83,9 @@ CLASS Luna.BusinessLogic.OmzetMargeBE:
                 IF cWarning EQ "":u AND pcGroepen NE "":u AND LOOKUP(bArtikel.groep, pcGroepen) EQ 0 THEN NEXT.
 
                 IF cWarning EQ "":u THEN DO:
-                    IF bFactuur.type EQ ? OR bFactuur.stempel EQ ? OR bLijn.groepnr EQ ?
+                    IF bLijn.kolomtitel EQ ? OR bLijn.infolijn EQ ? OR bLijn.subtotaal EQ ? THEN
+                        cWarning = "Onbekend regeltype (kolomtitel, infolijn of subtotaal)":u.
+                    ELSE IF bFactuur.type EQ ? OR bFactuur.stempel EQ ? OR bLijn.groepnr EQ ?
                         OR bLijn.aantal EQ ? OR bLijn.aprijs EQ ? OR bLijn.vprijs EQ ? THEN
                         cWarning = "Onbekende bronwaarde voor omzet of kost":u.
                     ELSE IF bFactuur.munt EQ ? OR TRIM(bFactuur.munt) EQ "":u
@@ -97,7 +99,10 @@ CLASS Luna.BusinessLogic.OmzetMargeBE:
                         FIND FIRST bSub
                             WHERE bSub.facnr EQ bFactuur.facnr
                               AND bSub.groepnr EQ bLijn.groepnr AND bSub.subtotaal EQ TRUE NO-LOCK NO-ERROR.
-                        IF AVAILABLE bSub THEN DO:
+                        IF CAN-FIND(FIRST bDubbel WHERE bDubbel.facnr EQ bFactuur.facnr
+                            AND bDubbel.groepnr EQ bLijn.groepnr AND bDubbel.subtotaal EQ ?) THEN
+                            cWarning = "Onbekende subtotaalaanduiding voor dezelfde groep":u.
+                        ELSE IF AVAILABLE bSub THEN DO:
                             IF CAN-FIND(FIRST bDubbel WHERE bDubbel.facnr EQ bFactuur.facnr
                                 AND bDubbel.groepnr EQ bLijn.groepnr AND bDubbel.subtotaal EQ TRUE
                                 AND bDubbel.lijnnr NE bSub.lijnnr) THEN

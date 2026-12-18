@@ -17,10 +17,13 @@ const exact = {
   totalen: { aantal: "2.0000000000", omzet: "37.1250000000", kost: "20.2468000000",
     marge: "16.8782000000", margePct: "83.3623091056" },
 };
-const blocked = {
-  exactTotaal: false, waarschuwingen: ["Onbekende bronwaarde voor omzet of kost."],
-  totalen: null, regels: [], munt: null,
-};
+const blocked = [
+  "Onbekende bronwaarde voor omzet of kost (document 1000001, regel 1).",
+  "Onbekend regeltype (kolomtitel, infolijn of subtotaal) (document 1000001, regel 1).",
+  "Onbekende subtotaalaanduiding voor dezelfde groep (document 1000001, regel 1).",
+].map((warning) => ({
+  exactTotaal: false, waarschuwingen: [warning], totalen: null, regels: [], munt: null,
+}));
 let reportRequests = 0;
 const server = createServer((req, res) => {
   const send = (status, body) => {
@@ -40,7 +43,7 @@ const server = createServer((req, res) => {
     ) });
   if (url.search !== "?datumVan=2026-12-01&datumTot=2026-12-07")
     return send(400, { error: { code: 400 } });
-  return send(200, reportRequests++ === 0 ? exact : blocked);
+  return send(200, [exact, ...blocked][reportRequests++]);
 });
 
 server.listen(0, "127.0.0.1");
@@ -57,7 +60,7 @@ try {
   };
   await run("Rapportage/OmzetMarge.bru", "Rapportage/OmzetMargeOngeldigePeriode.bru",
     "Rapportage/OmzetMargeGeenToken.bru", "Rapportage/OmzetMargeFilters.bru");
-  await run("Rapportage/OmzetMarge.bru");
+  for (const _ of blocked) await run("Rapportage/OmzetMarge.bru");
 } finally {
   server.close();
 }
