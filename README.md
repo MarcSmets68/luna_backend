@@ -197,7 +197,7 @@ required.
   `/web/rapportage` (and, via the implicit trailing wildcard,
   `/web/rapportage/{report}`) to the Rapportage WebHandler. Reports include
   `verkoop-fur`, `omzetanalyse-dealers`, `vervaldagbalans`,
-  [`open-inkoop`](docs/modules/open-inkoop.md) and
+  [`open-inkoop`](docs/modules/open-inkoop.md), [`omzet-marge`](docs/modules/omzet-marge.md) and
   [`klantorders/{lijst}`](docs/modules/klantorder-overzicht.md).
   These routes use the existing mapping; no additional handler number is needed. An unknown report is a
   400, any method other than GET is a 405. Added to the actual

@@ -1,0 +1,20 @@
+meta {
+  name: Omzet en marge ongeldige periode
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/omzet-marge?datumVan=2026-12-08&datumTot=2026-12-07
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
