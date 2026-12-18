@@ -1,0 +1,21 @@
+meta {
+  name: Get planr 8
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/web/plaatsing/8
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.vrtgwNaam: eq Peter Van Olmen
+}
