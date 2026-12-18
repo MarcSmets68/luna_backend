@@ -1,0 +1,21 @@
+meta {
+  name: Get planr 4
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/web/plaatsing/4
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.vrtgwNaam: eq Karen Claessens
+}
