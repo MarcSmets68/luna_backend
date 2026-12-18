@@ -8,13 +8,13 @@
                   klnr            -> plaatsing.klnr
                   klantNaam       -> klant.naam (falls back to plaatsing.naam)
                   vrtgw           -> plaatsing.vrtgw
-                  vrtgwNaam       -> gebruiker.naam (via vrtgw = gebruiker.kode)
+                  vrtgwNaam       -> vrtgw.naam (via plaatsing.vrtgw = vrtgw.kode)
                   project         -> plaatsing.project (character, "" if none)
                   bonnr           -> plaatsing.bonnr (null if 0)
                   factuur         -> plaatsing.factuur
                   datumAfsluiting -> plaatsing.datum-afsluiting
                   naam..stad      -> plaatsing.naam/naam1/adres/postnr/stad
-                  land            -> klant.land
+                  land            -> klant.land ("BE" if klant is missing)
                   lnaam..lstad    -> plaatsing.lnaam/lnaam1/ladres/lpostnr/lstad
                   telefoon        -> klant.tel
                   gsm, gsm2       -> klant.gsm, klant.gsm2
@@ -48,7 +48,7 @@ CLASS Luna.BusinessLogic.PlaatsingBE:
 
     DEFINE BUFFER bPlaatsing FOR plaatsing.
     DEFINE BUFFER bKlant     FOR klant.
-    DEFINE BUFFER bGebruiker FOR gebruiker.
+    DEFINE BUFFER bVrtgw     FOR vrtgw.
 
     DEFINE TEMP-TABLE ttPlaatsing NO-UNDO SERIALIZE-NAME "items":u
         FIELD planr           AS INTEGER   SERIALIZE-NAME "planr":u
@@ -92,7 +92,7 @@ CLASS Luna.BusinessLogic.PlaatsingBE:
         INDEX idx-planr IS PRIMARY planr DESCENDING.
 
     /*------------------------------------------------------------------------------
-        Purpose: Copies a plaatsing row (plus the klant/gebruiker data it
+        Purpose: Copies a plaatsing row (plus the klant/vrtgw data it
                  references) into a new ttPlaatsing row.
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE VOID AddRow( BUFFER pbPlaatsing FOR plaatsing ):
@@ -100,7 +100,7 @@ CLASS Luna.BusinessLogic.PlaatsingBE:
         DEFINE BUFFER bTt FOR ttPlaatsing.
 
         FIND FIRST bKlant     NO-LOCK WHERE bKlant.klnr  EQ pbPlaatsing.klnr NO-ERROR.
-        FIND FIRST bGebruiker NO-LOCK WHERE bGebruiker.kode EQ pbPlaatsing.vrtgw NO-ERROR.
+        FIND FIRST bVrtgw     NO-LOCK WHERE bVrtgw.kode EQ pbPlaatsing.vrtgw NO-ERROR.
 
         CREATE bTt.
         ASSIGN
@@ -109,7 +109,7 @@ CLASS Luna.BusinessLogic.PlaatsingBE:
             bTt.klnr            = pbPlaatsing.klnr
             bTt.klantNaam       = (IF AVAILABLE bKlant THEN bKlant.naam ELSE pbPlaatsing.naam)
             bTt.vrtgw           = pbPlaatsing.vrtgw
-            bTt.vrtgwNaam       = (IF AVAILABLE bGebruiker THEN bGebruiker.naam ELSE "":u)
+            bTt.vrtgwNaam       = (IF AVAILABLE bVrtgw THEN bVrtgw.naam ELSE "":u)
             bTt.project         = pbPlaatsing.project
             bTt.bonnr           = (IF pbPlaatsing.bonnr GT 0 THEN pbPlaatsing.bonnr ELSE ?)
             bTt.factuur         = pbPlaatsing.factuur
@@ -119,7 +119,7 @@ CLASS Luna.BusinessLogic.PlaatsingBE:
             bTt.adres           = pbPlaatsing.adres
             bTt.postnr          = pbPlaatsing.postnr
             bTt.stad            = pbPlaatsing.stad
-            bTt.land            = (IF AVAILABLE bKlant THEN bKlant.land ELSE "":u)
+            bTt.land            = (IF AVAILABLE bKlant THEN bKlant.land ELSE "BE":u)
             bTt.lnaam           = pbPlaatsing.lnaam
             bTt.lnaam1          = pbPlaatsing.lnaam1
             bTt.ladres          = pbPlaatsing.ladres
