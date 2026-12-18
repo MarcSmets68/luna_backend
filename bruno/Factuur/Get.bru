@@ -23,4 +23,6 @@ docs {
   Gets a single factuur by facnr. 404 if it doesn't exist, or if it exists
   but is a credit note (factuur.type EQ FALSE) - both cases are treated
   identically as "not found".
+  The amount fields include the read-only recupelBedrag, sourced from
+  factuur.recupel-bedrag. See Get Recupel for a reconciled example.
 }

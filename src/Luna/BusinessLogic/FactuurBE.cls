@@ -26,6 +26,7 @@
                   swBetaald   -> swBetaald
                   bdatum      -> bdatum
                   nBedrag     -> n-bedrag     (netto bedrag)
+                  recupelBedrag -> recupel-bedrag (read-only)
                   bBedrag     -> b-bedrag     (bruto/gross bedrag)
                   totBtw      -> tot-btw
                   totaal      -> totaal
@@ -85,6 +86,7 @@ CLASS Luna.BusinessLogic.FactuurBE:
         FIELD swBetaald  AS LOGICAL   SERIALIZE-NAME "swBetaald":u
         FIELD bdatum     AS DATE      SERIALIZE-NAME "bdatum":u
         FIELD nBedrag    AS DECIMAL   SERIALIZE-NAME "nBedrag":u
+        FIELD recupelBedrag AS DECIMAL SERIALIZE-NAME "recupelBedrag":u
         FIELD bBedrag    AS DECIMAL   SERIALIZE-NAME "bBedrag":u
         FIELD totBtw     AS DECIMAL   SERIALIZE-NAME "totBtw":u
         FIELD totaal     AS DECIMAL   SERIALIZE-NAME "totaal":u
@@ -117,6 +119,7 @@ CLASS Luna.BusinessLogic.FactuurBE:
             pbTt.swBetaald  = pbFactuur.swBetaald
             pbTt.bdatum     = pbFactuur.bdatum
             pbTt.nBedrag    = pbFactuur.n-bedrag
+            pbTt.recupelBedrag = pbFactuur.recupel-bedrag
             pbTt.bBedrag    = pbFactuur.b-bedrag
             pbTt.totBtw     = pbFactuur.tot-btw
             pbTt.totaal     = pbFactuur.totaal

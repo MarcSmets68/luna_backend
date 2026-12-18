@@ -1,0 +1,42 @@
+meta {
+  name: Get Recupel
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/2280323
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.facnr: eq 2280323
+  res.body.nBedrag: eq 145.32
+  res.body.recupelBedrag: eq 0.02
+  res.body.totBtw: eq 30.52
+  res.body.bBedrag: eq 175.86
+}
+
+tests {
+  test("Recupel is a numeric amount", function () {
+    expect(res.getBody().recupelBedrag).to.equal(0.02);
+  });
+
+  test("Netto plus Recupel plus BTW matches the gross amount in cents", function () {
+    const { nBedrag, recupelBedrag, totBtw, bBedrag } = res.getBody();
+    const cents = (amount) => Math.round(amount * 100);
+    expect(cents(nBedrag) + cents(recupelBedrag) + cents(totBtw)).to.equal(cents(bBedrag));
+  });
+}
+
+docs {
+  Read-only reconciliation of invoice 2280323 on the LunaNew test database.
+  The gross amount is 145.32 net + 0.02 Recupel + 30.52 VAT = 175.86 EUR.
+}
