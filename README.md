@@ -822,6 +822,9 @@ fields in total; only identification, contact, address, financial and
 status fields are exposed for now). See `Luna.BusinessLogic.KlantBE` for the
 JSON-key-to-column field map.
 
+Invoice responses include `recupelBedrag`, the stored `factuur.recupel-bedrag`
+amount. It is read-only: POST and PUT do not accept it as an input field.
+
 | Method | Path                | Purpose                              |
 |--------|---------------------|---------------------------------------|
 | GET    | `/web/klant`        | List, paged. Query params: `naam` (space-separated words, case-insensitive - every word must occur somewhere across naam+naam1, in any order, e.g. "Smets Marc" matches naam "Smets"/naam1 "Marc"), `page` (default 1), `pageSize` (default 25, max 200) |
