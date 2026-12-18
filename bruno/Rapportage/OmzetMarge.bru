@@ -1,0 +1,62 @@
+meta {
+  name: Omzet en marge
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/omzet-marge?datumVan=2026-12-01&datumTot=2026-12-07
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  const fixed = /^-?\d+\.\d{10}$/;
+  const scaled = (value) => {
+    expect(value).to.match(fixed);
+    return BigInt(value.replace(".", ""));
+  };
+  const marginPct = (marge, basis) => {
+    const numerator = scaled(marge) * 1000000000000n;
+    const denominator = scaled(basis);
+    if (denominator === 0n) return 0n;
+    const abs = (value) => value < 0n ? -value : value;
+    const sign = (numerator < 0n) !== (denominator < 0n) ? -1n : 1n;
+    return sign * ((2n * abs(numerator) + abs(denominator)) / (2n * abs(denominator)));
+  };
+  test("GET geeft complete exacte regels of blokkeert het hele resultaat", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.exactTotaal).to.be.a("boolean");
+    const { exactTotaal, waarschuwingen, totalen, regels } = res.body;
+    if (!exactTotaal) {
+      expect(waarschuwingen).to.have.length.greaterThan(0);
+      expect(totalen).to.equal(null);
+      expect(regels).to.deep.equal([]);
+      return;
+    }
+    expect(waarschuwingen).to.deep.equal([]);
+    for (const key of ["aantal", "omzet", "kost", "marge"]) {
+      expect(scaled(totalen[key])).to.equal(regels.reduce((sum, row) => sum + scaled(row[key]), 0n));
+    }
+    expect(scaled(totalen.marge)).to.equal(scaled(totalen.omzet) - scaled(totalen.kost));
+    expect(scaled(totalen.margePct)).to.equal(marginPct(totalen.marge, totalen.kost));
+    for (const row of regels) {
+      expect(row.datum >= "2026-12-01" && row.datum <= "2026-12-07").to.equal(true);
+      expect(row.creditnota).to.be.a("boolean");
+      expect(row.artnr).to.not.equal("");
+      expect(scaled(row.marge)).to.equal(scaled(row.omzet) - scaled(row.kost));
+      expect(scaled(row.margePct)).to.equal(marginPct(row.marge, row.omzet));
+    }
+  });
+}
+
+docs {
+  Factuurregels (excl. BTW) met exact decimaal totaal, zonder wijzigingen aan LunaNew.
+  Voorbeeld bij een lege selectie:
+  {"exactTotaal":true,"waarschuwingen":[],"totalen":{"aantal":"0.0000000000","omzet":"0.0000000000","kost":"0.0000000000","marge":"0.0000000000","margePct":"0.0000000000"},"regels":[],"munt":""}
+}

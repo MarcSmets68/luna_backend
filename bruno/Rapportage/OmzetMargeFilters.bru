@@ -1,0 +1,24 @@
+meta {
+  name: Omzet en marge gecombineerde filters
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/omzet-marge?datumVan=2026-12-01&datumTot=2026-12-07&klnr=999999999&vrtgw=A&voorzetsel=SWF-TEST-NIET-GEBRUIKT&groepen=LAMP&margeOpAankoop=true
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+tests {
+  test("Gecombineerde filters worden als losse queryparameters gelezen", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.exactTotaal).to.equal(true);
+    expect(res.body.regels).to.deep.equal([]);
+    expect(res.body.totalen.omzet).to.equal("0.0000000000");
+  });
+}

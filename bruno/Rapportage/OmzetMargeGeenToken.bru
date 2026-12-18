@@ -1,0 +1,16 @@
+meta {
+  name: Omzet en marge zonder token
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/omzet-marge?datumVan=2026-12-01&datumTot=2026-12-07
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+  res.body.error.code: eq 401
+}

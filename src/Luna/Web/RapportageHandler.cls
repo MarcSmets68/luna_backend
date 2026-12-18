@@ -27,6 +27,7 @@ USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.VerkoopFurBE.
 USING Luna.BusinessLogic.KlantorderOverzichtBE.
 USING Luna.BusinessLogic.VervaldagbalansBE.
+USING Luna.BusinessLogic.OmzetMargeBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersCacheService.
 USING Luna.BusinessLogic.OpenInkoopBE.
@@ -588,6 +589,38 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
 
     END METHOD.
 
+    METHOD PRIVATE VOID HandleOmzetMarge(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oService AS OmzetMargeBE NO-UNDO.
+        DEFINE VARIABLE dVan AS DATE NO-UNDO.
+        DEFINE VARIABLE dTot AS DATE NO-UNDO.
+        DEFINE VARIABLE cKlnr AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iKlnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lMargeOpAankoop AS LOGICAL NO-UNDO.
+
+        IF NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumVan":u), OUTPUT dVan)
+           OR NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumTot":u), OUTPUT dTot) THEN
+            UNDO, THROW NEW AppError("Ongeldige periode - verwacht YYYY-MM-DD.":u, 400).
+
+        cKlnr = QueryParamHelper:GetQueryValue(poRequest, "klnr":u).
+        IF cKlnr NE "":u THEN DO:
+            IF LENGTH(cKlnr) GT 9 OR NOT IsDigits(cKlnr) OR INTEGER(cKlnr) LE 0 THEN
+                UNDO, THROW NEW AppError("Ongeldige klnr - verwacht een positief geheel getal.":u, 400).
+            iKlnr = INTEGER(cKlnr).
+        END.
+
+        IF NOT TryParseBool(QueryParamHelper:GetQueryValue(poRequest, "margeOpAankoop":u),
+            FALSE, OUTPUT lMargeOpAankoop) THEN
+            UNDO, THROW NEW AppError("Ongeldige margeOpAankoop - verwacht true of false.":u, 400).
+
+        oService = NEW OmzetMargeBE().
+        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oService:GetOverzicht(
+            dVan, dTot, iKlnr,
+            QueryParamHelper:GetQueryValue(poRequest, "vrtgw":u),
+            QueryParamHelper:GetQueryValue(poRequest, "voorzetsel":u),
+            QueryParamHelper:GetQueryValue(poRequest, "groepen":u),
+            lMargeOpAankoop)).
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: Routes GET /rapportage/<report>. Route table:
                    verkoop-fur                     -> VerkoopFurBE
@@ -596,6 +629,7 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
                    klantorders/{lijst}             -> KlantorderOverzichtBE:GetOverzicht
                    open-inkoop                     -> OpenInkoopBE:GetOverzicht
                    vervaldagbalans                 -> VervaldagbalansBE:GetVervaldagbalans
+                   omzet-marge                     -> OmzetMargeBE:GetOverzicht
                  Anything else -> 400.
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
@@ -610,6 +644,12 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
 
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
+
+        IF cRemainder EQ "omzet-marge":u THEN DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+            HandleOmzetMarge(poRequest).
+            RETURN 0.
+        END.
 
         IF cRemainder EQ cKlantorderSegment OR cRemainder BEGINS cKlantorderSegment + "/":u THEN
         DO:
@@ -645,7 +685,7 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
         IF iSegCount NE 1 OR cRemainder NE cVerkoopFurSegment THEN
         DO:
             WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop, /rapportage/&5 or /rapportage/&6/<lijst>":u,
+                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop, /rapportage/omzet-marge, /rapportage/&5 or /rapportage/&6/<lijst>":u,
                     cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cVervaldagbalansSegment,
                     cKlantorderSegment)).
             RETURN 0.
