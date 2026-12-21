@@ -34,6 +34,66 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         RETURN ROUND((pdAantal * pdPrijs + pdMeerMin) * (1 - pdKorting / 100), 2).
     END METHOD.
 
+    METHOD PUBLIC STATIC DECIMAL ToBaseCurrency(INPUT pdBedrag AS DECIMAL, INPUT pcMunt AS CHARACTER):
+        DEFINE BUFFER bMunt FOR munt.
+        FIND FIRST bMunt NO-LOCK WHERE bMunt.kode EQ pcMunt NO-ERROR.
+        IF NOT AVAILABLE bMunt THEN RETURN 0.
+        RETURN ROUND(pdBedrag * bMunt.koers, bMunt.afrond).
+    END METHOD.
+
+    METHOD PUBLIC STATIC VOID RefreshOfferte(BUFFER pbOfferte FOR offerte):
+        DEFINE BUFFER bLine FOR offlijn.
+        DEFINE VARIABLE oRequest AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oRows AS JsonArray NO-UNDO.
+        DEFINE VARIABLE oLine AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oPricing AS FormPricingBE NO-UNDO.
+
+        ASSIGN oRequest = NEW JsonObject() oRows = NEW JsonArray() oPricing = NEW FormPricingBE().
+        oRequest:Add("klnr":u, pbOfferte.klnr).
+        oRequest:Add("btwReg":u, pbOfferte.btw-reg).
+        oRequest:Add("kortKont":u, pbOfferte.kort-kont).
+        oRequest:Add("typeKorting":u, IF LOOKUP(pbOfferte.type-korting, "K1,K2,K3,K4,K5":u) GT 0
+            THEN pbOfferte.type-korting ELSE "K1":u).
+        oRequest:Add("korting":u, pbOfferte.korting).
+        oRequest:Add("kortBedrag":u, pbOfferte.kort-bedrag).
+        FOR EACH bLine OF pbOfferte NO-LOCK WHERE NOT bLine.variante:
+            oLine = StoredLine(bLine.artnr, bLine.btw-kode, bLine.aantal, bLine.vprijs, bLine.aprijs,
+                bLine.korting, bLine.bedrag, bLine.totaal-recupel, bLine.kolomtitel, bLine.infolijn).
+            oRows:Add(oLine).
+        END.
+        oRequest:Add("regels":u, oRows).
+        oResult = oPricing:Calculate(oRequest).
+        ASSIGN pbOfferte.n-bedrag = oResult:GetDecimal("netto":u)
+               pbOfferte.b-bedrag = oResult:GetDecimal("inclBtw":u)
+               pbOfferte.tot-btw = oResult:GetDecimal("btw":u)
+               pbOfferte.recupel-bedrag = oResult:GetDecimal("recupel":u)
+               pbOfferte.kvk-bedrag = oResult:GetDecimal("kvk":u).
+        FINALLY:
+            IF VALID-OBJECT(oPricing) THEN DELETE OBJECT oPricing.
+        END FINALLY.
+    END METHOD.
+
+    METHOD PUBLIC STATIC JsonObject StoredLine(INPUT pcArt AS CHARACTER, INPUT pcBtw AS CHARACTER,
+        INPUT pdAantal AS DECIMAL, INPUT pdPrijs AS DECIMAL, INPUT pdKost AS DECIMAL,
+        INPUT pdKorting AS DECIMAL, INPUT pdBedrag AS DECIMAL, INPUT pdRecupel AS DECIMAL,
+        INPUT plKolomtitel AS LOGICAL, INPUT plInfolijn AS LOGICAL):
+        DEFINE VARIABLE oLine AS JsonObject NO-UNDO.
+        oLine = NEW JsonObject().
+        oLine:Add("artnr":u, pcArt).
+        oLine:Add("btwKode":u, pcBtw).
+        oLine:Add("aantal":u, pdAantal).
+        oLine:Add("vprijs":u, pdPrijs).
+        oLine:Add("aprijs":u, pdKost).
+        oLine:Add("korting":u, pdKorting).
+        oLine:Add("bedrag":u, pdBedrag).
+        oLine:Add("totaalRecupel":u, pdRecupel).
+        oLine:Add("vastBedrag":u, TRUE).
+        oLine:Add("kolomtitel":u, plKolomtitel).
+        oLine:Add("infolijn":u, plInfolijn).
+        RETURN oLine.
+    END METHOD.
+
     METHOD PUBLIC JsonObject Calculate(INPUT poRequest AS JsonObject):
         DEFINE BUFFER bKlant FOR klant.
         DEFINE BUFFER bSys FOR syspara.
@@ -168,6 +228,7 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                    dRecupUnit = Amount(oRow, "recupel":u)
                    lSubtotaal = Flag(oRow, "subtotaal":u)
                    lGroepLid = NOT lSubtotaal AND (Flag(oRow, "groepLid":u) OR Amount(oRow, "groepnr":u) NE 0).
+            IF Flag(oRow, "prijsInclusiefBtw":u) THEN dPrijs = ROUND(dPrijs / 1.21, 2).
 
             IF i EQ iKortingsregel THEN
             DO:
@@ -183,7 +244,7 @@ CLASS Luna.BusinessLogic.FormPricingBE:
             ELSE IF NOT Flag(oRow, "variante":u) AND NOT Flag(oRow, "infolijn":u)
                 AND NOT Flag(oRow, "kolomtitel":u) AND NOT Flag(oRow, "titel":u) THEN
             DO:
-                IF cArt NE "" AND Flag(oRow, "herprijs":u) THEN
+                IF cArt NE "" AND Flag(oRow, "herprijs":u) AND NOT Flag(oRow, "prijsInclusiefBtw":u) THEN
                 DO:
                     hResult = oPrice:BerekenPrijs(cArt, iKlnr, dAantal, cType, dDocumentKort,
                         cSoort, Flag(oRow, "groep":u), TRUE).
@@ -294,6 +355,8 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         oResult:Add("inclBtw":u, DECIMAL(hTotal:BUFFER-FIELD("totaalInclBtw":u):BUFFER-VALUE)).
         oResult:Add("kvk":u, ROUND((IF lBon THEN dBasis ELSE dNetto) * dKvkPct / 100, 2)).
         oResult:Add("aankoop":u, dKostTotaal).
+        IF lBon AND ValueOf(poRequest, "munt":u) NE "" THEN
+            oResult:Add("besteldInBasismunt":u, ToBaseCurrency(dBasis, ValueOf(poRequest, "munt":u))).
         IF dMarge EQ ? THEN oResult:AddNull("marge":u).
         ELSE oResult:Add("marge":u, ROUND(dMarge, 2)).
         oResult:Add("margeKleur":u, iColor).

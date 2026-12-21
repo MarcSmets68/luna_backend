@@ -1,0 +1,34 @@
+meta {
+  name: FormulierHandmatigNetto
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{baseUrl}}/web/pricing/formulier
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {"document":"bon","swRegime":false,"korting":5,"regels":[{"aantal":2,"vprijs":121,"prijsInclusiefBtw":true,"korting":10,"btwKode":"3"}]}
+}
+
+assert {
+  res.status: eq 200
+  res.body.regels[0].vprijs: eq 100
+  res.body.regels[0].korting: eq 10
+  res.body.regels[0].bedrag: eq 180
+  res.body.btw: eq 0
+  res.body.inclBtw: eq 171
+}
+
+docs {
+  A manually entered VAT-inclusive price uses V12's fixed 1.21 divisor.
+  In a no-VAT regime the line discount and order discount still apply.
+}

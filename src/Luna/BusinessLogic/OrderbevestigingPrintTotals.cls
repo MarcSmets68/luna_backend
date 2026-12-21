@@ -32,7 +32,6 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
     END METHOD.
 
     METHOD PUBLIC STATIC VOID RefreshStoredOpenBon(BUFFER pbBon FOR bon, BUFFER pbLine FOR bonlijn, INPUT plDeleting AS LOGICAL):
-        DEFINE VARIABLE oTotals AS Luna.BusinessLogic.OrderbevestigingPrintTotals NO-UNDO.
         DEFINE VARIABLE dNetto AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dBtw AS DECIMAL NO-UNDO.
@@ -44,33 +43,51 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         DEFINE VARIABLE dAfBtw AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dAfTotaal AS DECIMAL NO-UNDO.
         DEFINE VARIABLE oAfTotals AS Luna.BusinessLogic.OrderbevestigingPrintTotals NO-UNDO.
+        DEFINE VARIABLE oPricing AS Luna.BusinessLogic.FormPricingBE NO-UNDO.
+        DEFINE VARIABLE oRequest AS Progress.Json.ObjectModel.JsonObject NO-UNDO.
+        DEFINE VARIABLE oResult AS Progress.Json.ObjectModel.JsonObject NO-UNDO.
+        DEFINE VARIABLE oRows AS Progress.Json.ObjectModel.JsonArray NO-UNDO.
         DEFINE VARIABLE iChangedLine AS INTEGER INITIAL ? NO-UNDO.
         DEFINE BUFFER bTotalLine FOR bonlijn.
+        DEFINE BUFFER bRegime FOR btw-regime.
 
+        IF pbBon.stempel NE "O":u THEN RETURN.
+        FIND FIRST bRegime NO-LOCK WHERE bRegime.kode EQ pbBon.btw-reg NO-ERROR.
+        IF NOT AVAILABLE bRegime THEN RETURN.
         IF AVAILABLE pbLine THEN iChangedLine = pbLine.lijnnr.
 
         DO ON ERROR UNDO, THROW:
-            oTotals = Luna.BusinessLogic.OrderbevestigingPrintTotals:ForOpenBon(BUFFER pbBon).
-            IF NOT VALID-OBJECT(oTotals) THEN RETURN.
-            oAfTotals = NEW Luna.BusinessLogic.OrderbevestigingPrintTotals(oTotals:lBtw, 0).
+            oAfTotals = NEW Luna.BusinessLogic.OrderbevestigingPrintTotals(bRegime.sw1 EQ TRUE, 0).
+            ASSIGN oPricing = NEW Luna.BusinessLogic.FormPricingBE()
+                   oRequest = NEW Progress.Json.ObjectModel.JsonObject()
+                   oRows = NEW Progress.Json.ObjectModel.JsonArray().
+            oRequest:Add("document":u, "bon":u).
+            oRequest:Add("swRegime":u, bRegime.sw1 EQ TRUE).
+            oRequest:Add("korting":u, pbBon.korting).
+            oRequest:Add("kortKont":u, pbBon.kort-kont).
 
             FOR EACH bTotalLine NO-LOCK
                 WHERE bTotalLine.bonnr EQ pbBon.bonnr
                   AND (iChangedLine EQ ? OR bTotalLine.lijnnr NE iChangedLine)
                 BY bTotalLine.lijnnr:
-                oTotals:AddBonLine(BUFFER bTotalLine).
+                oRows:Add(PricingLine(BUFFER bTotalLine)).
                 oAfTotals:AddAfgehaaldeLijn(BUFFER bTotalLine).
                 IF bTotalLine.bedrag NE 0 THEN
                     dAankoop = dAankoop + ROUND(bTotalLine.aantal * bTotalLine.aprijs, 2).
             END.
             IF AVAILABLE pbLine AND NOT plDeleting THEN DO:
-                oTotals:AddBonLine(BUFFER pbLine).
+                oRows:Add(PricingLine(BUFFER pbLine)).
                 oAfTotals:AddAfgehaaldeLijn(BUFFER pbLine).
                 IF pbLine.bedrag NE 0 THEN
                     dAankoop = dAankoop + ROUND(pbLine.aantal * pbLine.aprijs, 2).
             END.
-            dNettoRuw = oTotals:dNetto.
-            oTotals:GetTotals(OUTPUT dNetto, OUTPUT dRecupel, OUTPUT dBtw, OUTPUT dTotaal).
+            oRequest:Add("regels":u, oRows).
+            oResult = oPricing:Calculate(oRequest).
+            ASSIGN dNetto = oResult:GetDecimal("netto":u)
+                   dNettoRuw = oResult:GetDecimal("nettoVoorKorting":u)
+                   dRecupel = oResult:GetDecimal("recupel":u)
+                   dBtw = oResult:GetDecimal("btw":u)
+                   dTotaal = oResult:GetDecimal("inclBtw":u).
             oAfTotals:GetTotals(OUTPUT dAfNetto, OUTPUT dAfRecupel, OUTPUT dAfBtw, OUTPUT dAfTotaal).
 
             CATCH oError AS AppError:
@@ -91,9 +108,15 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
                pbBon.kvk-bedrag2 = ROUND(dAfNetto * pbBon.kort-kont / 100, 2).
 
         FINALLY:
-            IF VALID-OBJECT(oTotals) THEN DELETE OBJECT oTotals.
             IF VALID-OBJECT(oAfTotals) THEN DELETE OBJECT oAfTotals.
+            IF VALID-OBJECT(oPricing) THEN DELETE OBJECT oPricing.
         END FINALLY.
+    END METHOD.
+
+    METHOD PRIVATE STATIC Progress.Json.ObjectModel.JsonObject PricingLine(BUFFER pbLine FOR bonlijn):
+        RETURN Luna.BusinessLogic.FormPricingBE:StoredLine(pbLine.artnr, pbLine.btw-kode,
+            pbLine.aantal, pbLine.vprijs, pbLine.aprijs, pbLine.korting, pbLine.bedrag,
+            pbLine.totaal-recupel, pbLine.kolomtitel, pbLine.infolijn).
     END METHOD.
 
     METHOD PRIVATE VOID AddAfgehaaldeLijn(BUFFER pbBonLijn FOR bonlijn):

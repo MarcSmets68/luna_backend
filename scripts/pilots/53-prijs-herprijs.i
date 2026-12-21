@@ -6,6 +6,7 @@ PROCEDURE Herprijs:
     DEFINE INPUT PARAMETER pdAantal AS DECIMAL NO-UNDO.
     DEFINE INPUT PARAMETER plGroep AS LOGICAL NO-UNDO.
     DEFINE INPUT PARAMETER plUitverkoop AS LOGICAL NO-UNDO.
+    DEFINE INPUT PARAMETER pcType AS CHARACTER NO-UNDO.
     DEFINE OUTPUT PARAMETER pdPrijs AS DECIMAL NO-UNDO.
     DEFINE OUTPUT PARAMETER pdKost AS DECIMAL NO-UNDO.
     DEFINE OUTPUT PARAMETER pdKorting AS DECIMAL NO-UNDO.
@@ -57,7 +58,7 @@ PROCEDURE Herprijs:
             pdKost = (IF bArt.vprijs EQ 0 THEN pdPrijs ELSE bArt.vprijs) * (1 - lever-voorzet.korting / 100).
     END.
 
-    IF cType EQ "K1":u OR cType EQ "K2":u THEN DO:
+    IF pcType EQ "K1":u OR pcType EQ "K2":u THEN DO:
         IF bArt.uitverkoop AND plUitverkoop THEN pdKorting = bArt.korting.
         ELSE DO:
             FIND FIRST art_profiel NO-LOCK WHERE art_profiel.artnr EQ pcArt NO-ERROR.

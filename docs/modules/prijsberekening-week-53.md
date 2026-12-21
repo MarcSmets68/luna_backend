@@ -1,6 +1,12 @@
 # Week 53 — prijspariteit op LunaNew TEST
 
-De pilot schrijft niet naar de database. Voer de opdrachten op LH-BART
+De pilot schrijft niet naar de database. Vanuit de backend-clone op
+LH-BART volstaat `powershell.exe -NoProfile -File <pad>\Run-Week53ReadOnly.ps1`.
+Optioneel wijst `-Repository` naar de clone. De runner maakt twee nieuwe
+worktrees, compileert beide zonder herstart en bewaart revisies, logs en
+de 4500-pilotuitvoer onder `week53-output` naast het script.
+
+Voor losse controles: voer de opdrachten op LH-BART
 uit vanuit de backend-workspace, met de bestaande testlogin. Houd de
 uitvoer bij de testbewijzen; neem geen klantgegevens op in de PR.
 
@@ -22,11 +28,11 @@ Gebruik `0` voor een ontbrekende offerte of bon. De selectie geeft de
 eerste kandidaat per profiel en meldt ontbrekende profielen expliciet.
 Controleer koppeling, isolatie, werkelijke kortingslookup en de actieve
 actie op de peildatum voordat je een kandidaat als bewijs telt. De
-referentie berekent regelbedragen en totalen opnieuw. Standaard neemt ze
-opgeslagen eenheidsprijzen en regelkortingen over, zodat handmatige prijzen
-behouden blijven. `herprijs` zoekt artikelprijzen en K1/K2-kortingen opnieuw
-op voor offerteregels; gebruik die stand niet voor handmatige of historische
-prijzen. Vergelijk de puntkomma-gescheiden regels, BTW-regels, totalen en
+referentie berekent regelbedragen en totalen opnieuw. Voor bonnen zoekt ze
+standaard de actuele artikelprijzen en regelkortingen op en berekent ze
+de groepssubtotalen. Voor offertes behoudt de standaardstand handmatige
+en historische prijzen; `herprijs` zoekt actuele artikelprijzen en
+K1/K2-kortingen op. Vergelijk de puntkomma-gescheiden regels, BTW-regels, totalen en
 marge ook met het V12-formulier zonder de schrijvende print- of
 bewaaracties te starten.
 

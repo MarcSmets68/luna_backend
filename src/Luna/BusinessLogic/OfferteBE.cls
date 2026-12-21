@@ -169,8 +169,12 @@ CLASS Luna.BusinessLogic.OfferteBE:
     END METHOD.
 
     METHOD PRIVATE VOID ApplyCreateFields( INPUT poBody AS JsonObject, BUFFER pbOfferte FOR offerte ):
+        DEFINE BUFFER bKlant FOR klant.
 
         ApplyFields( INPUT poBody, BUFFER pbOfferte ).
+        FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ pbOfferte.klnr NO-ERROR.
+        IF AVAILABLE bKlant THEN
+            ASSIGN pbOfferte.btw-reg = bKlant.btw-reg pbOfferte.kort-kont = bKlant.kort-kont.
 
         IF TRIM(pbOfferte.type-korting) EQ "":u THEN
             pbOfferte.type-korting = "K1":u.
@@ -398,6 +402,8 @@ CLASS Luna.BusinessLogic.OfferteBE:
             lWasVerloren = offerte.verloren.
 
             ApplyFields( INPUT poBody, BUFFER offerte ).
+            IF poBody:Has("typeKorting":u) OR poBody:Has("korting":u) OR poBody:Has("kortBedrag":u) THEN
+                Luna.BusinessLogic.FormPricingBE:RefreshOfferte(BUFFER offerte).
 
             cBodyNames = poBody:GetNames().
 

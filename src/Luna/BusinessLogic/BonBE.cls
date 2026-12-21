@@ -380,8 +380,9 @@ CLASS Luna.BusinessLogic.BonBE:
                     SUBSTITUTE("Maak de orderbevestiging definitief via POST /web/documenten/orderbevestiging/&1/definitief.":u,
                         piBonnr), 409).
 
-            IF cOldStempel EQ "O":u AND bon.type EQ "ORDERBEVESTIGING":u AND bon.klnr NE iOldKlnr THEN DO:
-                CopyCustomerVatRegime(BUFFER bon).
+            IF cOldStempel EQ "O":u AND bon.type EQ "ORDERBEVESTIGING":u
+                AND (bon.klnr NE iOldKlnr OR poBody:Has("korting":u)) THEN DO:
+                IF bon.klnr NE iOldKlnr THEN CopyCustomerVatRegime(BUFFER bon).
                 OrderbevestigingPrintTotals:RefreshStoredOpenBon(BUFFER bon, BUFFER bUnchangedLine, FALSE).
             END.
 
@@ -490,13 +491,7 @@ CLASS Luna.BusinessLogic.BonBE:
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC STATIC DECIMAL ConvertToOrderCurrency( INPUT pdBedrag AS DECIMAL, INPUT pcMunt AS CHARACTER ):
 
-        DEFINE BUFFER bMunt FOR munt.
-
-        FIND FIRST bMunt NO-LOCK WHERE bMunt.kode EQ pcMunt NO-ERROR.
-        IF NOT AVAILABLE bMunt THEN
-            RETURN 0.
-
-        RETURN ROUND(pdBedrag * bMunt.koers, bMunt.afrond).
+        RETURN Luna.BusinessLogic.FormPricingBE:ToBaseCurrency(pdBedrag, pcMunt).
 
     END METHOD.
 
