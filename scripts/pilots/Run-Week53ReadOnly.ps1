@@ -6,7 +6,7 @@ param(
     [switch]$CompileOnly,
     [ValidateRange(1, 20000)]
     [int]$CandidateWindow = 2000,
-    [ValidateRange(15, 900)]
+    [ValidateRange(15, 3600)]
     [int]$CandidateTimeoutSeconds = 180
 )
 
