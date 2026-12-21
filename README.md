@@ -614,6 +614,14 @@ Lees-only implementatie van Week 52 actie 52-3 (equivalent aan LunaV12 `Lijst/Ls
 
 Beide routes vereisen `X-Auth-Token` en lezen uitsluitend `NO-LOCK`. Zie [Voorraadoverzichten](docs/modules/voorraad-overzichten.md) voor selectie, uitvoer en V12-vergelijking.
 
+## Kantoorplanning (Week 3)
+
+| Method | Path | Optionele filters |
+| --- | --- | --- |
+| GET | `/web/rapportage/kantoorplanning` | `datumVan`, `datumTot` (`YYYY-MM-DD`) |
+
+Vereist `X-Auth-Token`, leest uitsluitend `NO-LOCK` en groepeert de V12-kantoorplanningsbronnen (`klantorders`, `inkoop`, `productie`, `leveringen`, `plaatsingen`) met behoud van afzonderlijke datumsoorten en niet-blokkerende labels. Zie [Kantoorplanning](docs/modules/kantoorplanning.md).
+
 ## Artikel CRUD (`/web/artikel`)
 Full CRUD over a curated core subset of the `artikel` table (~120 fields in
 total; only identification, description, pricing, stock, supplier and

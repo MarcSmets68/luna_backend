@@ -1,0 +1,25 @@
+meta {
+  name: Kantoorplanning ongeldige periode
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/kantoorplanning?datumVan=2027-02-01&datumTot=2027-01-01
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  {"error":{"message":"datumVan mag niet na datumTot liggen.","code":400}}
+}
