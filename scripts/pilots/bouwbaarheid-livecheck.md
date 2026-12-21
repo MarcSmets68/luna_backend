@@ -82,18 +82,27 @@ snapshots van die werkstromen apart beoordelen; voer geen NPP-acties uit.
 
 ## Offline bewijs voor de aparte Sikta-tak
 
-Vóór de live-proef, vanuit de backend-worktree op LH-BART (geen database,
-geen MarcTest-herstart):
+Vóór de live-proef, vanuit de backend-worktree op LH-BART. De compilecheck
+gebruikt TEST 4500; de pilot zelf draait zonder databaseverbinding. Geen
+MarcTest-herstart nodig.
 
 ```powershell
-$previousPropath = $env:PROPATH
+& '.\scripts\compile.ps1'
+if ($LASTEXITCODE -ne 0) { throw 'Backend compile failed.' }
+
+$worktree = (Resolve-Path '.').Path
+$wrapper = Join-Path $worktree 'build\run-bouwbaarheid-sikta-offline.p'
 try {
-    $env:PROPATH = (Resolve-Path '.\src').Path
-    $offlineResult = & "$env:DLC\bin\_progres.exe" -b -p '.\scripts\pilots\bouwbaarheid-sikta-offline.p' -cpinternal UTF-8 -cpstream UTF-8
+    @'
+BLOCK-LEVEL ON ERROR UNDO, THROW.
+PROPATH = SESSION:PARAMETER + "," + PROPATH.
+RUN VALUE("scripts/pilots/bouwbaarheid-sikta-offline.p").
+'@ | Set-Content -LiteralPath $wrapper -Encoding ASCII
+    $offlineResult = & "$env:DLC\bin\_progres.exe" -b -p $wrapper -param "$worktree\build,$worktree\src" -cpinternal UTF-8 -cpstream UTF-8
     $offlineResult
     if ($LASTEXITCODE -ne 0 -or $offlineResult -notcontains 'PASS bouwbaarheid-sikta-offline (4 cases)') { throw 'Offline Sikta test failed.' }
 } finally {
-    $env:PROPATH = $previousPropath
+    Remove-Item -LiteralPath $wrapper
 }
 ```
 
