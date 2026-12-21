@@ -152,6 +152,7 @@ try {
     }
     $env:API_BASE_URL = 'http://127.0.0.1:8080/web'
     $env:LUNA_TEST_TOKEN = $token
+    $env:LUNA_TEST_USER_JSON = ($loginResp | ConvertTo-Json -Compress)
     $nextProc = Start-Process -FilePath 'cmd.exe' -ArgumentList "/c npx next dev --webpack -p $NextPort" -WorkingDirectory $feWorktree -PassThru -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(60)
     $ready = $false
@@ -171,6 +172,7 @@ try {
     Write-Output "7/7 Live proof complete! Artifacts in $OutputDir."
 } finally {
     $env:LUNA_TEST_TOKEN = ''
+    $env:LUNA_TEST_USER_JSON = ''
     if ($nextProc -and -not $nextProc.HasExited) {
         taskkill /PID $nextProc.Id /T /F | Out-Null
     }
