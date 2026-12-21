@@ -5,11 +5,19 @@ USING Progress.Lang.AppError.
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
 DEFINE BUFFER bPart FOR artikel.
+DEFINE BUFFER bScan FOR artikel.
 DEFINE BUFFER bSame FOR artlijn.
 DEFINE BUFFER bNext FOR artikel.
 DEFINE BUFFER bOrdered FOR artikel.
 DEFINE BUFFER bLinked FOR bonlijn.
 DEFINE BUFFER bNorm FOR artlijn.
+DEFINE STREAM sProgress.
+DEFINE TEMP-TABLE ttPrefix NO-UNDO
+    FIELD code AS CHARACTER
+    INDEX ix IS PRIMARY UNIQUE code.
+DEFINE TEMP-TABLE ttCandidate NO-UNDO
+    FIELD artnr LIKE artikel.artnr
+    INDEX ix IS PRIMARY UNIQUE artnr.
 DEFINE TEMP-TABLE ttVisited NO-UNDO
     FIELD artnr LIKE artikel.artnr
     INDEX ix IS PRIMARY UNIQUE artnr.
@@ -48,7 +56,21 @@ DEFINE VARIABLE lIsMontage AS LOGICAL NO-UNDO.
 DEFINE VARIABLE lMismatch AS LOGICAL NO-UNDO.
 DEFINE VARIABLE lCycle AS LOGICAL NO-UNDO.
 DEFINE VARIABLE oOrderCases AS JsonArray NO-UNDO.
-DEFINE VARIABLE oOrderCase AS JsonObject NO-UNDO.
+DEFINE VARIABLE iArticles AS INTEGER NO-UNDO.
+DEFINE VARIABLE iRows AS INTEGER NO-UNDO.
+DEFINE VARIABLE iBomRows AS INTEGER NO-UNDO.
+DEFINE VARIABLE cLastParent LIKE artikel.artnr NO-UNDO.
+DEFINE VARIABLE iPrefixCount AS INTEGER NO-UNDO.
+DEFINE VARIABLE iPhaseStart AS INTEGER NO-UNDO.
+DEFINE VARIABLE iPhaseRows AS INTEGER NO-UNDO.
+DEFINE VARIABLE iSeedRows AS INTEGER NO-UNDO.
+DEFINE VARIABLE cSeed AS CHARACTER NO-UNDO.
+
+&SCOPED-DEFINE MaxPhaseMs 60000
+&SCOPED-DEFINE MaxPhaseRows 20000
+&SCOPED-DEFINE MaxRowsPerCandidate 250
+&SCOPED-DEFINE MaxArticleDetails 50000
+&SCOPED-DEFINE MaxOrderDetails 25000
 
 IF NOT SESSION:BATCH-MODE OR NUM-DBS NE 1 OR LDBNAME(1) NE "LunaNew":u OR DBPARAM(1) EQ ?
     OR LOOKUP("-H lhdc01":u, DBPARAM(1)) EQ 0 OR LOOKUP("-S 4500":u, DBPARAM(1)) EQ 0 THEN
@@ -65,7 +87,107 @@ ASSIGN cV12 = ENTRY(1, SESSION:PARAMETER, "|":u)
 IF cV12 EQ "":u OR cOutput EQ "":u OR SEARCH(cV12) EQ ? THEN
     UNDO, THROW NEW AppError("V12 CheckStock.p and a non-empty JSON output path are required.":u).
 
-FOR EACH artikel NO-LOCK USE-INDEX artikel-x01:
+OUTPUT STREAM sProgress TO VALUE(cOutput + ".log":u) UNBUFFERED.
+PUT STREAM sProgress UNFORMATTED "START LunaNew 4500 " STRING(NOW) SKIP.
+CREATE ttPrefix.
+ttPrefix.code = "NOMALED.FUR":u.
+FOR EACH siktaspot NO-LOCK WHERE siktaspot.categorie EQ "Type":u USE-INDEX siktaspot-x1:
+    iPrefixCount = iPrefixCount + 1.
+    IF iPrefixCount GT 100 THEN LEAVE.
+    IF siktaspot.waarde EQ "" OR siktaspot.waarde EQ ? THEN NEXT.
+    IF NOT CAN-FIND(FIRST ttPrefix WHERE ttPrefix.code EQ siktaspot.waarde) THEN DO:
+        CREATE ttPrefix.
+        ttPrefix.code = siktaspot.waarde.
+    END.
+END.
+
+ASSIGN iPhaseStart = ETIME iPhaseRows = 0.
+PUT STREAM sProgress UNFORMATTED "START articles: Sikta/FUR by article index" SKIP.
+FOR EACH bScan FIELDS (artnr led-type led-kenmerk) NO-LOCK WHERE bScan.led-kenmerk EQ "SIKTA":u USE-INDEX artikel-x18:
+    IF iPhaseRows GE {&MaxPhaseRows} OR ETIME - iPhaseStart GE {&MaxPhaseMs} THEN LEAVE.
+    iPhaseRows = iPhaseRows + 1.
+    IF iPhaseRows MODULO 1000 EQ 0 THEN
+        PUT STREAM sProgress UNFORMATTED "Sikta source rows=" iPhaseRows SKIP.
+    IF bScan.led-type NE "Spot":u THEN NEXT.
+    RUN CheckArticle(INPUT bScan.artnr).
+    IF LOOKUP("sikta":u, cSeen) GT 0 AND LOOKUP("spotEmpty":u, cSeen) GT 0
+        AND LOOKUP("montageMismatch":u, cSeen) GT 0 THEN LEAVE.
+END.
+PUT STREAM sProgress UNFORMATTED "END articles: Sikta rows=" iPhaseRows SKIP.
+ASSIGN iPhaseStart = ETIME iPhaseRows = 0.
+FOR EACH bScan FIELDS (artnr) NO-LOCK WHERE bScan.artnr BEGINS "NOMALED.FUR":u USE-INDEX artikel-x01:
+    IF iPhaseRows GE 250 OR ETIME - iPhaseStart GE {&MaxPhaseMs} THEN LEAVE.
+    iPhaseRows = iPhaseRows + 1.
+    RUN CheckArticle(INPUT bScan.artnr).
+    IF LOOKUP("fur":u, cSeen) GT 0 THEN LEAVE.
+END.
+PUT STREAM sProgress UNFORMATTED "END articles: FUR rows=" iPhaseRows SKIP.
+
+PUT STREAM sProgress UNFORMATTED "START articles: known candidates and BOM parents" SKIP.
+ASSIGN iPhaseStart = ETIME iPhaseRows = 0.
+DO iSeedRows = 1 TO 2:
+    cSeed = ENTRY(iSeedRows, "ALV.Bamboo,#CEILINGBOX or ROSETTE":u).
+    RUN CheckArticle(INPUT cSeed).
+END.
+ASSIGN iPhaseStart = ETIME iPhaseRows = 0.
+FOR EACH bNorm FIELDS (artnr) NO-LOCK USE-INDEX artlijn-x1:
+    IF iPhaseRows GE {&MaxPhaseRows} OR ETIME - iPhaseStart GE {&MaxPhaseMs} THEN LEAVE.
+    iPhaseRows = iPhaseRows + 1.
+    IF iPhaseRows MODULO 1000 EQ 0 THEN
+        PUT STREAM sProgress UNFORMATTED "BOM source rows=" iPhaseRows SKIP.
+    IF bNorm.artnr EQ cLastParent THEN NEXT.
+    cLastParent = bNorm.artnr.
+    RUN CheckArticle(INPUT bNorm.artnr).
+    IF LOOKUP("ordinary":u, cSeen) GT 0 AND LOOKUP("zeroNorm":u, cSeen) GT 0
+       AND LOOKUP("missingComponent":u, cSeen) GT 0 AND LOOKUP("duplicate":u, cSeen) GT 0 THEN LEAVE.
+END.
+PUT STREAM sProgress UNFORMATTED "END articles: BOM source rows=" iPhaseRows SKIP.
+ASSIGN iPhaseStart = ETIME iPhaseRows = 0.
+PUT STREAM sProgress UNFORMATTED "START articles: empty, unused, and cycle sample" SKIP.
+FOR EACH bScan FIELDS (artnr soort stock led-alu) NO-LOCK USE-INDEX artikel-x01:
+    IF iPhaseRows GE {&MaxPhaseRows} OR ETIME - iPhaseStart GE {&MaxPhaseMs} THEN LEAVE.
+    iPhaseRows = iPhaseRows + 1.
+    IF iPhaseRows MODULO 1000 EQ 0 THEN
+        PUT STREAM sProgress UNFORMATTED "Article sample rows=" iPhaseRows SKIP.
+    IF NOT ((LOOKUP("empty":u, cSeen) EQ 0 AND bScan.soort EQ TRUE)
+        OR (LOOKUP("unused":u, cSeen) EQ 0 AND bScan.stock EQ TRUE AND bScan.soort NE TRUE)
+        OR (LOOKUP("ledAluCycle":u, cSeen) EQ 0 AND bScan.led-alu NE "" AND bScan.led-alu NE ?)) THEN NEXT.
+    RUN CheckArticle(INPUT bScan.artnr).
+    IF LOOKUP("empty":u, cSeen) GT 0 AND LOOKUP("unused":u, cSeen) GT 0
+        AND LOOKUP("ledAluCycle":u, cSeen) GT 0 THEN LEAVE.
+END.
+PUT STREAM sProgress UNFORMATTED "END articles: sample rows=" iPhaseRows " detail rows=" iRows SKIP.
+
+DO i = 1 TO NUM-ENTRIES(cKinds):
+    cKind = ENTRY(i, cKinds).
+    IF LOOKUP(cKind, cSeen) EQ 0 THEN PUT STREAM sProgress UNFORMATTED "NOT FOUND article " cKind SKIP.
+END.
+
+IF NOT oCases:WriteFile(cOutput, TRUE) THEN
+    UNDO, THROW NEW AppError("Could not save article fixture evidence.":u).
+
+RUN SelectOrderFixtures (OUTPUT oOrderCases).
+DO i = 1 TO oOrderCases:Length:
+    oCases:Add(oOrderCases:GetJsonObject(i)).
+END.
+IF NOT oCases:WriteFile(cOutput, TRUE) THEN
+    UNDO, THROW NEW AppError("Could not save fixture evidence.":u).
+PUT STREAM sProgress UNFORMATTED "DONE fixtures=" oCases:Length " elapsed-ms=" ETIME SKIP.
+OUTPUT STREAM sProgress CLOSE.
+
+PROCEDURE CheckArticle:
+    DEFINE INPUT PARAMETER pcArtnr LIKE artikel.artnr NO-UNDO.
+
+    IF iRows GE {&MaxArticleDetails} THEN RETURN.
+    IF CAN-FIND(FIRST ttCandidate WHERE ttCandidate.artnr EQ pcArtnr) THEN RETURN.
+    FIND FIRST artikel NO-LOCK WHERE artikel.artnr EQ pcArtnr USE-INDEX artikel-x01 NO-ERROR.
+    IF NOT AVAILABLE artikel THEN RETURN.
+    CREATE ttCandidate.
+    ttCandidate.artnr = artikel.artnr.
+    iArticles = iArticles + 1.
+    IF iArticles MODULO 100 EQ 0 THEN
+        PUT STREAM sProgress UNFORMATTED "ARTICLES candidates=" iArticles " detail rows=" iRows
+            " phase rows=" iPhaseRows " elapsed-ms=" ETIME SKIP.
     ASSIGN
         lOrdinary = artikel.soort EQ TRUE
         lSpot = NOT lOrdinary AND artikel.led-type EQ "Spot":u AND artikel.led-kenmerk EQ "SIKTA":u
@@ -82,13 +204,17 @@ FOR EACH artikel NO-LOCK USE-INDEX artikel-x01:
         lMissing = FALSE
         lZero = FALSE
         lDuplicate = FALSE
+        iBomRows = 0
         dRawMin = IF lOrdinary THEN 99999999 ELSE IF lSpot THEN 999999 ELSE 0
         dUnits = dRawMin
         oRows = NEW JsonArray().
 
     IF lOrdinary OR lSpot OR artikel.artnr BEGINS "NOMALED.FUR":u THEN DO:
-        FOR EACH artlijn NO-LOCK WHERE artlijn.artnr EQ artikel.artnr:
-            FIND FIRST bPart NO-LOCK WHERE bPart.artnr EQ artlijn.l-artnr NO-ERROR.
+        FOR EACH artlijn NO-LOCK WHERE artlijn.artnr EQ artikel.artnr USE-INDEX artlijn-x1:
+            IF iBomRows GE {&MaxRowsPerCandidate} OR iRows GE {&MaxArticleDetails}
+                OR ETIME - iPhaseStart GE {&MaxPhaseMs} THEN RETURN.
+            ASSIGN iBomRows = iBomRows + 1 iRows = iRows + 1.
+            FIND FIRST bPart NO-LOCK WHERE bPart.artnr EQ artlijn.l-artnr USE-INDEX artikel-x01 NO-ERROR.
             lDuplicate = lDuplicate OR CAN-FIND(FIRST bSame WHERE
                 bSame.artnr EQ artlijn.artnr AND bSame.l-artnr EQ artlijn.l-artnr
                 AND bSame.lijnnr LT artlijn.lijnnr).
@@ -177,32 +303,22 @@ FOR EACH artikel NO-LOCK USE-INDEX artikel-x01:
         oCase:Add("rawMinimum":u, dRawMin).
         oCase:Add("lines":u, oRows).
         oCases:Add(oCase).
-        PUT UNFORMATTED cKind " " artikel.artnr SKIP.
+        PUT STREAM sProgress UNFORMATTED "FOUND " cKind " " artikel.artnr SKIP.
     END.
-    IF NUM-ENTRIES(cSeen) EQ NUM-ENTRIES(cKinds) THEN LEAVE.
-END.
-
-DO i = 1 TO NUM-ENTRIES(cKinds):
-    cKind = ENTRY(i, cKinds).
-    IF LOOKUP(cKind, cSeen) EQ 0 THEN PUT UNFORMATTED "NOT FOUND " cKind SKIP.
-END.
-
-RUN SelectOrderFixtures (OUTPUT oOrderCases).
-DO i = 1 TO oOrderCases:Length:
-    oCases:Add(oOrderCases:GetJsonObject(i)).
-END.
-
-IF NOT oCases:WriteFile(cOutput, TRUE) THEN
-    UNDO, THROW NEW AppError("Could not save fixture evidence.":u).
+END PROCEDURE.
 
 PROCEDURE CheckLedAluCycle:
     DEFINE INPUT PARAMETER pcArtnr AS CHARACTER NO-UNDO.
     DEFINE OUTPUT PARAMETER plCycle AS LOGICAL NO-UNDO.
     DEFINE VARIABLE cNext AS CHARACTER NO-UNDO.
+    DEFINE VARIABLE iLinks AS INTEGER NO-UNDO.
 
     EMPTY TEMP-TABLE ttVisited.
     ASSIGN cNext = pcArtnr plCycle = FALSE.
     DO WHILE cNext NE "" AND cNext NE ?:
+        IF iLinks GE {&MaxRowsPerCandidate} OR iRows GE {&MaxArticleDetails}
+            OR ETIME - iPhaseStart GE {&MaxPhaseMs} THEN RETURN.
+        ASSIGN iLinks = iLinks + 1 iRows = iRows + 1.
         IF CAN-FIND(FIRST ttVisited WHERE ttVisited.artnr EQ cNext) THEN DO:
             plCycle = TRUE.
             RETURN.
@@ -241,10 +357,29 @@ PROCEDURE SelectOrderFixtures:
     DEFINE VARIABLE oPartRow AS JsonObject NO-UNDO.
     DEFINE VARIABLE oEvent AS JsonObject NO-UNDO.
     DEFINE VARIABLE oFixture AS JsonObject NO-UNDO.
+    DEFINE VARIABLE iOrderStart AS INTEGER NO-UNDO.
+    DEFINE VARIABLE iOrders AS INTEGER NO-UNDO.
+    DEFINE VARIABLE iPrefixRows AS INTEGER NO-UNDO.
+    DEFINE VARIABLE iDetailRows AS INTEGER NO-UNDO.
+    DEFINE VARIABLE iDetail AS INTEGER NO-UNDO.
 
     poCases = NEW JsonArray().
-    FOR EACH bonlijn NO-LOCK WHERE bonlijn.swSikta EQ TRUE OR bonlijn.artnr BEGINS "NOMALED.FUR":u:
-        FIND FIRST bOrdered NO-LOCK WHERE bOrdered.artnr EQ bonlijn.artnr NO-ERROR.
+    iOrderStart = ETIME.
+    PUT STREAM sProgress UNFORMATTED "START orders: indexed type/FUR prefixes" SKIP.
+    PrefixLoop:
+    FOR EACH ttPrefix:
+    iPrefixRows = 0.
+    OrderLoop:
+    FOR EACH bonlijn NO-LOCK WHERE bonlijn.artnr BEGINS ttPrefix.code USE-INDEX bonlijn-x2:
+        IF iOrders GE 5000 OR iDetailRows GE {&MaxOrderDetails}
+            OR ETIME - iOrderStart GE {&MaxPhaseMs} THEN LEAVE PrefixLoop.
+        IF iPrefixRows GE 250 THEN LEAVE OrderLoop.
+        ASSIGN iOrders = iOrders + 1 iPrefixRows = iPrefixRows + 1.
+        IF iOrders MODULO 100 EQ 0 THEN
+            PUT STREAM sProgress UNFORMATTED "ORDERS candidates=" iOrders " detail rows=" iDetailRows
+                " elapsed-ms=" ETIME SKIP.
+        IF bonlijn.swSikta NE TRUE AND NOT (bonlijn.artnr BEGINS "NOMALED.FUR":u) THEN NEXT.
+        FIND FIRST bOrdered NO-LOCK WHERE bOrdered.artnr EQ bonlijn.artnr USE-INDEX artikel-x01 NO-ERROR.
         IF NOT AVAILABLE bOrdered THEN NEXT.
         ASSIGN
             lOrderSpot = bOrdered.led-type EQ "Spot":u AND bOrdered.led-kenmerk EQ "SIKTA":u
@@ -267,9 +402,13 @@ PROCEDURE SelectOrderFixtures:
             ELSE IF bonlijn.SiktaKleurKodes[iKind] NE "" AND bonlijn.SiktaKleurKodes[iKind] NE ? THEN
                 lOtherColor = TRUE.
         END.
+        iDetail = 0.
         FOR EACH bonlijn_productie NO-LOCK WHERE bonlijn_productie.bonnr EQ bonlijn.bonnr
-            AND bonlijn_productie.blijnnr EQ bonlijn.lijnnr:
-            FIND FIRST bPart NO-LOCK WHERE bPart.artnr EQ bonlijn_productie.artnr NO-ERROR.
+            AND bonlijn_productie.blijnnr EQ bonlijn.lijnnr USE-INDEX bonlijn_productie-x1:
+            IF iDetailRows GE {&MaxOrderDetails} OR ETIME - iOrderStart GE {&MaxPhaseMs} THEN LEAVE PrefixLoop.
+            IF iDetail GE {&MaxRowsPerCandidate} THEN NEXT OrderLoop.
+            ASSIGN iDetail = iDetail + 1 iDetailRows = iDetailRows + 1.
+            FIND FIRST bPart NO-LOCK WHERE bPart.artnr EQ bonlijn_productie.artnr USE-INDEX artikel-x01 NO-ERROR.
             IF NOT AVAILABLE bPart THEN NEXT.
             IF bPart.stock NE TRUE OR CAN-FIND(FIRST led_montage WHERE led_montage.artnr EQ bPart.artnr) THEN NEXT.
             ASSIGN iParts = iParts + 1
@@ -288,10 +427,13 @@ PROCEDURE SelectOrderFixtures:
             oPartRow:Add("aantal", bonlijn_productie.aantal).
             oParts:Add(oPartRow).
         END.
-        FOR EACH productietijd NO-LOCK WHERE productietijd.bonnr EQ bonlijn.bonnr
-            AND productietijd.groepnr EQ bonlijn.groepnr
-            AND (productietijd.programma EQ "PRODUCTIE SIKTA":u OR productietijd.programma EQ "PRODUCTIE FUR":u)
-            BY productietijd.datum BY productietijd.uur BY productietijd.volgnr:
+        iDetail = 0.
+        FOR EACH productietijd NO-LOCK WHERE productietijd.bonnr EQ bonlijn.bonnr USE-INDEX productietijd-x2:
+            IF iDetailRows GE {&MaxOrderDetails} OR ETIME - iOrderStart GE {&MaxPhaseMs} THEN LEAVE PrefixLoop.
+            IF iDetail GE {&MaxRowsPerCandidate} THEN NEXT OrderLoop.
+            ASSIGN iDetail = iDetail + 1 iDetailRows = iDetailRows + 1.
+            IF productietijd.groepnr NE bonlijn.groepnr OR (productietijd.programma NE "PRODUCTIE SIKTA":u
+                AND productietijd.programma NE "PRODUCTIE FUR":u) THEN NEXT.
             ASSIGN lStart = lStart OR productietijd.actie EQ "Start":u
                 lStop = lStop OR productietijd.actie EQ "Stop":u
                 lFinished = lFinished OR productietijd.actie EQ "Afgewerkt":u
@@ -338,7 +480,12 @@ PROCEDURE SelectOrderFixtures:
 
             lZeroNorm = FALSE.
             IF bOrdered.soort EQ TRUE OR lOrderSpot THEN DO:
-                FOR EACH artlijn NO-LOCK WHERE artlijn.artnr EQ bOrdered.artnr AND artlijn.aantal EQ 0:
+                iDetail = 0.
+                FOR EACH artlijn NO-LOCK WHERE artlijn.artnr EQ bOrdered.artnr USE-INDEX artlijn-x1:
+                    IF iDetailRows GE {&MaxOrderDetails} OR ETIME - iOrderStart GE {&MaxPhaseMs} THEN LEAVE PrefixLoop.
+                    IF iDetail GE {&MaxRowsPerCandidate} THEN NEXT OrderLoop.
+                    ASSIGN iDetail = iDetail + 1 iDetailRows = iDetailRows + 1.
+                    IF artlijn.aantal NE 0 THEN NEXT.
                     FIND FIRST bPart NO-LOCK WHERE bPart.artnr EQ artlijn.l-artnr AND bPart.stock EQ TRUE NO-ERROR.
                     IF NOT AVAILABLE bPart THEN NEXT.
                     IF bOrdered.soort EQ TRUE THEN DO:
@@ -377,12 +524,15 @@ PROCEDURE SelectOrderFixtures:
             oFixture:Add("events", oEvents).
             poCases:Add(oFixture).
             cOrderSeen = IF cOrderSeen EQ "" THEN cOrderKind ELSE cOrderSeen + ",":u + cOrderKind.
-            PUT UNFORMATTED cOrderKind " " bOrdered.artnr " " bonlijn.bonnr "/" bonlijn.lijnnr SKIP.
+            PUT STREAM sProgress UNFORMATTED "FOUND " cOrderKind " " bOrdered.artnr
+                " " bonlijn.bonnr "/" bonlijn.lijnnr SKIP.
         END.
-        IF NUM-ENTRIES(cOrderSeen) EQ NUM-ENTRIES(cOrderKinds) THEN LEAVE.
+        IF NUM-ENTRIES(cOrderSeen) EQ NUM-ENTRIES(cOrderKinds) THEN LEAVE PrefixLoop.
     END.
+    END.
+    PUT STREAM sProgress UNFORMATTED "END orders: candidate rows=" iOrders " detail rows=" iDetailRows SKIP.
     DO iKind = 1 TO NUM-ENTRIES(cOrderKinds):
         cOrderKind = ENTRY(iKind, cOrderKinds).
-        IF LOOKUP(cOrderKind, cOrderSeen) EQ 0 THEN PUT UNFORMATTED "NOT FOUND " cOrderKind SKIP.
+        IF LOOKUP(cOrderKind, cOrderSeen) EQ 0 THEN PUT STREAM sProgress UNFORMATTED "NOT FOUND order " cOrderKind SKIP.
     END.
 END PROCEDURE.

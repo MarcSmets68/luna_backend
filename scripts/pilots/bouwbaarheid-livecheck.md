@@ -21,6 +21,15 @@
    if ($LASTEXITCODE -ne 0) { throw 'Fixture batch failed.' }
    ```
 
+   Volg `Get-Content .\bouwbaarheid-fixtures.json.log -Wait` in een tweede
+   shell. De batch logt fasen, tellers, gevonden en niet gevonden soorten,
+   en schrijft de artikel-JSON al voor de orderscan. Elke soort krijgt
+   maximaal één treffer. Artikelpasses stoppen na 60 seconden of 20.000
+   bronregels per pass (FUR: 250); de orderscan stopt na 60 seconden of
+   5.000 kandidaten, maximaal 250 per typeprefix. BOM-, keten- en
+   orderdetailbudgetten beperken de geneste reads. Ontbrekende soorten
+   betekenen alleen dat de begrensde selectie geen kandidaat vond.
+
    Noteer peildatum, schema, case/parent artnr, BOM-regels, voorraad en norm.
    Kies gewone samenstelling, lege berekening (noteer welke tak), ongebruikt
    artikel, Sikta Spot met bewezen typeprefix en montagecomponent, en FUR.
