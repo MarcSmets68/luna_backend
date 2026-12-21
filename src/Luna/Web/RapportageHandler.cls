@@ -31,6 +31,7 @@ USING Luna.BusinessLogic.OmzetMargeBE.
 USING Luna.BusinessLogic.ReservatiesBE.
 USING Luna.BusinessLogic.InventarisverschillenBE.
 USING Luna.BusinessLogic.RecupelAangifteBE.
+USING Luna.BusinessLogic.KantoorplanningBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersCacheService.
 USING Luna.BusinessLogic.OpenInkoopBE.
@@ -689,6 +690,22 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
             QueryParamHelper:GetQueryValue(poRequest, "land":u))).
     END METHOD.
 
+    METHOD PRIVATE VOID HandleKantoorplanning(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oService AS KantoorplanningBE NO-UNDO.
+        DEFINE VARIABLE dVan     AS DATE              NO-UNDO.
+        DEFINE VARIABLE dTot     AS DATE              NO-UNDO.
+
+        IF NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumVan":u), OUTPUT dVan)
+           OR NOT TryParseDate(QueryParamHelper:GetQueryValue(poRequest, "datumTot":u), OUTPUT dTot) THEN
+            UNDO, THROW NEW AppError("Ongeldige periode - verwacht YYYY-MM-DD.":u, 400).
+
+        IF dVan NE ? AND dTot NE ? AND dVan GT dTot THEN
+            UNDO, THROW NEW AppError("datumVan mag niet na datumTot liggen.":u, 400).
+
+        oService = NEW KantoorplanningBE().
+        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oService:GetOverzicht(dVan, dTot)).
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: Routes GET /rapportage/<report>. Route table:
                    verkoop-fur                     -> VerkoopFurBE
@@ -701,6 +718,7 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
                    reservaties                     -> ReservatiesBE:GetOverzicht
                    inventarisverschillen           -> InventarisverschillenBE:GetOverzicht
                    recupel-aangifte                -> RecupelAangifteBE:GetAangifte
+                   kantoorplanning                 -> KantoorplanningBE:GetOverzicht
                  Anything else -> 400.
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
@@ -732,6 +750,12 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
         IF cRemainder EQ "recupel-aangifte":u THEN DO:
             IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
             HandleRecupelAangifte(poRequest).
+            RETURN 0.
+        END.
+
+        IF cRemainder EQ "kantoorplanning":u THEN DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+            HandleKantoorplanning(poRequest).
             RETURN 0.
         END.
 
@@ -769,7 +793,7 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
         IF iSegCount NE 1 OR cRemainder NE cVerkoopFurSegment THEN
         DO:
             WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop, /rapportage/omzet-marge, /rapportage/reservaties, /rapportage/inventarisverschillen, /rapportage/recupel-aangifte, /rapportage/&5 or /rapportage/&6/<lijst>":u,
+                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop, /rapportage/omzet-marge, /rapportage/reservaties, /rapportage/inventarisverschillen, /rapportage/recupel-aangifte, /rapportage/kantoorplanning, /rapportage/&5 or /rapportage/&6/<lijst>":u,
                     cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cVervaldagbalansSegment,
                     cKlantorderSegment)).
             RETURN 0.

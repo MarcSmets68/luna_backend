@@ -1,0 +1,36 @@
+meta {
+  name: Kantoorplanning
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/kantoorplanning?datumVan=2026-12-01&datumTot=2027-01-31
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("Retourneert alle Week 3 kantoorplanningsbronnen zonder datumsoorten te mengen", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.datumVan).to.equal("2026-12-01");
+    expect(res.body.datumTot).to.equal("2027-01-31");
+    for (const key of ["klantorders", "inkoop", "productie", "leveringen", "plaatsingen"]) {
+      expect(res.body[key]).to.be.an("array");
+      for (const item of res.body[key]) {
+        expect(item.datumSoort).to.be.a("string");
+        if (item.datum !== null) expect(item.datum).to.match(/^\d{4}-\d{2}-\d{2}$/);
+      }
+    }
+  });
+}
+
+docs {
+  Optionele periodefilters: datumVan en datumTot (YYYY-MM-DD). Leest uitsluitend NO-LOCK.
+  {"datumVan":"2026-12-01","datumTot":"2027-01-31","klantorders":[],"inkoop":[],"productie":[],"leveringen":[],"plaatsingen":[]}
+}
