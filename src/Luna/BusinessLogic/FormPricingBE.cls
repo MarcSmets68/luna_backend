@@ -151,6 +151,7 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         DEFINE VARIABLE lGroepLid AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lVastBedrag AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lSubtotaal AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lKortingLocked AS LOGICAL NO-UNDO.
         DEFINE VARIABLE iKortingsregel AS INTEGER NO-UNDO.
         DEFINE VARIABLE iGroep AS INTEGER NO-UNDO.
 
@@ -230,6 +231,7 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                    dKort = Amount(oRow, "korting":u)
                    dRecupUnit = Amount(oRow, "recupel":u)
                    lVastBedrag = Flag(oRow, "vastBedrag":u)
+                   lKortingLocked = FALSE
                    lSubtotaal = Flag(oRow, "subtotaal":u)
                    lGroepLid = NOT lSubtotaal AND (Flag(oRow, "groepLid":u) OR Amount(oRow, "groepnr":u) NE 0).
             IF NOT lVastBedrag AND Flag(oRow, "prijsInclusiefBtw":u) THEN dPrijs = ROUND(dPrijs / 1.21, 2).
@@ -257,7 +259,8 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                     hPrice:FIND-FIRST().
                     ASSIGN dPrijs = hPrice:BUFFER-FIELD("vprijs":u):BUFFER-VALUE
                            dKort = hPrice:BUFFER-FIELD("korting":u):BUFFER-VALUE
-                           dKost = hPrice:BUFFER-FIELD("aprijs":u):BUFFER-VALUE.
+                           dKost = hPrice:BUFFER-FIELD("aprijs":u):BUFFER-VALUE
+                           lKortingLocked = hPrice:BUFFER-FIELD("kortingLocked":u):BUFFER-VALUE.
                 END.
                 IF cArt NE "" THEN
                 DO:
@@ -275,7 +278,7 @@ CLASS Luna.BusinessLogic.FormPricingBE:
 
                 IF NOT lBon AND cType EQ "K4":u AND NOT lVastBedrag THEN DO:
                     IF lGroepLid THEN dKort = 0.
-                    ELSE IF NOT Flag(oRow, "handmatigeKorting":u) THEN
+                    ELSE IF NOT lKortingLocked AND NOT Flag(oRow, "handmatigeKorting":u) THEN
                         dKort = IF lSubtotaal THEN dDocumentKort ELSE oPrice:BeperkKorting(cArt, dDocumentKort).
                     IF lSubtotaal AND Amount(oRow, "groepnr":u) NE 0 THEN DO:
                         FIND ttGroep WHERE ttGroep.groepnr EQ INTEGER(Amount(oRow, "groepnr":u)) NO-ERROR.
