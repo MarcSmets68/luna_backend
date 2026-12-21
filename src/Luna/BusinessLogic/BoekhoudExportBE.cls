@@ -144,7 +144,8 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
         DEFINE VARIABLE iCount AS INTEGER NO-UNDO.
         DEFINE VARIABLE dNet AS DECIMAL NO-UNDO.
-        DEFINE VARIABLE dLineRounding AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dLineTotal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dRounding AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dPrepaid AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dBase AS DECIMAL EXTENT 2 NO-UNDO.
@@ -181,8 +182,9 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         ELSE cReason = bRegime.omschr.
         IF NOT bRegime.sw1 OR (iCount EQ 0 AND dNet EQ 0 AND bFac.tot-btw EQ 0) THEN
             ASSIGN iCount = 1 dBase[1] = dNet.
-        dLineRounding = dNet - dBase[1] - dBase[2].
-        IF iCount EQ 0 OR ABSOLUTE(dLineRounding) GT 0.01
+        ASSIGN dLineTotal = dBase[1] + dBase[2]
+               dRounding = dNet - dLineTotal.
+        IF iCount EQ 0 OR ABSOLUTE(dRounding) GT 0.01
             OR dTax[1] + dTax[2] NE bFac.tot-btw THEN
             UNDO, THROW NEW AppError(SUBSTITUTE("Factuur/creditnota &1: BTW-bases stemmen niet overeen met de totalen.":u, cNumber), 409).
 
@@ -208,6 +210,13 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         Attachment((IF bFac.TYPE THEN "factuur-":u ELSE "creditnota-":u) + cNumber + ".pdf":u, lcPdf).
         Party("cac:AccountingSupplierParty":u, pcSellerName, "", pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat).
         Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.naam1, bFac.adres, bFac.postnr, bFac.stad, bFac.land, bFac.btw-nr).
+        IF dRounding NE 0 THEN DO:
+            hXml:START-ELEMENT("cac:AllowanceCharge":u).
+            TextValue("cbc:ChargeIndicator":u, IF dRounding GT 0 THEN "true":u ELSE "false":u).
+            TextValue("cbc:AllowanceChargeReason":u, "Afronding btw-basis":u).
+            Amount("cbc:Amount":u, ABSOLUTE(dRounding)).
+            hXml:END-ELEMENT("cac:AllowanceCharge":u).
+        END.
         hXml:START-ELEMENT("cac:TaxTotal":u).
         Amount("cbc:TaxAmount":u, bFac.tot-btw).
         DO i = 1 TO iCount:
@@ -219,15 +228,16 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         END.
         hXml:END-ELEMENT("cac:TaxTotal":u).
         hXml:START-ELEMENT("cac:LegalMonetaryTotal":u).
-        Amount("cbc:LineExtensionAmount":u, dNet).
+        Amount("cbc:LineExtensionAmount":u, dLineTotal).
         Amount("cbc:TaxExclusiveAmount":u, dNet).
         Amount("cbc:TaxInclusiveAmount":u, bFac.b-bedrag).
+        IF dRounding LT 0 THEN Amount("cbc:AllowanceTotalAmount":u, - dRounding).
+        IF dRounding GT 0 THEN Amount("cbc:ChargeTotalAmount":u, dRounding).
         IF dPrepaid NE 0 THEN Amount("cbc:PrepaidAmount":u, dPrepaid).
         Amount("cbc:PayableAmount":u, bFac.totaal).
         hXml:END-ELEMENT("cac:LegalMonetaryTotal":u).
         DO i = 1 TO iCount:
-            WriteLine(bFac.TYPE, i, dBase[i] + (IF i EQ iCount THEN dLineRounding ELSE 0),
-                      bFac.btw-reg, dRate[i]).
+            WriteLine(bFac.TYPE, i, dBase[i], bFac.btw-reg, dRate[i]).
         END.
         hXml:END-ELEMENT(cRoot).
         hXml:END-DOCUMENT().

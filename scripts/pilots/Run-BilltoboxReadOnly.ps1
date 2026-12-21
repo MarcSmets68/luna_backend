@@ -196,6 +196,45 @@ function Read-Amount($Doc, $Namespaces, [string]$XPath, [string]$Currency, [swit
     return [decimal]::Parse($node.InnerText, $culture)
 }
 
+function Assert-Amounts($Doc, $Namespaces, [string]$Currency, [string]$Kind, $Row) {
+    $lines = @{}
+    $lineTotal = $vatTotal = $allowance = $charge = [decimal]0
+    foreach ($line in $Doc.SelectNodes("/*/cac:${Kind}Line", $Namespaces)) {
+        $category = $line.SelectSingleNode('cac:Item/cac:ClassifiedTaxCategory', $Namespaces)
+        $key = "$($category.ID):$([decimal]::Parse($category.Percent, $culture).ToString('G29', $culture))"
+        $amount = Read-Amount $line $Namespaces 'cbc:LineExtensionAmount' $Currency
+        $lines[$key] += $amount
+        $lineTotal += $amount
+    }
+    foreach ($subtotal in $Doc.SelectNodes('/*/cac:TaxTotal/cac:TaxSubtotal', $Namespaces)) {
+        $category = $subtotal.SelectSingleNode('cac:TaxCategory', $Namespaces)
+        $key = "$($category.ID):$([decimal]::Parse($category.Percent, $culture).ToString('G29', $culture))"
+        $lines[$key] -= Read-Amount $subtotal $Namespaces 'cbc:TaxableAmount' $Currency
+        $vatTotal += Read-Amount $subtotal $Namespaces 'cbc:TaxAmount' $Currency
+    }
+    if ($lines.Values | Where-Object { $_ -ne 0 }) {
+        throw "VAT bases do not match line amounts for $($Row.id)."
+    }
+    foreach ($adjustment in $Doc.SelectNodes('/*/cac:AllowanceCharge', $Namespaces)) {
+        $amount = Read-Amount $adjustment $Namespaces 'cbc:Amount' $Currency
+        if ([Xml.XmlConvert]::ToBoolean($adjustment.ChargeIndicator)) { $charge += $amount } else { $allowance += $amount }
+    }
+
+    $totals = '/*/cac:LegalMonetaryTotal'
+    $net = [decimal]$Row.net + [decimal]$Row.recupel
+    if ($lineTotal + $charge - $allowance -ne $net -or $vatTotal -ne [decimal]$Row.vat -or
+        (Read-Amount $Doc $Namespaces "$totals/cbc:TaxExclusiveAmount" $Currency) -ne $net -or
+        (Read-Amount $Doc $Namespaces "$totals/cbc:LineExtensionAmount" $Currency) -ne $lineTotal -or
+        (Read-Amount $Doc $Namespaces "$totals/cbc:AllowanceTotalAmount" $Currency -Optional) -ne $allowance -or
+        (Read-Amount $Doc $Namespaces "$totals/cbc:ChargeTotalAmount" $Currency -Optional) -ne $charge -or
+        (Read-Amount $Doc $Namespaces '/*/cac:TaxTotal/cbc:TaxAmount' $Currency) -ne [decimal]$Row.vat -or
+        (Read-Amount $Doc $Namespaces "$totals/cbc:TaxInclusiveAmount" $Currency) -ne [decimal]$Row.gross -or
+        (Read-Amount $Doc $Namespaces "$totals/cbc:PrepaidAmount" $Currency -Optional) -ne [decimal]$Row.prepaid -or
+        (Read-Amount $Doc $Namespaces "$totals/cbc:PayableAmount" $Currency) -ne [decimal]$Row.payable) {
+        throw "Amounts do not match the factuur record for $($Row.id)."
+    }
+}
+
 function Assert-Export([string]$ZipPath, $Rows) {
     $reference = @{}
     foreach ($row in $Rows) { $reference[[string]$row.id] = $row }
@@ -238,16 +277,7 @@ function Assert-Export([string]$ZipPath, $Rows) {
                 $doc.SelectSingleNode("/*/cbc:${kind}TypeCode", $ns).InnerText -cne $typeCode -or
                 $doc.SelectSingleNode('/*/cbc:UBLVersionID', $ns).InnerText -cne '2.1' -or
                 $currency -cne $row.currency.Trim().ToUpperInvariant()) { throw "Wrong document identifiers for $id." }
-            $totals = '/*/cac:LegalMonetaryTotal'
-            $net = [decimal]$row.net + [decimal]$row.recupel
-            if ((Read-Amount $doc $ns "$totals/cbc:TaxExclusiveAmount" $currency) -ne $net -or
-                (Read-Amount $doc $ns "$totals/cbc:LineExtensionAmount" $currency) -ne $net -or
-                (Read-Amount $doc $ns '/*/cac:TaxTotal/cbc:TaxAmount' $currency) -ne [decimal]$row.vat -or
-                (Read-Amount $doc $ns "$totals/cbc:TaxInclusiveAmount" $currency) -ne [decimal]$row.gross -or
-                (Read-Amount $doc $ns "$totals/cbc:PrepaidAmount" $currency -Optional) -ne [decimal]$row.prepaid -or
-                (Read-Amount $doc $ns "$totals/cbc:PayableAmount" $currency) -ne [decimal]$row.payable) {
-                throw "Amounts do not match the factuur record for $id."
-            }
+            Assert-Amounts $doc $ns $currency $kind $row
             $pdf = $doc.SelectSingleNode('/*/cac:AdditionalDocumentReference/cac:Attachment/cbc:EmbeddedDocumentBinaryObject', $ns)
             if (-not $pdf -or $pdf.mimeCode -cne 'application/pdf' -or
                 [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($pdf.InnerText), 0, 5) -cne '%PDF-') {
