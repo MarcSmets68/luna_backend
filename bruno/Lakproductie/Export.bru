@@ -1,0 +1,58 @@
+meta {
+  name: Export
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/web/lakproduktie/export
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: text/csv
+  X-Auth-Token: {{authToken}}
+}
+
+tests {
+  test("Returns the 43 ordered columns and only well-formed rows", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeader("content-type")).to.match(/^text\/csv;\s*charset=iso-8859-15$/i);
+    expect(res.getHeader("content-disposition")).to.equal("attachment; filename=LakProductie.csv");
+    expect(res.getHeader("cache-control")).to.equal("private, no-store");
+
+    const body = res.getBody();
+    const column = /("(?:[^"]|"")*"|[^;"\r\n]*)(;|\r?\n|$)/y;
+    const rows = [];
+    let row = [];
+    while (column.lastIndex < body.length) {
+      const match = column.exec(body);
+      expect(match, "CSV field or row separator").not.to.equal(null);
+      expect(match[0].length, "nonempty match").to.be.above(0);
+      const [, value, separator] = match;
+      row.push(value.startsWith('"') ? value.slice(1, -1).replace(/""/g, '"') : value);
+      if (separator !== ";") {
+        rows.push(row);
+        row = [];
+      }
+    }
+    expect(row).to.deep.equal([]);
+    expect(rows[0]).to.deep.equal([
+      "Bonnr", "Datum", "Klnr", "Klantnaam", "Lijnnr", "Prod. Lijnnr", "LVB", "SIKTAnr",
+      "Artnr", "Omschrijving", "Alu onderdeel", "LAK artikel", "Kleursoort", "Kleurkode",
+      "Afwerking", "Techniek", "Aantal", "Gereserveerd", "Besteld", "Deadline", "Status",
+      "Type afwerking", "LAK Levnr", "LAK naam", "Ordnr", "Order Levnr", "Order naam",
+      "Order datum", "LED type", "LED kenmerk", "Verkoop 12", "Verkoop 9", "Verkoop 6",
+      "Verkoop 3", "Verkoop 1", "Voorraad", "Gereserveerd voorraad", "Ext.voorraad",
+      "Ext.gereserveerd", "Maat bevestigd", "Kleur nog te bepalen", "PréProductie", "Préproductie OK",
+    ]);
+    for (const data of rows.slice(1)) expect(data).to.have.lengthOf(43);
+  });
+}
+
+docs {
+  Read-only ISO-8859-15 attachment. Example header prefix: "Bonnr";"Datum";"Klnr";"Klantnaam".
+  Source order: open customer lines, production lines, min-max stock.
+  Generation does not place orders, book shipments, or change statuses.
+}
