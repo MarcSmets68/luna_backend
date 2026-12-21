@@ -42,9 +42,12 @@ $deployedTemp = $false
 
 function Get-IsoWeekKey([string]$IsoDate) {
     $dt = [datetime]::ParseExact($IsoDate, 'yyyy-MM-dd', [System.Globalization.CultureInfo]::InvariantCulture)
-    $week = [System.Globalization.ISOWeek]::GetWeekOfYear($dt)
-    $year = [System.Globalization.ISOWeek]::GetYear($dt)
-    return ('{0}-W{1:D2}' -f $year, $week)
+    $dayOfWeek = [int]$dt.DayOfWeek
+    if ($dayOfWeek -eq 0) { $dayOfWeek = 7 }
+    $thursday = $dt.AddDays(4 - $dayOfWeek)
+    $jan1 = New-Object datetime ($thursday.Year, 1, 1)
+    $week = [int][math]::Floor(($thursday.DayOfYear - 1) / 7) + 1
+    return ('{0}-W{1:D2}' -f $thursday.Year, $week)
 }
 
 try {
