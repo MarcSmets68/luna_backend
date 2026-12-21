@@ -11,6 +11,16 @@
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath $FrontendRepo)) {
+    $candidates = @(
+        'C:\LunaWEB - Workspace\luna_frontend',
+        'C:\LunaWEB - Workspace\luna-frontend',
+        'C:\Users\Marc\luna_frontend',
+        'C:\Users\Marc\luna-frontend'
+    )
+    $found = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($found) { $FrontendRepo = $found }
+}
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $workRoot = Join-Path $env:TEMP "recupel-wt-$stamp"
 $beWorktree = Join-Path $workRoot 'backend'
@@ -18,7 +28,7 @@ $feWorktree = Join-Path $workRoot 'frontend'
 $oeTemp = Join-Path $workRoot 'oe-temp'
 $backupBuild = Join-Path $workRoot 'main-build-backup'
 $prodBuild = Join-Path $BackendRepo 'build'
-$restartScript = Join-Path $BackendRepo 'scripts\RestartMarcDev.ps1'
+$restartScript = Join-Path $beWorktree 'scripts\RestartMarcDev.ps1'
 
 New-Item -ItemType Directory -Path $workRoot, $oeTemp, $OutputDir -Force | Out-Null
 
@@ -53,7 +63,7 @@ try {
 
     Write-Output "5/7 Logging in (read-only) and fetching PASOE /web/rapportage/recupel-aangifte..."
     $cred = Import-Clixml -Path $CredentialFile
-    $loginBody = @{ gebruikersnaam = $cred.UserName; wachtwoord = $cred.GetNetworkCredential().Password } | ConvertTo-Json -Compress
+    $loginBody = @{ kode = $cred.UserName; password = $cred.GetNetworkCredential().Password } | ConvertTo-Json -Compress
     $loginResp = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8080/web/login' -ContentType 'application/json' -Body $loginBody
     $token = $loginResp.token
     if (-not $token) { throw 'Login returned no token.' }
