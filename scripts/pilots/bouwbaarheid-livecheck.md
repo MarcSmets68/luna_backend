@@ -80,6 +80,30 @@ lijsttoelating, boeking, labelafgifte of een unieke tijdsessie. Laat het
 Testteam kandidaten, ontbrekende soorten en eventuele verdere read-only
 snapshots van die werkstromen apart beoordelen; voer geen NPP-acties uit.
 
+## Offline bewijs voor de aparte Sikta-tak
+
+Vóór de live-proef, vanuit de backend-worktree op LH-BART (geen database,
+geen MarcTest-herstart):
+
+```powershell
+$previousPropath = $env:PROPATH
+try {
+    $env:PROPATH = (Resolve-Path '.\src').Path
+    $offlineResult = & "$env:DLC\bin\_progres.exe" -b -p '.\scripts\pilots\bouwbaarheid-sikta-offline.p' -cpinternal UTF-8 -cpstream UTF-8
+    $offlineResult
+    if ($LASTEXITCODE -ne 0 -or $offlineResult -notcontains 'PASS bouwbaarheid-sikta-offline (4 cases)') { throw 'Offline Sikta test failed.' }
+} finally {
+    $env:PROPATH = $previousPropath
+}
+```
+
+De pilot gebruikt dezelfde berekening als de backend met synthetische
+BOM-regels: montage-uitsluiting, kap op drie decimalen, lege tak (999999),
+negatieve voorraad (0) en voorrang van `soort`. Dit controleert niet de
+database-lookup of HTTP-route. Noteer bij de PR dat TEST 4500 alleen
+Sikta Spots met `soort = TRUE` bevatte; de aparte tak wordt daarom alleen
+offline afgedekt. Vermeld het testresultaat pas na uitvoering.
+
 ## Bewuste verschillen met V12
 
 - `CheckStock.p:52–56`: V12 geeft 0 buiten beide takken of voor een

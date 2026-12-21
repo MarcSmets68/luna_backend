@@ -23,6 +23,7 @@
     Created     : 2026-08-21
   ----------------------------------------------------------------------*/
 
+USING Luna.BusinessLogic.StockAvailabilityCalculation.
 USING Progress.Lang.*.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -71,9 +72,10 @@ CLASS Luna.BusinessLogic.StockAvailabilityBE:
     METHOD PUBLIC HANDLE GetBeschikbaarheid( INPUT pcArtnr AS CHARACTER, OUTPUT phComponenten AS HANDLE ):
 
         DEFINE VARIABLE dComponentBeschikbaar AS DECIMAL NO-UNDO.
-        DEFINE VARIABLE dMinBouwbaar          AS DECIMAL NO-UNDO INITIAL ?.
+        DEFINE VARIABLE oBerekening           AS StockAvailabilityCalculation NO-UNDO.
         DEFINE VARIABLE lSamengesteld         AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lSiktaSpot            AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lMontage              AS LOGICAL NO-UNDO.
 
         EMPTY TEMP-TABLE ttBeschikbaarheid.
         EMPTY TEMP-TABLE ttBeschikbaarheidComponent.
@@ -83,14 +85,15 @@ CLASS Luna.BusinessLogic.StockAvailabilityBE:
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 not found":u, pcArtnr), 404).
 
         ASSIGN
-            lSamengesteld = artikel.soort EQ TRUE
-            lSiktaSpot = NOT lSamengesteld AND artikel.led-type EQ "Spot":u AND artikel.led-kenmerk EQ "SIKTA":u
+            oBerekening = NEW StockAvailabilityCalculation(artikel.soort, artikel.led-type, artikel.led-kenmerk)
+            lSamengesteld = oBerekening:IsSamengesteld()
+            lSiktaSpot = oBerekening:IsSiktaSpot()
             .
 
         /* artlijn-x1 (artnr, lijnnr) is a unique index - filtering on artnr
            is an indexed range scan, safe to do on-demand per artikel (see
            design §1.4 performance note). */
-        FOR EACH artlijn NO-LOCK WHERE artlijn.artnr EQ pcArtnr AND (lSamengesteld OR lSiktaSpot):
+        FOR EACH artlijn NO-LOCK WHERE artlijn.artnr EQ pcArtnr AND lSamengesteld:
 
             FIND FIRST component-artikel NO-LOCK
                 WHERE component-artikel.artnr EQ artlijn.l-artnr NO-ERROR.
@@ -98,21 +101,13 @@ CLASS Luna.BusinessLogic.StockAvailabilityBE:
             IF NOT AVAILABLE component-artikel THEN
                 NEXT.
 
-            IF component-artikel.stock NE TRUE OR artlijn.aantal EQ 0
-                OR artlijn.aantal EQ ? OR component-artikel.aantal EQ ? THEN
-                NEXT.
-
-            IF (lSamengesteld AND artlijn.swVast EQ TRUE AND component-artikel.aantal GT 0)
-                OR (lSiktaSpot AND CAN-FIND(FIRST led_montage
-                    WHERE led_montage.artnr EQ artlijn.l-artnr)) THEN
-                NEXT.
+            lMontage = lSiktaSpot AND CAN-FIND(FIRST led_montage WHERE led_montage.artnr EQ artlijn.l-artnr).
 
             /* BR-5: puur artikel.aantal van het component (niet aantal -
                gereserveerd) om CheckStock.p 1-op-1 te reproduceren. */
-            dComponentBeschikbaar = TRUNCATE(component-artikel.aantal / artlijn.aantal, 3).
-
-            IF dMinBouwbaar EQ ? OR dComponentBeschikbaar LT dMinBouwbaar THEN
-                dMinBouwbaar = dComponentBeschikbaar.
+            dComponentBeschikbaar = oBerekening:AddComponent(component-artikel.stock, artlijn.swVast,
+                lMontage, component-artikel.aantal, artlijn.aantal).
+            IF dComponentBeschikbaar EQ ? THEN NEXT.
 
             CREATE ttBeschikbaarheidComponent.
             ASSIGN
@@ -128,29 +123,25 @@ CLASS Luna.BusinessLogic.StockAvailabilityBE:
         /* isBottleneck = TRUE for every component whose own bouwbaar value
            equals the overall MIN - computed server-side in a 2nd pass so
            the frontend never has to compare/float itself (design §1.4). */
-        IF dMinBouwbaar NE ? AND ((lSamengesteld AND dMinBouwbaar LT 99999999)
-            OR (lSiktaSpot AND dMinBouwbaar LE 999999)) THEN
-        DO:
-            FOR EACH ttBeschikbaarheidComponent WHERE ttBeschikbaarheidComponent.artnr EQ pcArtnr:
-                ttBeschikbaarheidComponent.isBottleneck = (ttBeschikbaarheidComponent.bouwbaarUitDitComponent EQ dMinBouwbaar).
-            END.
+        FOR EACH ttBeschikbaarheidComponent WHERE ttBeschikbaarheidComponent.artnr EQ pcArtnr:
+            ttBeschikbaarheidComponent.isBottleneck =
+                oBerekening:IsBottleneck(ttBeschikbaarheidComponent.bouwbaarUitDitComponent).
         END.
 
         CREATE ttBeschikbaarheid.
         ASSIGN
             ttBeschikbaarheid.artnr                      = pcArtnr
-            ttBeschikbaarheid.isSamengesteld              = lSamengesteld OR lSiktaSpot
-            ttBeschikbaarheid.bouwbareEenheden            = IF lSamengesteld THEN
-                (IF dMinBouwbaar EQ ? OR dMinBouwbaar GE 99999999 THEN 0 ELSE MAXIMUM(0, dMinBouwbaar))
-                ELSE IF lSiktaSpot THEN
-                    (IF dMinBouwbaar EQ ? THEN 999999 ELSE MAXIMUM(0, MINIMUM(999999, dMinBouwbaar)))
-                ELSE ?
+            ttBeschikbaarheid.isSamengesteld              = lSamengesteld
+            ttBeschikbaarheid.bouwbareEenheden            = oBerekening:BouwbareEenheden()
             ttBeschikbaarheid.siktaUitzonderingToegepast  = lSiktaSpot
             .
 
         phComponenten = TEMP-TABLE ttBeschikbaarheidComponent:HANDLE.
         RETURN TEMP-TABLE ttBeschikbaarheid:HANDLE.
 
+        FINALLY:
+            IF VALID-OBJECT(oBerekening) THEN DELETE OBJECT oBerekening.
+        END FINALLY.
     END METHOD.
 
 END CLASS.

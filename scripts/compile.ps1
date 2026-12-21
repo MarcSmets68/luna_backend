@@ -43,6 +43,7 @@ $checkOnly = @(
     '7-aanmaning-snapshot.p'
     '7-documenten-kandidaten.p'
     '7-documenten-pdf-test.p'
+    'bouwbaarheid-sikta-offline.p'
     '7-etiketten-kandidaten.p'
     '7-etiketten-snapshot.p'
     '7-handelsdocument-finalise.p'
