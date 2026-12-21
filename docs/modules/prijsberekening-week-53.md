@@ -5,6 +5,8 @@ LH-BART volstaat `powershell.exe -NoProfile -File <pad>\Run-Week53ReadOnly.ps1`.
 Optioneel wijst `-Repository` naar de clone. De runner maakt twee nieuwe
 worktrees, compileert beide zonder herstart en bewaart revisies, logs en
 de 4500-pilotuitvoer onder `week53-output` naast het script.
+Voeg `-PilotsOnly` toe om de compile-stap over te slaan en uitsluitend
+de read-only pilots uit een nieuwe worktree van de form-branch te draaien.
 
 Voor losse controles: voer de opdrachten op LH-BART
 uit vanuit de backend-workspace, met de bestaande testlogin. Houd de

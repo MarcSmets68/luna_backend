@@ -1,7 +1,8 @@
 ﻿[CmdletBinding()]
 param(
     [string]$Repository = (Get-Location).Path,
-    [string]$OutputRoot = (Join-Path $PSScriptRoot 'week53-output')
+    [string]$OutputRoot = (Join-Path $PSScriptRoot 'week53-output'),
+    [switch]$PilotsOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,7 +56,8 @@ function Invoke-Pilot([string]$Name, [string]$Output, [string]$Fixture) {
 }
 
 $failures = @()
-foreach ($name in $branches.Keys) {
+$branchNames = if ($PilotsOnly) { 'form' } else { $branches.Keys }
+foreach ($name in $branchNames) {
     $branch = $branches[$name]
     $tree = Join-Path $run $name
     $compileLog = Join-Path $run "$name-compile.txt"
@@ -67,12 +69,14 @@ foreach ($name in $branches.Keys) {
         $revision | Set-Content -LiteralPath (Join-Path $run "$name-revision.txt")
         Invoke-Git worktree add --detach $tree $revision
         $created = $true
-        # compile.ps1 may call exit on failure; isolate it from this runner.
-        & powershell.exe -NoProfile -File (Join-Path $tree 'scripts\compile.ps1') -BackendRoot $tree -TempDirectory $scratch *> $compileLog
-        if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $compileLog -Pattern 'Compiled [1-9][0-9]* file\(s\), 0 error\(s\)\.' -Quiet)) {
-            throw "Compile failed or did not report zero errors; see $compileLog"
+        if (-not $PilotsOnly) {
+            # compile.ps1 may call exit on failure; isolate it from this runner.
+            & powershell.exe -NoProfile -File (Join-Path $tree 'scripts\compile.ps1') -BackendRoot $tree -TempDirectory $scratch *> $compileLog
+            if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $compileLog -Pattern 'Compiled [1-9][0-9]* file\(s\), 0 error\(s\)\.' -Quiet)) {
+                throw "Compile failed or did not report zero errors; see $compileLog"
+            }
+            Move-Item -LiteralPath (Join-Path $tree 'build') -Destination (Join-Path $run "$name-build")
         }
-        Move-Item -LiteralPath (Join-Path $tree 'build') -Destination (Join-Path $run "$name-build")
         if ($name -ne 'form') { continue }
         $pilots = Join-Path $tree 'scripts\pilots'
         $candidates = Join-Path $run 'candidates.csv'
@@ -105,4 +109,5 @@ if ($failures.Count) {
     $failures | Set-Content -LiteralPath (Join-Path $run 'failures.txt')
     throw "Week 53 incomplete. See $run."
 }
-Write-Host "Week 53 compile and read-only pilot output: $run"
+$runDescription = if ($PilotsOnly) { 'read-only pilot' } else { 'compile and read-only pilot' }
+Write-Host "Week 53 $runDescription output: $run"

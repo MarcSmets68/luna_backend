@@ -47,9 +47,9 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         DEFINE VARIABLE oRows AS JsonArray NO-UNDO.
         DEFINE VARIABLE oLine AS JsonObject NO-UNDO.
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
-        DEFINE VARIABLE oPricing AS FormPricingBE NO-UNDO.
+        DEFINE VARIABLE oPricing AS Luna.BusinessLogic.FormPricingBE NO-UNDO.
 
-        ASSIGN oRequest = NEW JsonObject() oRows = NEW JsonArray() oPricing = NEW FormPricingBE().
+        ASSIGN oRequest = NEW JsonObject() oRows = NEW JsonArray() oPricing = NEW Luna.BusinessLogic.FormPricingBE().
         oRequest:Add("klnr":u, pbOfferte.klnr).
         oRequest:Add("btwReg":u, pbOfferte.btw-reg).
         oRequest:Add("kortKont":u, pbOfferte.kort-kont).
