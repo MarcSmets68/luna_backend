@@ -10,15 +10,16 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 const marcTest = 'http://127.0.0.1:8080';
 const allowed = /^\/web\/documenten\/(?:werklijst|(?:factuur|offerte)\/\d+\/preview)$/;
+const bellijstRoutes = /^\/web\/documenten\/(?:werklijst|bellijst)$/;
 
-export function createGetOnlyProxy(upstream, token, browserKey, audit) {
+export function createGetOnlyProxy(upstream, token, browserKey, audit, routes = allowed) {
   const expected = Buffer.from(browserKey);
   return createServer(async (request, response) => {
     let url;
     try { url = new URL(request.url, upstream); } catch { response.writeHead(400).end(); return; }
     const supplied = Buffer.from(request.headers['x-auth-token'] ?? '');
     const authorized = supplied.length === expected.length && timingSafeEqual(supplied, expected);
-    const permitted = request.method === 'GET' && url.origin === upstream && allowed.test(url.pathname);
+    const permitted = request.method === 'GET' && url.origin === upstream && routes.test(url.pathname);
     const event = { method: request.method, path: url.pathname, forwarded: authorized && permitted };
     audit.push(event);
     if (!event.forwarded) {
@@ -29,8 +30,16 @@ export function createGetOnlyProxy(upstream, token, browserKey, audit) {
       const result = await fetch(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(30000),
         headers: { 'X-Auth-Token': token, Accept: 'application/json' } });
       event.status = result.status;
+      const body = Buffer.from(await result.arrayBuffer());
+      if (event.status === 200 && event.path === '/web/documenten/bellijst') {
+        const { items } = JSON.parse(body);
+        event.phase = Number(url.searchParams.get('fase'));
+        event.rows = items.length;
+        event.zeroSaldo = items.filter(row => row.saldo === 0).length;
+        event.invoice140697 = items.some(row => row.nummer === 140697);
+      }
       response.writeHead(result.status, { 'Content-Type': result.headers.get('content-type') ?? 'application/json' });
-      response.end(Buffer.from(await result.arrayBuffer()));
+      response.end(body);
     } catch {
       response.writeHead(502).end();
     }
@@ -51,7 +60,7 @@ async function until(label, probe, timeout = 60000) {
   throw new Error(`Timed out waiting for ${label}.`);
 }
 
-export async function capture({ browser, origin, browserKey, output }) {
+export async function capture({ browser, origin, browserKey, output, bellijstAudit }) {
   const [, , , input, outputPipe] = browser.stdio;
   let buffer = '';
   let id = 0;
@@ -101,13 +110,18 @@ export async function capture({ browser, origin, browserKey, output }) {
     })()`);
     await evaluate('document.querySelector("form button[type=submit]").click()');
   };
-  const screenshot = async name => {
+  const screenshot = async (name, selector) => {
     await evaluate('document.fonts.ready.then(() => true)');
     assert.ok(await evaluate(`!!document.querySelector('nav a[href="/rapportage/documenten"][aria-current="page"]')`), 'Documents sidebar item is not active.');
     const clean = await evaluate('!document.body.innerText.includes(String.fromCharCode(0xC3))');
-    const { cssContentSize: { width, height } } = await send('Page.getLayoutMetrics');
+    const clip = selector
+      ? await evaluate(`(() => {
+        const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height, scale: 1 };
+      })()`)
+      : await send('Page.getLayoutMetrics').then(({ cssContentSize: { width, height } }) => ({ x: 0, y: 0, width, height, scale: 1 }));
     const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
-      clip: { x: 0, y: 0, width, height, scale: 1 } });
+      clip });
     await writeFile(join(output, name), Buffer.from(data, 'base64'), { flag: 'wx' });
     if (!clean) encodingNotes.push(`${name}: page text contains U+00C3 (possible mojibake on main).`);
   };
@@ -121,6 +135,44 @@ export async function capture({ browser, origin, browserKey, output }) {
       assert.ok((await send('Network.setCookie', { url: origin, ...cookie })).success, 'Could not set browser session.');
     }
     await send('Page.navigate', { url: `${origin}/rapportage/documenten` });
+    if (bellijstAudit) {
+      await until('hydrated Documents page', () => evaluate(`(() => {
+        const section = document.querySelector('section[aria-labelledby="document-werklijst"]');
+        return !!section && !section.querySelector('[role="status"]')
+          && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Bellijst' && !button.disabled);
+      })()`), 120000);
+      for (const phase of [4, 5]) {
+        const auditStart = bellijstAudit.length;
+        const loadStarted = performance.now();
+        if (phase === 4) {
+          await evaluate("[...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Bellijst').click()");
+        } else {
+          await evaluate(`(() => {
+            const select = document.querySelector('#bellijst select');
+            select.value = '${phase}';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          })()`);
+        }
+        const rendered = await until(`phase ${phase} result`, () => evaluate(`(() => {
+          const section = document.querySelector('#bellijst');
+          if (section?.querySelector('select')?.value !== '${phase}') return null;
+          if (section.querySelector('[role="alert"]')) return { error: true };
+          const rows = [...section.querySelectorAll('tbody tr')];
+          if (!rows.length && !section.textContent.includes('Geen resultaten voor deze fase.')) return null;
+          return { rows: rows.length,
+            invoice140697: rows.some(row => row.cells[0].textContent.trim() === 'Factuur 140697') };
+        })()`));
+        const elapsedMs = Math.round(performance.now() - loadStarted);
+        assert.ok(!rendered.error, `Phase ${phase} showed a list error.`);
+        const reply = bellijstAudit.slice(auditStart).findLast(event => event.phase === phase && event.status === 200);
+        assert.ok(reply, `Missing successful GET for phase ${phase}.`);
+        assert.equal(rendered.rows, reply.rows, `Phase ${phase} API/browser row count mismatch.`);
+        assert.equal(rendered.invoice140697, reply.invoice140697, `Phase ${phase} API/browser invoice visibility mismatch.`);
+        console.log(`Phase ${phase}: loadMs=${elapsedMs} rows=${reply.rows} zeroSaldo=${reply.zeroSaldo} invoice140697=${reply.invoice140697}`);
+        await screenshot(`bellijst-fase-${phase}.png`, '#bellijst');
+      }
+      return;
+    }
     await until('offerte worklist', () => evaluate('!!document.querySelector("section[aria-labelledby=document-werklijst] li")'));
     await screenshot('01-werklijst.png');
     await select('Documenttype', 'factuur');
@@ -197,7 +249,38 @@ async function assertTestDatabase() {
   }
 }
 
-async function main() {
+async function assertMarcTestHealth() {
+  const response = await fetch(`${marcTest}/web/test`, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000) });
+  assert.equal(response.status, 200, 'MarcTest health request failed.');
+  const smoke = await response.json();
+  assert.equal(smoke.database, 'LunaNew');
+  assert.equal(smoke.databaseConnected, true);
+}
+
+async function assertWritesOff(token, checkpoint) {
+  const envFile = 'C:\\LunaWEB - Workspace\\luna_backend\\scripts\\luna-env.local';
+  for (const [, name, value] of (await readFile(envFile, 'utf8')).matchAll(/^[ \t]*([A-Z0-9_]+_WRITES_ENABLED)[ \t]*=([^\r\n]*)/gmi)) {
+    assert.ok(/^(?:|0|false)$/i.test(value.trim()), `Expected ${name} off in luna-env.local (${checkpoint}).`);
+  }
+  const response = await fetch(`${marcTest}/web/documenten/config`, { method: 'GET', redirect: 'error',
+    signal: AbortSignal.timeout(10000), headers: { 'X-Auth-Token': token } });
+  assert.equal(response.status, 200, `Document config request failed (${checkpoint}).`);
+  const config = await response.json();
+  for (const name of ['writesEnabled', 'pakbonWritesEnabled', 'factuurWritesEnabled', 'aanmaningWritesEnabled', 'afkeurWritesEnabled']) {
+    assert.equal(config[name], false, `Expected ${name} off (${checkpoint}).`);
+  }
+  console.log(`${checkpoint}: LunaNew:4500 databaseConnected=true; document and local write flags off.`);
+}
+
+async function logout(token) {
+  const response = await fetch(`${marcTest}/web/logout`, { method: 'POST', redirect: 'error',
+    signal: AbortSignal.timeout(10000), headers: { 'X-Auth-Token': token } });
+  await response.body?.cancel();
+  assert.equal(response.status, 200, 'Could not log out the MarcTest pilot session.');
+  console.log('MarcTest pilot logout: HTTP 200.');
+}
+
+async function main(evidenceDirectory) {
   assert.equal(process.platform, 'win32', 'Run the live pilot on Windows LH-BART only.');
   assert.equal(process.env.COMPUTERNAME?.toUpperCase(), 'LH-BART');
   assert.ok(Number(process.versions.node.split('.')[0]) >= 24, 'Node.js 24+ is required.');
@@ -209,12 +292,28 @@ async function main() {
   assert.ok(edge, 'Expected Microsoft Edge on LH-BART.');
   assert.ok(existsSync(repository), 'Expected the Luna frontend checkout on LH-BART.');
   await assertTestDatabase();
-  const output = 'C:\\Users\\Marc\\docs-bewijs\\run5\\browser';
+  const bellijst = evidenceDirectory !== undefined;
+  const output = evidenceDirectory ?? 'C:\\Users\\Marc\\docs-bewijs\\run5\\browser';
   assert.ok(!existsSync(output), 'Browser evidence already exists; refusing to overwrite it.');
-  const smoke = await (await fetch(`${marcTest}/web/test`, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000) })).json();
-  assert.equal(smoke.database, 'LunaNew');
-  assert.equal(smoke.databaseConnected, true);
-  const token = process.env.LUNA_CI_AUTH_TOKEN?.trim() || loginWithPilotCredentials();
+  await assertMarcTestHealth();
+  const token = (!bellijst && process.env.LUNA_CI_AUTH_TOKEN?.trim()) || loginWithPilotCredentials();
+  try {
+    if (bellijst) await assertWritesOff(token, 'Before capture');
+    await runBrowser({ edge, repository, childEnv, output, token, bellijst });
+  } finally {
+    if (bellijst) {
+      try {
+        await assertTestDatabase();
+        await assertMarcTestHealth();
+        await assertWritesOff(token, 'After capture');
+      } finally {
+        await logout(token);
+      }
+    }
+  }
+}
+
+async function runBrowser({ edge, repository, childEnv, output, token, bellijst }) {
   await mkdir(output);
   const scratch = join(process.env.TEMP, `luna-browser-${randomUUID()}`);
   const worktree = join(scratch, 'frontend');
@@ -222,7 +321,7 @@ async function main() {
   await mkdir(scratch);
   const audit = [];
   const browserKey = randomBytes(32).toString('hex');
-  const proxy = createGetOnlyProxy(marcTest, token, browserKey, audit);
+  const proxy = createGetOnlyProxy(marcTest, token, browserKey, audit, bellijst ? bellijstRoutes : allowed);
   const gitOptions = { cwd: repository, env: childEnv, stdio: 'inherit' };
   const children = [];
   let checkedOut = false;
@@ -236,6 +335,7 @@ async function main() {
     const reserve = createServer();
     const port = await listen(reserve);
     await new Promise(done => reserve.close(done));
+    assert.ok(port !== 3000 && port !== 8080, 'Expected a separate frontend port.');
     const origin = `http://127.0.0.1:${port}`;
     const next = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '--hostname', '127.0.0.1', '--port', String(port)],
       { cwd: worktree, env: { ...childEnv, API_BASE_URL: api }, stdio: 'ignore', windowsHide: true });
@@ -247,9 +347,9 @@ async function main() {
     { env: childEnv, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
     browser.on('error', () => {});
     children.push(browser);
-    await capture({ browser, origin, browserKey, output });
+    await capture({ browser, origin, browserKey, output, bellijstAudit: bellijst ? audit : undefined });
     assert.ok(audit.every(entry => entry.method === 'GET' && entry.forwarded), 'Blocked an unexpected frontend backend request.');
-    console.log(`Captured 3 screenshots; all ${audit.length} backend requests were GET. Keep the screenshots private.`);
+    console.log(`Captured ${bellijst ? 2 : 3} screenshots in ${output}; all ${audit.length} proxied backend requests were GET. Keep the screenshots private.`);
   } finally {
     const cleanupFailures = [];
     for (const child of children.reverse()) {
@@ -276,5 +376,5 @@ async function main() {
 }
 
 if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) {
-  main().catch(error => { writeSync(2, `${error.message}\n`); process.exit(1); });
+  main(process.argv[2]).catch(error => { writeSync(2, `${error.message}\n`); process.exit(1); });
 }
