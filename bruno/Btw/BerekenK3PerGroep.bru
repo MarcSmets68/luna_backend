@@ -1,0 +1,50 @@
+meta {
+  name: BerekenK3PerGroep
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/web/btw/bereken
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "regels": [
+      { "btwKode": "3", "bedrag": 100.00, "totaalRecupel": 0 },
+      { "btwKode": "1", "bedrag": 50.00, "totaalRecupel": 0 }
+    ],
+    "swRegime": true,
+    "swPrijsRecup": false,
+    "typeKorting": "K3",
+    "documentKortingPercentage": 0,
+    "documentKortingBedrag": 15
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.totaal.regimeToegepast: eq true
+  res.body.totaal.totaalBasis: eq 120
+  res.body.totaal.totBtw: eq 19.95
+  res.body.totaal.totaalInclBtw: eq 139.95
+  res.body.groepen: length 2
+  res.body.groepen[0].btwKode: eq '1'
+  res.body.groepen[0].basis: eq 35
+  res.body.groepen[0].btwBedrag: eq 2.1
+  res.body.groepen[1].btwKode: eq '3'
+  res.body.groepen[1].basis: eq 85
+  res.body.groepen[1].btwBedrag: eq 17.85
+}
+
+docs {
+  V12 K3 without a discount article deducts €15 from each VAT group.
+}

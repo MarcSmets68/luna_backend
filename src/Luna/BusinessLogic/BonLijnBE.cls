@@ -92,6 +92,10 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         FIELD korting      AS DECIMAL   SERIALIZE-NAME "korting":u
         FIELD btwKode      AS CHARACTER SERIALIZE-NAME "btwKode":u
         FIELD bedrag       AS DECIMAL   SERIALIZE-NAME "bedrag":u
+        FIELD recupel AS DECIMAL SERIALIZE-NAME "recupel":u
+        FIELD totaalRecupel AS DECIMAL SERIALIZE-NAME "totaalRecupel":u
+        FIELD meerMin AS DECIMAL SERIALIZE-NAME "meerMin":u
+        FIELD afgehaald AS DECIMAL SERIALIZE-NAME "afgehaald":u
         FIELD levDatum     AS DATE      SERIALIZE-NAME "levDatum":u
         FIELD bestelDatum  AS DATE      SERIALIZE-NAME "bestelDatum":u
         FIELD klnr         AS INTEGER   SERIALIZE-NAME "klnr":u
@@ -152,6 +156,10 @@ CLASS Luna.BusinessLogic.BonLijnBE:
             pbTt.korting      = pbBonLijn.korting
             pbTt.btwKode      = pbBonLijn.btw-kode
             pbTt.bedrag       = pbBonLijn.bedrag
+            pbTt.recupel = pbBonLijn.recupel
+            pbTt.totaalRecupel = pbBonLijn.totaal-recupel
+            pbTt.meerMin = pbBonLijn.meer_min
+            pbTt.afgehaald = pbBonLijn.afgehaald
             pbTt.levDatum     = pbBonLijn.lev-dat
             pbTt.bestelDatum  = pbBonLijn.bestel-dat
             pbTt.klnr         = pbBonLijn.klnr

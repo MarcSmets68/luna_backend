@@ -72,6 +72,10 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         FIELD korting             AS DECIMAL   SERIALIZE-NAME "korting":u
         FIELD btwKode             AS CHARACTER SERIALIZE-NAME "btwKode":u
         FIELD bedrag              AS DECIMAL   SERIALIZE-NAME "bedrag":u
+        FIELD recupel AS DECIMAL SERIALIZE-NAME "recupel":u
+        FIELD totaalRecupel AS DECIMAL SERIALIZE-NAME "totaalRecupel":u
+        FIELD meerMin AS DECIMAL SERIALIZE-NAME "meerMin":u
+        FIELD variante AS LOGICAL SERIALIZE-NAME "variante":u
         FIELD bruto               AS DECIMAL   SERIALIZE-NAME "bruto":u
         FIELD aankoopprijs        AS DECIMAL   SERIALIZE-NAME "aankoopprijs":u
         FIELD opm                 AS CHARACTER SERIALIZE-NAME "opm":u
@@ -123,6 +127,10 @@ CLASS Luna.BusinessLogic.OfflijnBE:
             pbTt.korting             = pbOfflijn.korting
             pbTt.btwKode             = pbOfflijn.btw-kode
             pbTt.bedrag              = pbOfflijn.bedrag
+            pbTt.recupel = pbOfflijn.recupel
+            pbTt.totaalRecupel = pbOfflijn.totaal-recupel
+            pbTt.meerMin = pbOfflijn.meer_min
+            pbTt.variante = pbOfflijn.variante
             pbTt.bruto               = pbOfflijn.bruto
             pbTt.aankoopprijs        = pbOfflijn.aprijs
             pbTt.opm                 = pbOfflijn.opm
@@ -185,6 +193,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         IF poBody:Has("btwKode":u)              THEN pbOfflijn.btw-kode   = poBody:GetCharacter("btwKode":u).
         ELSE IF pbOfflijn.artnr NE cOldArtnr    THEN pbOfflijn.btw-kode   = "":u.
         IF poBody:Has("bedrag":u)               THEN pbOfflijn.bedrag     = poBody:GetDecimal("bedrag":u).
+        IF poBody:Has("recupel":u)              THEN pbOfflijn.recupel    = poBody:GetDecimal("recupel":u).
+        IF poBody:Has("totaalRecupel":u)        THEN pbOfflijn.totaal-recupel = poBody:GetDecimal("totaalRecupel":u).
+        IF poBody:Has("meerMin":u)              THEN pbOfflijn.meer_min   = poBody:GetDecimal("meerMin":u).
         IF poBody:Has("bruto":u)                THEN pbOfflijn.bruto      = poBody:GetDecimal("bruto":u).
         IF poBody:Has("aankoopprijs":u)         THEN pbOfflijn.aprijs     = poBody:GetDecimal("aankoopprijs":u).
         IF poBody:Has("opm":u)                  THEN pbOfflijn.opm        = poBody:GetCharacter("opm":u).

@@ -452,13 +452,11 @@ CLASS Luna.Web.OfferteHandler INHERITS Luna.Web.LunaWebHandler:
 
         IF iSegCount EQ 3 AND ENTRY(3, cRemainder, "/":u) EQ "omzetten-naar-order":u THEN
         DO:
-            /* POST /offerte/{offnr}/{versie}/omzetten-naar-order (Iteratie
-               D - Offerte->Order conversie). Body is not read - the
-               conversion takes no parameters. */
             ParseOffnrVersie(cRemainder, OUTPUT iOffnr, OUTPUT iVersie).
 
             oOfferteConversieService = NEW OfferteConversieBE().
-            hResult = oOfferteConversieService:OmzettenNaarOrder(iOffnr, iVersie).
+            hResult = oOfferteConversieService:OmzettenNaarOrder(iOffnr, iVersie,
+                oReqBody:Has("herprijs":u) AND oReqBody:GetLogical("herprijs":u)).
             oBody   = ResultHandleToJson(hResult).
             oItems  = oBody:GetJsonArray("resultaat":u).
 

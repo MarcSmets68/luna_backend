@@ -95,6 +95,7 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
         DEFINE BUFFER bKlant FOR klant.
         DEFINE BUFFER bSyspara FOR syspara.
         DEFINE VARIABLE cSoort               AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cKlantSoort          AS CHARACTER NO-UNDO INITIAL "*":u.
         DEFINE VARIABLE lGroep               AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lProfiel             AS LOGICAL NO-UNDO.
         DEFINE VARIABLE dKorting             AS DECIMAL NO-UNDO.
@@ -113,22 +114,17 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
         IF NOT CAN-FIND(FIRST artikel WHERE artikel.artnr EQ pcArtnr) THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 not found":u, pcArtnr), 404).
 
-        cSoort = pcSoort.
-        IF cSoort EQ "" OR cSoort EQ ? THEN
-        DO:
-            FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ piKlnr NO-ERROR.
-            IF AVAILABLE bKlant THEN
-                cSoort = IF pcTypeKorting EQ "K2":u THEN bKlant.soort2 ELSE bKlant.soort.
-            ELSE
-                cSoort = "*":u.
-        END.
+        FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ piKlnr NO-ERROR.
+        IF AVAILABLE bKlant THEN
+            cKlantSoort = IF pcTypeKorting EQ "K2":u THEN bKlant.soort2 ELSE bKlant.soort.
+        cSoort = IF pcSoort EQ "" OR pcSoort EQ ? THEN cKlantSoort ELSE pcSoort.
 
         FIND FIRST bSyspara NO-LOCK NO-ERROR.
         IF AVAILABLE bSyspara THEN
             ASSIGN lGroep = plGroep AND bSyspara.swAfzondKorting
                    lProfiel = bSyspara.swLed.
 
-        dKorting = BepaalKorting(pcArtnr, piKlnr, cSoort, pcTypeKorting, pdDocumentKorting,
+        dKorting = BepaalKorting(pcArtnr, piKlnr, cKlantSoort, pcTypeKorting, pdDocumentKorting,
             lGroep, lProfiel, plUitverkoop).
         dVerkoopprijs = BepaalVerkoopprijs(pcArtnr, (IF lGroep THEN "" ELSE cSoort), pdAantal,
             plUitverkoop, OUTPUT lNettoPrijsToegepast, OUTPUT lUitverkoopToegepast).
