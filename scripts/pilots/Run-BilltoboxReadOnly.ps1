@@ -228,8 +228,9 @@ function Test-BilltoboxSchematron([string]$InputPath, [string]$ReportDirectory, 
     $ublNs.AddNamespace('cbc', 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2')
     $buyer = '/*/cac:AccountingCustomerParty/cac:Party'
     $buyerVat = $ubl.SelectSingleNode("$buyer/cac:PartyTaxScheme[normalize-space(cac:TaxScheme/cbc:ID) = 'VAT']/cbc:CompanyID", $ublNs)
-    $missingBuyerAddress = [string]::IsNullOrWhiteSpace($buyerVat.InnerText) -and
-        -not $ubl.SelectSingleNode("$buyer/cbc:EndpointID", $ublNs)
+    $vatNumber = ([string]$buyerVat.InnerText).Trim()
+    $noSupportedBuyerVat = -not $vatNumber -or $vatNumber -match '^(?!BE)[A-Z]{2}[A-Z0-9-]*[0-9][A-Z0-9-]*$'
+    $missingBuyerAddress = $noSupportedBuyerVat -and -not $ubl.SelectSingleNode("$buyer/cbc:EndpointID", $ublNs)
     $buyerAddressRules = 'PEPPOL-EN16931-R010', 'PEPPOL-EN16931-R219', 'PEPPOL-EN16931-R150'
     foreach ($stylesheet in $Stylesheets) {
         $ruleSet = [IO.Path]::GetFileNameWithoutExtension($stylesheet)
@@ -249,7 +250,7 @@ function Test-BilltoboxSchematron([string]$InputPath, [string]$ReportDirectory, 
             $id = $finding.GetAttribute('id')
             $detail = "$document ($ruleSet): $id $($finding.InnerText.Trim())"
             if ($missingBuyerAddress -and $ruleSet -ceq 'PEPPOL-EN16931-UBL' -and $id -cin $buyerAddressRules) {
-                Write-Warning "Buyer has no VAT number; $detail"
+                Write-Warning "Buyer has no VAT number supported for EndpointID; $detail"
             } elseif ($finding.GetAttribute('flag') -ieq 'warning') {
                 Write-Warning $detail
             } else { $detail }

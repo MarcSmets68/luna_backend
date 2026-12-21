@@ -24,24 +24,25 @@ foreach ($function in $ast.EndBlock.Statements | Where-Object {
     . ([scriptblock]::Create($function.Extent.Text))
 }
 
-function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$ExtraAddress) {
-    $endpoint = if ($Number) { '<cbc:EndpointID schemeID="0208">' + $Number + '</cbc:EndpointID>' }
+function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$ExtraAddress, [string]$Country = 'BE') {
+    $endpoint = if ($Number -and $Country -eq 'BE') { '<cbc:EndpointID schemeID="0208">' + $Number + '</cbc:EndpointID>' }
     $vat = if ($Number) {
-        "<cac:PartyTaxScheme><cbc:CompanyID>BE$Number</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>"
+        "<cac:PartyTaxScheme><cbc:CompanyID>$Country$Number</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>"
     }
     $extra = if ($ExtraAddress) { "<cbc:AdditionalStreetName>$ExtraAddress</cbc:AdditionalStreetName>" }
     @"
 <cac:Accounting${Role}Party><cac:Party>$endpoint
   <cac:PartyName><cbc:Name>$Name</cbc:Name></cac:PartyName>
   <cac:PostalAddress><cbc:StreetName>Straat 1</cbc:StreetName>$extra<cbc:CityName>Mol</cbc:CityName>
-    <cbc:PostalZone>2400</cbc:PostalZone><cac:Country><cbc:IdentificationCode>BE</cbc:IdentificationCode></cac:Country>
+    <cbc:PostalZone>2400</cbc:PostalZone><cac:Country><cbc:IdentificationCode>$Country</cbc:IdentificationCode></cac:Country>
   </cac:PostalAddress>$vat
   <cac:PartyLegalEntity><cbc:RegistrationName>$Name</cbc:RegistrationName></cac:PartyLegalEntity>
 </cac:Party></cac:Accounting${Role}Party>
 "@
 }
 
-function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat, [string]$ExtraAddress) {
+function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat, [string]$ExtraAddress,
+        [switch]$DutchBuyer) {
     $id = if ($Kind -eq 'Invoice') { '2280323' } else { '2280324' }
     $type = if ($Kind -eq 'Invoice') { '380' } else { '381' }
     $due = if ($Kind -eq 'Invoice') { '<cbc:DueDate>2026-12-31</cbc:DueDate>' }
@@ -49,7 +50,8 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
     $file = if ($Kind -eq 'Invoice') { "factuur-$id.pdf" } else { "creditnota-$id.pdf" }
     $seller = New-Party 'Supplier' 'Winkel &amp; Co.' '0123456749'
     $number = if (-not $NoBuyerVat) { '0765432146' }
-    $buyer = New-Party 'Customer' 'Klant' $number $ExtraAddress
+    $buyer = if ($DutchBuyer) { New-Party 'Customer' 'Klant' '123456789B01' $ExtraAddress 'NL' }
+             else { New-Party 'Customer' 'Klant' $number $ExtraAddress }
     $taxCategory = if ($ReverseCharge) { 'AE' } else { 'S' }
     $rate = if ($ReverseCharge) { '0' } else { '21' }
     $tax = if ($ReverseCharge) { '0.00' } else { '21.00' }
@@ -96,6 +98,7 @@ $fixtures = [ordered]@{
     'reverse-charge-credit' = (New-Fixture 'CreditNote' -ReverseCharge)
     'private-invoice' = (New-Fixture 'Invoice' -NoBuyerVat)
     'private-credit' = (New-Fixture 'CreditNote' -NoBuyerVat)
+    'dutch-buyer' = (New-Fixture 'Invoice' -DutchBuyer)
 }
 $settings = [Xml.XmlReaderSettings]::new()
 $settings.ValidationType = [Xml.ValidationType]::Schema
@@ -111,6 +114,13 @@ foreach ($name in $fixtures.Keys) {
     if ($name -like 'reverse-charge-*') { $row.vat = 0; $row.gross = 100; $row.payable = 100 }
     $kind = $doc.DocumentElement.LocalName
     Assert-Amounts $doc $ns 'EUR' $kind $row
+    if ($name -eq 'dutch-buyer') {
+        $party = '/*/cac:AccountingCustomerParty/cac:Party'
+        if ($doc.SelectSingleNode("$party/cbc:EndpointID", $ns) -or
+            $doc.SelectSingleNode("$party/cac:PartyTaxScheme/cbc:CompanyID", $ns).InnerText -cne 'NL123456789B01') {
+            throw 'A Dutch VAT number must be retained as VAT and not used as a Belgian endpoint.'
+        }
+    }
     if ($name -eq 'naam1') {
         $party = '/*/cac:AccountingCustomerParty/cac:Party'
         if ($doc.SelectNodes("$party/cac:PartyName", $ns).Count -ne 1 -or
@@ -126,7 +136,7 @@ foreach ($name in $fixtures.Keys) {
         if ($_.Exception.Message -ne "VAT bases do not match line amounts for $name.") { throw }
     }
 }
-Write-Output 'PASS: Six PASOE-shaped fixtures validate as UBL 2.1; amounts reconcile and a shifted line is rejected.'
+Write-Output "PASS: $($fixtures.Count) PASOE-shaped fixtures validate as UBL 2.1; amounts reconcile and a shifted line is rejected."
 
 if ($SchematronDirectory) {
     $saxon = Join-Path $SchematronDirectory 'Saxon-HE-10.9.jar'
@@ -142,7 +152,8 @@ if ($SchematronDirectory) {
             $findings = @(Test-BilltoboxSchematron $fixturePath $evidence $JavaPath $saxon $stylesheets 3>&1)
             $fatal = @($findings | Where-Object { $_ -is [string] })
             $warnings = @($findings | Where-Object { $_ -is [Management.Automation.WarningRecord] })
-            $expected = if ($name -eq 'private-invoice') { 'R010', 'R219' } elseif ($name -eq 'private-credit') { 'R010', 'R150' }
+            $expected = if ($name -in 'private-invoice', 'dutch-buyer') { 'R010', 'R219' }
+                        elseif ($name -eq 'private-credit') { 'R010', 'R150' }
             $expectedFatal = if ($name -eq 'buyer-endpoint-regression') { 'R010', 'R219' }
             if ($warnings.Count -ne @($expected | Where-Object { $_ }).Count -or
                 $fatal.Count -ne @($expectedFatal | Where-Object { $_ }).Count) { throw "Unexpected findings for ${name}: $findings" }

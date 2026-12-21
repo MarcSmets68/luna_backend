@@ -1156,9 +1156,11 @@ als de documenten alleen voor de boekhouding bestemd zijn. Luna verstuurt niets
 naar Billtobox, klanten of Peppol.
 
 De XML gebruikt de Peppol BIS Billing 3.0-profielkenmerken en neemt de
-ondernemingsnummers op als elektronische adressen (schema `0208`). Bij een
-klant zonder btw-nummer blijft het elektronische adres weg; dit is geen
-volledig Peppol-conform document. De tweede klantnaam staat in het adres.
+Belgische ondernemingsnummers op als elektronische adressen (schema `0208`).
+Bij een klant zonder btw-nummer of met een buitenlands btw-nummer blijft
+het elektronische adres weg; dit is geen volledig Peppol-conform document.
+Een buitenlands btw-nummer blijft wel opgenomen in de btw-gegevens. De tweede
+klantnaam staat in het adres.
 
 Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
 een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,
@@ -1178,7 +1180,8 @@ met de SchXslt 2.0-pipeline `pipeline-for-svrl.xsl`.
 De pilot zoekt Java op LH-BART (of gebruik `-JavaPath`), bewaart de SVRL-rapporten
 en meldt waarschuwingen apart. Fatale regels doen de pilot falen, behalve de
 Peppol-regels voor het ontbrekende elektronische adres van een klant zonder
-btw-nummer (`R010`, `R219`, `R150`): die worden als waarschuwing getoond.
+btw-nummer of met een buitenlands btw-nummer (`R010`, `R219`, `R150`): die
+worden als waarschuwing getoond.
 Zonder Java wordt deze controle overgeslagen, niet als geslaagd gemeld.
 
 ### Factuur uit pakbon (3B)

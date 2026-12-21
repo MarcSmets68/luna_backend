@@ -40,17 +40,16 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:START-ELEMENT(pcTag).
         hXml:START-ELEMENT("cac:Party":u).
         IF pcVat NE ? AND TRIM(pcVat) NE "" THEN DO:
-            cEndpoint = CAPS(REPLACE(REPLACE(TRIM(pcVat), " ":u, "":u), ".":u, "":u)).
-            cVat = cEndpoint.
-            IF cEndpoint BEGINS "BE":u THEN cEndpoint = SUBSTRING(cEndpoint, 3).
-            IF cEndpoint NE "" THEN DO:
+            cVat = CAPS(REPLACE(REPLACE(TRIM(pcVat), " ":u, "":u), ".":u, "":u)).
+            IF LENGTH(TRIM(pcCountry)) EQ 2 AND TRIM(SUBSTRING(cVat, 1, 1), "0123456789":u) EQ "" THEN
+                cVat = CAPS(TRIM(pcCountry)) + cVat.
+            IF cVat BEGINS "BE":u AND LENGTH(cVat) GT 2 THEN DO:
+                cEndpoint = SUBSTRING(cVat, 3).
                 hXml:START-ELEMENT("cbc:EndpointID":u).
                 hXml:INSERT-ATTRIBUTE("schemeID":u, "0208":u).
                 hXml:WRITE-CHARACTERS(cEndpoint).
                 hXml:END-ELEMENT("cbc:EndpointID":u).
             END.
-            IF LENGTH(pcCountry) EQ 2 AND TRIM(SUBSTRING(cVat, 1, 1), "0123456789":u) EQ "" THEN
-                cVat = CAPS(pcCountry) + cVat.
         END.
         hXml:START-ELEMENT("cac:PartyName":u).
         TextValue("cbc:Name":u, pcName).
