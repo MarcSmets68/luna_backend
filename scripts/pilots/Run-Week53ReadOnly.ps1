@@ -108,6 +108,10 @@ foreach ($name in $branchNames) {
         $candidates = Join-Path $run 'candidates.csv'
         $candidateArgs = if ($OlderWindows) { "$window,$OlderWindows" } else { $window }
         Invoke-Pilot '53-prijs-kandidaten.p' $candidates $CandidateTimeoutSeconds $candidateArgs
+        if ($Stats) {
+            $reasonRows = @(Get-Content -LiteralPath $candidates | Where-Object { $_ -like 'PROFILE_REASON;*' })
+            Add-Content -LiteralPath $statsOutput -Encoding UTF8 -Value (@('PROFILE_REASON;profile;condition;count') + $reasonRows)
+        }
         if (-not (Select-String -LiteralPath $candidates -Pattern '^WEEK53_CANDIDATES_OK$' -Quiet)) {
             throw "Candidate selection did not finish; see $candidates"
         }

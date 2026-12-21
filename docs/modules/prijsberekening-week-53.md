@@ -14,21 +14,26 @@ classificeert hij de 2.000 recentste nummers per reeks (offerte, gewone
 bon < 5.000.000, weborder > 5.000.000) in één pass per reeks,
 met een deadline van 180 seconden voor alle profielen samen en 60 seconden
 per referentie. `candidates.csv` meldt treffers en voortgang per 250
-gelezen offertes of bonnen, met verstreken tijd. Bij meerdere passende
-profielen krijgt het laagste profielnummer voorrang; elk document wordt
-hoogstens eenmaal gekozen.
+gelezen offertes of bonnen, met verstreken tijd. Dezelfde offerte of bon
+mag meerdere profielen bewijzen als die aan elk van de criteria voldoet.
 Bij ontbrekende profielen kan Marc gericht verruimen met `-CandidateWindow`
 (maximaal 20.000) en indien nodig `-CandidateTimeoutSeconds` (maximaal 3.600).
 Met `-Stats` komt vóór de selectie `profile-stats.csv`: aantallen per
 documentkenmerk, met telkens één voorbeeldsleutel uit dezelfde vensters.
 De statistiekpilot krijgt afzonderlijk dezelfde tijdslimiet als de selectie.
+Na de selectie bevat hetzelfde bestand ook `PROFILE_REASON`-regels per
+profiel voor de door de selector getoetste documenten, inclusief oudere
+vensters. Oorzaken kunnen overlappen; `attribute-` markeert een observatie
+die een kandidaat niet uitsluit. De telling stopt per profiel na de eerste treffer.
 Met `-OlderWindows 2` zoekt de selectie ook in de twee direct voorafgaande
 vensters per reeks naar nog ontbrekende profielen 1, 2, 4 en 7–10. Dit
 zijn afzonderlijke, begrensde primaire-sleutelranges; `-Stats` beschrijft
 alleen het recente venster. Voor profiel 9 controleert de pilot daarnaast
 maximaal 2.000 open bonnen via de stempelindex als er nog geen treffer is.
-Profiel 8 vereist dat
-`syspara.swPrijsSamengesteld` aanstaat; de pilot verandert die instelling niet.
+Profiel 8 is niet toetsbaar op LunaNew TEST zolang
+`syspara.swPrijsSamengesteld` uitstaat (bevestigd in de run van 21 december).
+De selector rapporteert dan een configuratiegat en zoekt niet naar
+kandidaten voor profiel 8; hij verandert de instelling niet.
 
 Voor losse controles: voer de opdrachten op LH-BART
 uit vanuit de backend-workspace, met de bestaande testlogin. Houd de
