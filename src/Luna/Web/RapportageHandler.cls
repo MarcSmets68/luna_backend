@@ -28,6 +28,8 @@ USING Luna.BusinessLogic.VerkoopFurBE.
 USING Luna.BusinessLogic.KlantorderOverzichtBE.
 USING Luna.BusinessLogic.VervaldagbalansBE.
 USING Luna.BusinessLogic.OmzetMargeBE.
+USING Luna.BusinessLogic.ReservatiesBE.
+USING Luna.BusinessLogic.InventarisverschillenBE.
 USING Luna.BusinessLogic.RecupelAangifteBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersBE.
 USING Luna.BusinessLogic.OmzetanalyseDealersCacheService.
@@ -622,6 +624,53 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
             lMargeOpAankoop)).
     END METHOD.
 
+    METHOD PRIVATE DECIMAL NietNegatiefDecimaal(INPUT pcValue AS CHARACTER, INPUT pcNaam AS CHARACTER):
+        DEFINE VARIABLE dValue AS DECIMAL NO-UNDO.
+
+        IF pcValue EQ "":u THEN RETURN 0.
+        IF NUM-ENTRIES(pcValue, ".":u) GT 2
+            OR NOT IsDigits(REPLACE(pcValue, ".":u, "":u))
+            OR pcValue BEGINS ".":u OR SUBSTRING(pcValue, LENGTH(pcValue), 1) EQ ".":u THEN
+            UNDO, THROW NEW AppError(SUBSTITUTE("Ongeldige &1 - verwacht een niet-negatief decimaal getal.":u, pcNaam), 400).
+
+        dValue = DECIMAL(REPLACE(pcValue, ".":u, SESSION:NUMERIC-DECIMAL-POINT)) NO-ERROR.
+        IF ERROR-STATUS:NUM-MESSAGES GT 0 OR dValue EQ ? THEN
+            UNDO, THROW NEW AppError(SUBSTITUTE("Ongeldige &1 - verwacht een niet-negatief decimaal getal.":u, pcNaam), 400).
+        RETURN dValue.
+    END METHOD.
+
+    METHOD PRIVATE VOID HandleReservaties(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oService AS ReservatiesBE NO-UNDO.
+        DEFINE VARIABLE iKlnr AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iBonnr AS INTEGER NO-UNDO.
+
+        ASSIGN iKlnr = PositiefGetal(QueryParamHelper:GetQueryValue(poRequest, "klnr":u), 0, "klnr":u)
+               iBonnr = PositiefGetal(QueryParamHelper:GetQueryValue(poRequest, "bonnr":u), 0, "bonnr":u).
+        oService = NEW ReservatiesBE().
+        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oService:GetOverzicht(
+            QueryParamHelper:GetQueryValue(poRequest, "artnr":u),
+            QueryParamHelper:GetQueryValue(poRequest, "groep":u), iKlnr, iBonnr)).
+    END METHOD.
+
+    METHOD PRIVATE VOID HandleInventarisverschillen(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oService AS InventarisverschillenBE NO-UNDO.
+        DEFINE VARIABLE dMinPercAantal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dMinPercWaarde AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE lAlleenVerschillen AS LOGICAL NO-UNDO.
+
+        ASSIGN dMinPercAantal = NietNegatiefDecimaal(QueryParamHelper:GetQueryValue(poRequest, "minPercAantal":u), "minPercAantal":u)
+               dMinPercWaarde = NietNegatiefDecimaal(QueryParamHelper:GetQueryValue(poRequest, "minPercWaarde":u), "minPercWaarde":u).
+        IF NOT TryParseBool(QueryParamHelper:GetQueryValue(poRequest, "alleenVerschillen":u),
+            FALSE, OUTPUT lAlleenVerschillen) THEN
+            UNDO, THROW NEW AppError("Ongeldige alleenVerschillen - verwacht true of false.":u, 400).
+
+        oService = NEW InventarisverschillenBE().
+        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oService:GetOverzicht(
+            QueryParamHelper:GetQueryValue(poRequest, "artnr":u),
+            QueryParamHelper:GetQueryValue(poRequest, "groep":u),
+            dMinPercAantal, dMinPercWaarde, lAlleenVerschillen)).
+    END METHOD.
+
     METHOD PRIVATE VOID HandleRecupelAangifte(INPUT poRequest AS IWebRequest):
         DEFINE VARIABLE oService AS RecupelAangifteBE NO-UNDO.
         DEFINE VARIABLE dVan     AS DATE              NO-UNDO.
@@ -649,6 +698,8 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
                    open-inkoop                     -> OpenInkoopBE:GetOverzicht
                    vervaldagbalans                 -> VervaldagbalansBE:GetVervaldagbalans
                    omzet-marge                     -> OmzetMargeBE:GetOverzicht
+                   reservaties                     -> ReservatiesBE:GetOverzicht
+                   inventarisverschillen           -> InventarisverschillenBE:GetOverzicht
                    recupel-aangifte                -> RecupelAangifteBE:GetAangifte
                  Anything else -> 400.
     ------------------------------------------------------------------------------*/
@@ -668,6 +719,13 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
         IF cRemainder EQ "omzet-marge":u THEN DO:
             IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
             HandleOmzetMarge(poRequest).
+            RETURN 0.
+        END.
+
+        IF cRemainder EQ "reservaties":u OR cRemainder EQ "inventarisverschillen":u THEN DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+            IF cRemainder EQ "reservaties":u THEN HandleReservaties(poRequest).
+            ELSE HandleInventarisverschillen(poRequest).
             RETURN 0.
         END.
 
@@ -711,7 +769,7 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
         IF iSegCount NE 1 OR cRemainder NE cVerkoopFurSegment THEN
         DO:
             WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop, /rapportage/omzet-marge, /rapportage/recupel-aangifte, /rapportage/&5 or /rapportage/&6/<lijst>":u,
+                SUBSTITUTE("Unknown report /rapportage/&1 - expected /rapportage/&2, /rapportage/&3, /rapportage/&4, /rapportage/open-inkoop, /rapportage/omzet-marge, /rapportage/reservaties, /rapportage/inventarisverschillen, /rapportage/recupel-aangifte, /rapportage/&5 or /rapportage/&6/<lijst>":u,
                     cRemainder, cVerkoopFurSegment, cOmzetSegment, cOmzetSoortenSegment, cVervaldagbalansSegment,
                     cKlantorderSegment)).
             RETURN 0.

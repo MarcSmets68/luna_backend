@@ -1,0 +1,27 @@
+meta {
+  name: Inventarisverschillen lege selectie
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/inventarisverschillen?artnr=SWF-52-4-BESTAAT-NIET&minPercAantal=1.25&minPercWaarde=0.5&alleenVerschillen=true
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("De lege selectie heeft nultotalen en geen rijen", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body).to.deep.equal({"aantalLijnen":0,"totalen":{"voorraad":"0.0000000000","geteld":"0.0000000000","verschil":"0.0000000000","waardeVerschil":"0.0000000000"},"regels":[]});
+  });
+}
+
+docs {
+  {"aantalLijnen":0,"totalen":{"voorraad":"0.0000000000","geteld":"0.0000000000","verschil":"0.0000000000","waardeVerschil":"0.0000000000"},"regels":[]}
+}

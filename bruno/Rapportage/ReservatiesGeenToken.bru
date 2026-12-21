@@ -1,0 +1,20 @@
+meta {
+  name: Reservaties zonder token
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/reservaties
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+  res.body.error.code: eq 401
+}
+
+docs {
+  {"error":{"message":"Ongeldige of verlopen sessie","code":401}}
+}

@@ -1,0 +1,25 @@
+meta {
+  name: Reservaties ongeldig filter
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/reservaties?bonnr=-1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  {"error":{"message":"Ongeldige bonnr - verwacht een positief geheel getal","code":400}}
+}

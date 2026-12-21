@@ -198,6 +198,7 @@ required.
   `/web/rapportage/{report}`) to the Rapportage WebHandler. Reports include
   `verkoop-fur`, `omzetanalyse-dealers`, `vervaldagbalans`,
   [`open-inkoop`](docs/modules/open-inkoop.md), [`omzet-marge`](docs/modules/omzet-marge.md),
+  [`reservaties` and `inventarisverschillen`](docs/modules/voorraad-overzichten.md),
   [`recupel-aangifte`](docs/modules/recupel-aangifte.md) and
   [`klantorders/{lijst}`](docs/modules/klantorder-overzicht.md).
   These routes use the existing mapping; no additional handler number is needed. An unknown report is a
@@ -603,6 +604,15 @@ Lees-only implementatie van Week 52 actie 52-3 (equivalent aan LunaV12 `Lijst/Ls
   - `alleenVoorschot`: `true` / `false` (default `false`; filtert `factuur.swFactuur = TRUE`)
   - `klnr`: optioneel klantnummer (positief geheel getal; gebruikt `betaal-x2`)
 - **Exactheid**: berekent altijd live `NO-LOCK` uit `betaal` (`swBetaald = FALSE`), `factuur` en `klant`, zonder cache of rijlimiet. Creditnota's (`betaal.type = FALSE`) krijgen teken `-1` conform V12 en DB-12. Bij bronaanomalieën (ontbrekende factuur, vervaldatum, bedrag/saldo of gemengde valuta's) retourneert de respons `exactTotaal: false` met blokkerende meldingen in `waarschuwingen`.
+
+## Voorraadoverzichten (Week 52, 52-4)
+
+| Method | Path | Optionele filters |
+| --- | --- | --- |
+| GET | `/web/rapportage/reservaties` | `artnr`, `groep`, `klnr`, `bonnr` |
+| GET | `/web/rapportage/inventarisverschillen` | `artnr`, `groep`, `minPercAantal`, `minPercWaarde`, `alleenVerschillen` |
+
+Beide routes vereisen `X-Auth-Token` en lezen uitsluitend `NO-LOCK`. Zie [Voorraadoverzichten](docs/modules/voorraad-overzichten.md) voor selectie, uitvoer en V12-vergelijking.
 
 ## Artikel CRUD (`/web/artikel`)
 Full CRUD over a curated core subset of the `artikel` table (~120 fields in
