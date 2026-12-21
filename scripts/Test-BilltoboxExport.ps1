@@ -42,7 +42,7 @@ function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$Extra
 }
 
 function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat, [string]$ExtraAddress,
-        [switch]$DutchBuyer) {
+        [switch]$DutchBuyer, [switch]$NoBuyerReference) {
     $id = if ($Kind -eq 'Invoice') { '2280323' } else { '2280324' }
     $type = if ($Kind -eq 'Invoice') { '380' } else { '381' }
     $due = if ($Kind -eq 'Invoice') { '<cbc:DueDate>2026-12-31</cbc:DueDate>' }
@@ -52,6 +52,7 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
     $number = if (-not $NoBuyerVat) { '0765432146' }
     $buyer = if ($DutchBuyer) { New-Party 'Customer' 'Klant' '123456789B01' $ExtraAddress 'NL' }
              else { New-Party 'Customer' 'Klant' $number $ExtraAddress }
+    $buyerReference = if ($NoBuyerReference) { '12345' } else { 'PO-38' }
     $taxCategory = if ($ReverseCharge) { 'AE' } else { 'S' }
     $rate = if ($ReverseCharge) { '0' } else { '21' }
     $tax = if ($ReverseCharge) { '0.00' } else { '21.00' }
@@ -67,7 +68,7 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
   <cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID>
   <cbc:ID>$id</cbc:ID><cbc:IssueDate>2026-12-01</cbc:IssueDate>$due
   <cbc:${Kind}TypeCode>$type</cbc:${Kind}TypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
-  <cbc:BuyerReference>PO-38</cbc:BuyerReference>
+  <cbc:BuyerReference>$buyerReference</cbc:BuyerReference>
   <cac:AdditionalDocumentReference><cbc:ID>$file</cbc:ID><cac:Attachment>
     <cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="$file">JVBERi0xLjQKJSVFT0YK</cbc:EmbeddedDocumentBinaryObject>
   </cac:Attachment></cac:AdditionalDocumentReference>
@@ -99,6 +100,7 @@ $fixtures = [ordered]@{
     'private-invoice' = (New-Fixture 'Invoice' -NoBuyerVat)
     'private-credit' = (New-Fixture 'CreditNote' -NoBuyerVat)
     'dutch-buyer' = (New-Fixture 'Invoice' -DutchBuyer)
+    'buyer-reference-fallback' = (New-Fixture 'Invoice' -NoBuyerReference)
 }
 $settings = [Xml.XmlReaderSettings]::new()
 $settings.ValidationType = [Xml.ValidationType]::Schema
@@ -114,6 +116,11 @@ foreach ($name in $fixtures.Keys) {
     if ($name -like 'reverse-charge-*') { $row.vat = 0; $row.gross = 100; $row.payable = 100 }
     $kind = $doc.DocumentElement.LocalName
     Assert-Amounts $doc $ns 'EUR' $kind $row
+    if ($name -eq 'buyer-reference-fallback' -and (
+        $doc.SelectSingleNode('/*/cbc:BuyerReference', $ns).InnerText -cne '12345' -or
+        $doc.SelectSingleNode('/*/cac:OrderReference', $ns))) {
+        throw 'A missing buyer reference must use the customer number without an order reference.'
+    }
     if ($name -eq 'dutch-buyer') {
         $party = '/*/cac:AccountingCustomerParty/cac:Party'
         if ($doc.SelectSingleNode("$party/cbc:EndpointID", $ns) -or
@@ -146,6 +153,7 @@ if ($SchematronDirectory) {
     $null = New-Item -ItemType Directory -Path $evidence
     try {
         $fixtures['buyer-endpoint-regression'] = $fixtures['normal'].Replace('<cbc:EndpointID schemeID="0208">0765432146</cbc:EndpointID>', '')
+        $fixtures['buyer-reference-regression'] = $fixtures['buyer-reference-fallback'].Replace('<cbc:BuyerReference>12345</cbc:BuyerReference>', '')
         foreach ($name in $fixtures.Keys) {
             $fixturePath = Join-Path $evidence "$name.xml"
             [IO.File]::WriteAllText($fixturePath, $fixtures[$name])
@@ -155,6 +163,7 @@ if ($SchematronDirectory) {
             $expected = if ($name -in 'private-invoice', 'dutch-buyer') { 'R010', 'R219' }
                         elseif ($name -eq 'private-credit') { 'R010', 'R150' }
             $expectedFatal = if ($name -eq 'buyer-endpoint-regression') { 'R010', 'R219' }
+                             elseif ($name -eq 'buyer-reference-regression') { 'R003' }
             if ($warnings.Count -ne @($expected | Where-Object { $_ }).Count -or
                 $fatal.Count -ne @($expectedFatal | Where-Object { $_ }).Count) { throw "Unexpected findings for ${name}: $findings" }
             foreach ($rule in $expected) { if (-not ($warnings -match "$rule ")) { throw "Missing warning $rule." } }

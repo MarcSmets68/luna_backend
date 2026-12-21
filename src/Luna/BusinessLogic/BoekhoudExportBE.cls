@@ -243,7 +243,7 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         IF dRecupel NE 0 THEN
             TextValue("cbc:Note":u, SUBSTITUTE("Recupel inbegrepen in de BTW-basis: &1 &2":u, NumberText(dRecupel), cCurrency)).
         TextValue("cbc:DocumentCurrencyCode":u, cCurrency).
-        TextValue("cbc:BuyerReference":u, bFac.u-ref).
+        TextValue("cbc:BuyerReference":u, IF bFac.u-ref EQ ? OR TRIM(bFac.u-ref) EQ "" THEN STRING(bFac.klnr) ELSE bFac.u-ref).
         lcPdf = poPdf:GetLongchar("base64":u).
         Attachment((IF bFac.TYPE THEN "factuur-":u ELSE "creditnota-":u) + cNumber + ".pdf":u, lcPdf).
         Party("cac:AccountingSupplierParty":u, pcSellerName, "", pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat).

@@ -1160,7 +1160,8 @@ Belgische ondernemingsnummers op als elektronische adressen (schema `0208`).
 Bij een klant zonder btw-nummer of met een buitenlands btw-nummer blijft
 het elektronische adres weg; dit is geen volledig Peppol-conform document.
 Een buitenlands btw-nummer blijft wel opgenomen in de btw-gegevens. De tweede
-klantnaam staat in het adres.
+klantnaam staat in het adres. Als de klantreferentie ontbreekt, wordt het
+klantnummer als `BuyerReference` gebruikt.
 
 Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
 een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,
