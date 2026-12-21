@@ -1,0 +1,25 @@
+meta {
+  name: Recupel aangifte gecombineerde filters
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/recupel-aangifte?datumVan=2026-12-01&datumTot=2026-12-07&richting=storten&categorie=1.1&artnr=SWF-TEST-NIET-GEBRUIKT&land=BE
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+tests {
+  test("Gecombineerde filters worden als losse queryparameters gelezen", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.exactTotaal).to.equal(true);
+    expect(res.body.storten.regels).to.deep.equal([]);
+    expect(res.body.vorderen.regels).to.deep.equal([]);
+    expect(res.body.nettoTeStorten).to.equal("0.0000000000");
+  });
+}

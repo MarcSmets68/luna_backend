@@ -1,0 +1,62 @@
+meta {
+  name: Recupel aangifte
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/recupel-aangifte?datumVan=2026-12-01&datumTot=2026-12-07
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  const fixed = /^-?\d+\.\d{10}$/;
+  const scaled = (value) => {
+    expect(value).to.match(fixed);
+    return BigInt(value.replace(".", ""));
+  };
+  const checkSection = (section, expectedRichting) => {
+    expect(section).to.be.an("object");
+    const { categorieen, regels, totaal } = section;
+    expect(totaal.regels).to.equal(regels.length);
+    expect(scaled(totaal.aantal)).to.equal(regels.reduce((s, r) => s + scaled(r.aantal), 0n));
+    expect(scaled(totaal.recupel)).to.equal(regels.reduce((s, r) => s + scaled(r.recupel), 0n));
+    expect(categorieen.reduce((s, c) => s + c.regels, 0)).to.equal(regels.length);
+    expect(categorieen.reduce((s, c) => s + scaled(c.aantal), 0n)).to.equal(scaled(totaal.aantal));
+    expect(categorieen.reduce((s, c) => s + scaled(c.recupel), 0n)).to.equal(scaled(totaal.recupel));
+    for (const row of regels) {
+      expect(row.richting).to.equal(expectedRichting);
+      expect(row.datum >= "2026-12-01" && row.datum <= "2026-12-07").to.equal(true);
+      expect(row.creditnota).to.be.a("boolean");
+      expect(row.artnr).to.not.equal("");
+    }
+  };
+  test("GET geeft complete exacte Recupel-aangifte of blokkeert het hele resultaat", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body.exactTotaal).to.be.a("boolean");
+    const { exactTotaal, waarschuwingen, storten, vorderen, nettoTeStorten } = res.body;
+    if (!exactTotaal) {
+      expect(waarschuwingen).to.have.length.greaterThan(0);
+      expect(storten).to.equal(null);
+      expect(vorderen).to.equal(null);
+      expect(nettoTeStorten).to.equal(null);
+      return;
+    }
+    expect(waarschuwingen).to.deep.equal([]);
+    checkSection(storten, "storten");
+    checkSection(vorderen, "vorderen");
+    expect(scaled(nettoTeStorten)).to.equal(scaled(storten.totaal.recupel) - scaled(vorderen.totaal.recupel));
+  });
+}
+
+docs {
+  Recupel-aangifte (storten en vorderen) volgens V12 LstRecupelAangifte.w met exacte decimale totalen of blokkerende waarschuwing, lees-only zonder wijzigingen aan LunaNew.
+  Voorbeeld bij een lege selectie:
+  {"exactTotaal":true,"waarschuwingen":[],"munt":"","storten":{"categorieen":[],"regels":[],"totaal":{"regels":0,"aantal":"0.0000000000","recupel":"0.0000000000"}},"vorderen":{"categorieen":[],"regels":[],"totaal":{"regels":0,"aantal":"0.0000000000","recupel":"0.0000000000"}},"nettoTeStorten":"0.0000000000"}
+}

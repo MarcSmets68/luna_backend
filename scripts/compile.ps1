@@ -49,6 +49,7 @@ $checkOnly = @(
     '7-afkeur-boeken.p'
     '7-productie-etiketten-snapshot.p'
     '52-3-vervaldagbalans-check.p'
+    '52-9-recupel-aangifte-v12.p'
 )
 foreach ($name in $checkOnly) {
     $file = Join-Path (Join-Path $backendRoot 'scripts\pilots') $name
