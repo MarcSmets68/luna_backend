@@ -24,16 +24,41 @@ De statistiekpilot krijgt afzonderlijk dezelfde tijdslimiet als de selectie.
 Na de selectie bevat hetzelfde bestand ook `PROFILE_REASON`-regels per
 profiel voor de door de selector getoetste documenten, inclusief oudere
 vensters. Oorzaken kunnen overlappen; `attribute-` markeert een observatie
-die een kandidaat niet uitsluit. De telling stopt per profiel na de eerste treffer.
+die een kandidaat niet uitsluit. De telling stopt zodra een profiel niet
+meer kan verbeteren; voor profiel 10 telt de pilot alle doorzochte bonnen.
 Met `-OlderWindows 2` zoekt de selectie ook in de twee direct voorafgaande
-vensters per reeks naar nog ontbrekende profielen 1, 2, 4 en 7–10. Dit
-zijn afzonderlijke, begrensde primaire-sleutelranges; `-Stats` beschrijft
-alleen het recente venster. Voor profiel 9 controleert de pilot daarnaast
-maximaal 2.000 open bonnen via de stempelindex als er nog geen treffer is.
+vensters per reeks naar ontbrekende of betere kandidaten voor profielen
+1, 2, 4 en 7–10. Dit zijn afzonderlijke, begrensde primaire-sleutelranges.
+De algemene kenmerkenstatistiek beschrijft alleen het recente venster.
+Voor profiel 9 controleert de pilot daarnaast
+maximaal 2.000 open bonnen via de stempelindex als er nog geen open
+kandidaat met kopkorting is.
 Profiel 8 is niet toetsbaar op LunaNew TEST zolang
 `syspara.swPrijsSamengesteld` uitstaat (bevestigd in de run van 21 december).
 De selector rapporteert dan een configuratiegat en zoekt niet naar
 kandidaten voor profiel 8; hij verandert de instelling niet.
+
+- **1:** K1 met een gekoppelde bon en minstens één klantsoorttreffer.
+  Meer verschillende treffers (artikel, voorzetsel, groep) krijgen
+  voorrang. `maxKorting` wordt gerapporteerd, niet vereist.
+- **4:** K3 met een positief vast kortingsbedrag zonder kortingsartikel.
+  Twee BTW-codes hebben voorrang; bij één code meldt de pilot dat in de
+  doorzochte 4500-data geen passende kandidaat met twee codes is gevonden.
+- **7:** een exacte nettostaffel en een actieprijs geldig op de datum
+  van de offerte of bon. V12 gebruikt in `ActiePrijs.p` juist `TODAY`
+  bij het prijzen vanuit `Offerte.w` en `Bon.w`. De documentdatum is
+  hier een historische zoekdatum, geen wijziging van V12-herprijsbeleid.
+  Een offerte met gekoppelde bon heeft voorrang; zonder treffer meldt
+  de pilot dit expliciet.
+- **9:** vreemde munt of geen BTW, met een bestaande klant en een
+  niet-nul potentiële `klant.besteld`-mutatie, berekend vóór kopkorting
+  met de `Bprijs.p`-afronding. Open status en kopkorting geven elk
+  voorrang. Een gesloten bon is geen bewijs voor statusovergang of
+  daadwerkelijke mutatie van `klant.besteld`.
+- **10:** de laagste berekenbare marge onder de bonnen met twee
+  BTW-codes in de doorzochte vensters, zonder minimum- of maximumgrens.
+  De derde BTW-code blijft de afzonderlijke HTTP 400-API-test
+  (`bruno/Pricing/FormulierDerdeBtwKode.bru`).
 
 Voor losse controles: voer de opdrachten op LH-BART
 uit vanuit de backend-workspace, met de bestaande testlogin. Houd de
@@ -54,10 +79,10 @@ $env:PROPATH = "$pilot,$env:PROPATH"
 & $pro -b -p "$pilot\53-prijs-referentie.p" -param 'offnr,versie,bonnr,herprijs' @db
 ```
 
-Gebruik `0` voor een ontbrekende offerte of bon. De selectie geeft de
-eerste kandidaat per profiel en meldt ontbrekende profielen expliciet.
+Gebruik `0` voor een ontbrekende offerte of bon. De selectie geeft één
+kandidaat per profiel en meldt ontbrekende profielen expliciet.
 Controleer koppeling, isolatie, werkelijke kortingslookup en de actieve
-actie op de peildatum voordat je een kandidaat als bewijs telt. De
+actie op de documentdatum voordat je een kandidaat als bewijs telt. De
 referentie berekent regelbedragen en totalen opnieuw. Voor bonnen zoekt ze
 standaard de actuele artikelprijzen en regelkortingen op en berekent ze
 de groepssubtotalen. Voor offertes behoudt de standaardstand handmatige

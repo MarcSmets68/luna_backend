@@ -5,6 +5,8 @@ DEFINE TEMP-TABLE ttKandidaat NO-UNDO
     FIELD offnr AS INTEGER
     FIELD versie AS INTEGER
     FIELD bonnr AS INTEGER
+    FIELD rangScore AS DECIMAL
+    FIELD kenmerken AS CHARACTER
     INDEX idx IS UNIQUE profiel.
 
 DEFINE TEMP-TABLE ttReden NO-UNDO
@@ -30,8 +32,13 @@ DEFINE TEMP-TABLE ttArtikel NO-UNDO
     FIELD recupel AS DECIMAL
     FIELD samengesteld AS LOGICAL
     FIELD uitverkoop AS LOGICAL
-    FIELD actie AS LOGICAL INITIAL ?
     INDEX idx IS UNIQUE artnr.
+
+DEFINE TEMP-TABLE ttActie NO-UNDO
+    FIELD artnr AS CHARACTER
+    FIELD peildatum AS DATE
+    FIELD heeftPrijs AS LOGICAL
+    INDEX idx IS UNIQUE artnr peildatum.
 
 DEFINE TEMP-TABLE ttKorting NO-UNDO
     FIELD klantSleutel AS CHARACTER
@@ -71,6 +78,7 @@ FUNCTION KlantHit RETURNS LOGICAL (INPUT pcKlant AS CHARACTER, INPUT plGroep AS 
 FUNCTION HeeftMaximum RETURNS LOGICAL (INPUT pcVoorzet AS CHARACTER) FORWARD.
 FUNCTION HeeftNetto RETURNS LOGICAL (INPUT pcArtikel AS CHARACTER, INPUT pcSoort AS CHARACTER, INPUT pdAantal AS DECIMAL) FORWARD.
 FUNCTION IsValutaOfZonderBtw RETURNS LOGICAL (INPUT pcMunt AS CHARACTER, INPUT piRegime AS INTEGER) FORWARD.
+FUNCTION HeeftActieprijs RETURNS LOGICAL (INPUT pcArtikel AS CHARACTER, INPUT pdDatum AS DATE) FORWARD.
 
 {53-prijs-venster.i}
 
@@ -84,25 +92,36 @@ END.
 EXPORT DELIMITER ";" "peildatum" dPeil "berekening" syspara.berekening "recupel" syspara.swRecupel.
 EXPORT DELIMITER ";" "profiel" "offnr" "versie" "bonnr".
 RUN ZoekOffertes(iOffMin, iOffMax, FALSE).
-RUN ZoekBonnen(iBonMin[1], iBonMax[1], FALSE).
-RUN ZoekBonnen(iBonMin[2], iBonMax[2], FALSE).
+RUN ZoekBonnen(iBonMin[1], iBonMax[1]).
+RUN ZoekBonnen(iBonMin[2], iBonMax[2]).
 DO iOudVenster = 1 TO iOuder:
     RUN ZoekOffertes(MAXIMUM(1, iOffMin - iOudVenster * iVenster),
         iOffMin - 1 - (iOudVenster - 1) * iVenster, TRUE).
     RUN ZoekBonnen(MAXIMUM(1, iBonMin[1] - iOudVenster * iVenster),
-        iBonMin[1] - 1 - (iOudVenster - 1) * iVenster, TRUE).
+        iBonMin[1] - 1 - (iOudVenster - 1) * iVenster).
     IF iBonMin[2] GT 5000001 THEN
         RUN ZoekBonnen(MAXIMUM(5000001, iBonMin[2] - iOudVenster * iVenster),
-            iBonMin[2] - 1 - (iOudVenster - 1) * iVenster, TRUE).
+            iBonMin[2] - 1 - (iOudVenster - 1) * iVenster).
 END.
 IF iOuder GT 0 AND NOT lGevonden[9] THEN RUN ZoekOpenBon.
 DO iProfiel = 1 TO 10:
     FIND FIRST ttKandidaat WHERE ttKandidaat.profiel EQ iProfiel NO-ERROR.
-    IF AVAILABLE ttKandidaat THEN
-        EXPORT DELIMITER ";" ttKandidaat.
+    IF AVAILABLE ttKandidaat THEN DO:
+        EXPORT DELIMITER ";" ttKandidaat.profiel ttKandidaat.offnr ttKandidaat.versie ttKandidaat.bonnr.
+        IF ttKandidaat.kenmerken NE "" THEN
+            PUT UNFORMATTED "WEEK53 profile " iProfiel " selected: " ttKandidaat.kenmerken SKIP.
+        IF iProfiel EQ 4 AND ttKandidaat.rangScore EQ 1 THEN DO:
+            PUT UNFORMATTED "WEEK53 profile 4 gap: two-VAT not in searched 4500 data; using single-code K3" SKIP.
+            RUN TelReden(4, "gap-two-vat-in-searched-data":u, TRUE).
+        END.
+    END.
     ELSE DO:
         EXPORT DELIMITER ";" iProfiel "GEEN KANDIDAAT".
         PUT UNFORMATTED "WEEK53 profile " iProfiel " no match in window" SKIP.
+        IF iProfiel EQ 7 THEN DO:
+            PUT UNFORMATTED "WEEK53 profile 7 gap: no exact net tier and document-date action price in searched 4500 data" SKIP.
+            RUN TelReden(7, "gap-net-tier-and-document-date-action":u, TRUE).
+        END.
     END.
 END.
 FOR EACH ttReden BY ttReden.profiel BY ttReden.kenmerk:
@@ -118,6 +137,7 @@ PROCEDURE ZoekOffertes:
     DEFINE VARIABLE iStart AS INTEGER NO-UNDO.
     DEFINE VARIABLE iType AS INTEGER NO-UNDO.
     DEFINE VARIABLE iBon AS INTEGER NO-UNDO.
+    DEFINE VARIABLE iHitSoorten AS INTEGER NO-UNDO.
     DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
     DEFINE VARIABLE cKlantnr AS CHARACTER NO-UNDO.
     DEFINE VARIABLE cBtw AS CHARACTER NO-UNDO.
@@ -141,7 +161,6 @@ PROCEDURE ZoekOffertes:
     DEFINE VARIABLE lVerkoopOverride AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lKlantOverride AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lProfielOverride AS LOGICAL NO-UNDO.
-    DEFINE VARIABLE lActieZonderPrijs AS LOGICAL NO-UNDO.
 
     iStart = ETIME.
     IF piMin GT piMax THEN RETURN.
@@ -189,7 +208,8 @@ PROCEDURE ZoekOffertes:
                cBtw = "" iBon = 0 lArt = FALSE lVoorzet = FALSE lGroep = FALSE lMax = FALSE
                lKlant = FALSE lKortArt = FALSE lK3Regel = FALSE lSub = FALSE lUitzondering = FALSE
                lRecup = FALSE lNetto = FALSE lActie = FALSE lOngeldigeBtw = FALSE
-               lVerkoopOverride = FALSE lKlantOverride = FALSE lProfielOverride = FALSE lActieZonderPrijs = FALSE.
+               lVerkoopOverride = FALSE lKlantOverride = FALSE lProfielOverride = FALSE
+               iHitSoorten = 0.
 
         FOR EACH offlijn NO-LOCK USE-INDEX offlijn-x1
             WHERE offlijn.offnr EQ offerte.offnr AND offlijn.versie EQ offerte.versie AND NOT offlijn.variante:
@@ -241,17 +261,7 @@ PROCEDURE ZoekOffertes:
                         WHEN 6 THEN IF bArtikelCache.recupel GT 0 THEN lRecup = TRUE.
                     END CASE.
                     IF lZeven THEN DO:
-                        IF NOT lActie THEN DO:
-                            IF bArtikelCache.actie EQ ? THEN
-                                bArtikelCache.actie = CAN-FIND(FIRST actie WHERE actie.artnr EQ bArtikelCache.artnr
-                                    AND actie.vdatum LE dPeil AND actie.tdatum GE dPeil
-                                    USE-INDEX actie-x1 NO-LOCK).
-                            lActie = bArtikelCache.actie.
-                            IF lActie THEN
-                                lActieZonderPrijs = NOT CAN-FIND(FIRST actie WHERE actie.artnr EQ bArtikelCache.artnr
-                                    AND actie.vdatum LE dPeil AND actie.tdatum GE dPeil AND actie.vprijs NE 0
-                                    USE-INDEX actie-x1 NO-LOCK).
-                        END.
+                        IF NOT lActie THEN lActie = HeeftActieprijs(bArtikelCache.artnr, offerte.datum).
                         IF NOT lNetto THEN
                             lNetto = HeeftNetto(bArtikelCache.artnr, offerte.soort, offlijn.aantal).
                     END.
@@ -266,14 +276,16 @@ PROCEDURE ZoekOffertes:
 
         IF lType THEN CASE iType:
             WHEN 1 THEN DO:
-                RUN TelReden(1, "missing-article-hit":u, NOT lArt).
-                RUN TelReden(1, "missing-prefix-hit":u, NOT lVoorzet).
-                RUN TelReden(1, "missing-group-hit":u, NOT lGroep).
-                RUN TelReden(1, "missing-maxKorting":u, NOT lMax).
+                RUN TelReden(1, "attribute-missing-article-hit":u, NOT lArt).
+                RUN TelReden(1, "attribute-missing-prefix-hit":u, NOT lVoorzet).
+                RUN TelReden(1, "attribute-missing-group-hit":u, NOT lGroep).
+                RUN TelReden(1, "attribute-missing-maxKorting":u, NOT lMax).
                 RUN TelReden(1, "attribute-sale-override":u, lVerkoopOverride).
                 RUN TelReden(1, "attribute-customer-override":u, lKlantOverride).
                 RUN TelReden(1, "attribute-profile-group-hit":u, lProfielOverride).
-                lType = lArt AND lVoorzet AND lGroep AND lMax.
+                iHitSoorten = (IF lArt THEN 1 ELSE 0) + (IF lVoorzet THEN 1 ELSE 0) + (IF lGroep THEN 1 ELSE 0).
+                RUN TelReden(1, "no-customer-type-hit":u, iHitSoorten EQ 0).
+                lType = iHitSoorten GT 0.
             END.
             WHEN 2 THEN DO:
                 RUN TelReden(2, "attribute-sale-override":u, lVerkoopOverride).
@@ -284,28 +296,34 @@ PROCEDURE ZoekOffertes:
                     RUN TelReden(4, "evaluated-k3":u, TRUE).
                     RUN TelReden(4, "nonpositive-fixed-discount":u, NOT (offerte.kort-bedrag GT 0)).
                     RUN TelReden(4, "discount-article-present":u, lKortArt).
-                    RUN TelReden(4, "not-two-vat-codes":u, NUM-ENTRIES(cBtw) NE 2).
+                    RUN TelReden(4, "attribute-not-two-vat-codes":u, NUM-ENTRIES(cBtw) NE 2).
+                    RUN TelReden(4, "neither-one-nor-two-vat-codes":u, NUM-ENTRIES(cBtw) LT 1 OR NUM-ENTRIES(cBtw) GT 2).
                     RUN TelReden(4, "attribute-vat-regime-not-enabled":u, NOT lBtwRegime).
                     RUN TelReden(4, "attribute-blank-vat-code":u, lOngeldigeBtw).
                 END.
-                IF plOuder OR lGevonden[3] OR NOT lK3Regel THEN
-                    ASSIGN iType = 4 lType = NOT lGevonden[4] AND offerte.kort-bedrag GT 0
-                        AND NOT lKortArt AND NUM-ENTRIES(cBtw) EQ 2.
+                IF NOT lGevonden[4] AND offerte.kort-bedrag GT 0 AND offerte.kort-bedrag NE ?
+                    AND NOT lKortArt AND NUM-ENTRIES(cBtw) GE 1 AND NUM-ENTRIES(cBtw) LE 2 THEN
+                    RUN Rangschik(4, offerte.offnr, offerte.versie, 0, NUM-ENTRIES(cBtw), 2,
+                        SUBSTITUTE("fixed-discount=&1 vat-codes=&2 vat-enabled=&3":u,
+                            offerte.kort-bedrag, cBtw, STRING(lBtwRegime))).
+                lType = NOT plOuder AND NOT lGevonden[3] AND lK3Regel.
             END.
             WHEN 5 THEN lType = lSub AND lUitzondering.
             WHEN 6 THEN lType = lRecup AND NUM-ENTRIES(cBtw) EQ 2.
         END CASE.
         IF NOT lType AND NOT lZeven THEN NEXT.
 
-        FOR EACH bonlijn NO-LOCK USE-INDEX bonlijn-x9
-            WHERE bonlijn.offnr EQ offerte.offnr AND bonlijn.versie EQ offerte.versie:
-            FIND FIRST bGekoppeldeBon NO-LOCK USE-INDEX bon-x1
-                WHERE bGekoppeldeBon.bonnr EQ bonlijn.bonnr NO-ERROR.
-            IF AVAILABLE bGekoppeldeBon THEN DO:
-                iBon = bGekoppeldeBon.bonnr.
-                IF iType EQ 6 AND lType THEN
-                    RUN TelReden(6, "attribute-linked-order-discount-differs":u, bGekoppeldeBon.korting NE offerte.korting).
-                LEAVE.
+        IF lType OR (lZeven AND lNetto AND lActie) THEN DO:
+            FOR EACH bonlijn NO-LOCK USE-INDEX bonlijn-x9
+                WHERE bonlijn.offnr EQ offerte.offnr AND bonlijn.versie EQ offerte.versie:
+                FIND FIRST bGekoppeldeBon NO-LOCK USE-INDEX bon-x1
+                    WHERE bGekoppeldeBon.bonnr EQ bonlijn.bonnr NO-ERROR.
+                IF AVAILABLE bGekoppeldeBon THEN DO:
+                    iBon = bGekoppeldeBon.bonnr.
+                    IF iType EQ 6 AND lType THEN
+                        RUN TelReden(6, "attribute-linked-order-discount-differs":u, bGekoppeldeBon.korting NE offerte.korting).
+                    LEAVE.
+                END.
             END.
         END.
         IF iType EQ 1 AND NOT lGevonden[1] THEN
@@ -313,16 +331,20 @@ PROCEDURE ZoekOffertes:
         IF lZeven THEN DO:
             RUN TelReden(7, "evaluated-quotes":u, TRUE).
             RUN TelReden(7, "missing-exact-net-price":u, NOT lNetto).
-            RUN TelReden(7, "missing-active-action":u, NOT lActie).
-            RUN TelReden(7, "missing-linked-order":u, iBon EQ 0).
+            RUN TelReden(7, "missing-document-date-action-price":u, NOT lActie).
+            RUN TelReden(7, "attribute-no-linked-order":u, lNetto AND lActie AND iBon EQ 0).
             RUN TelReden(7, "attribute-net-price-disabled":u, NOT syspara.swNettoPrijs).
-            RUN TelReden(7, "attribute-first-active-action-has-no-nonzero-price":u, lActieZonderPrijs).
         END.
-        lZeven = lZeven AND lNetto AND lActie.
-        IF lType AND (iBon NE 0 OR iType EQ 2 OR iType EQ 4 OR iType EQ 5) THEN
-            RUN Kies(iType, offerte.offnr, offerte.versie, iBon).
-        IF lZeven AND iBon NE 0 THEN
-            RUN Kies(7, offerte.offnr, offerte.versie, iBon).
+        IF lType AND (iBon NE 0 OR iType EQ 2 OR iType EQ 5) THEN DO:
+            IF iType EQ 1 THEN
+                RUN Rangschik(1, offerte.offnr, offerte.versie, iBon, iHitSoorten, 3,
+                    SUBSTITUTE("hit-kinds=&1 article=&2 prefix=&3 group=&4 maxKorting=&5":u,
+                        iHitSoorten, STRING(lArt), STRING(lVoorzet), STRING(lGroep), STRING(lMax))).
+            ELSE RUN Kies(iType, offerte.offnr, offerte.versie, iBon).
+        END.
+        IF lZeven AND lNetto AND lActie THEN
+            RUN Rangschik(7, offerte.offnr, offerte.versie, iBon, (IF iBon NE 0 THEN 2 ELSE 1), 2,
+                SUBSTITUTE("historical-action-date=&1 linked-order=&2":u, STRING(offerte.datum), iBon)).
     END.
     PUT UNFORMATTED "WEEK53 offertes done; scanned " iAantal " elapsed-ms " (ETIME - iStart) SKIP.
 END PROCEDURE.
@@ -330,13 +352,10 @@ END PROCEDURE.
 PROCEDURE ZoekBonnen:
     DEFINE INPUT PARAMETER piMin AS INTEGER NO-UNDO.
     DEFINE INPUT PARAMETER piMax AS INTEGER NO-UNDO.
-    DEFINE INPUT PARAMETER plOuder AS LOGICAL NO-UNDO.
     DEFINE VARIABLE iAantal AS INTEGER NO-UNDO.
     DEFINE VARIABLE iStart AS INTEGER NO-UNDO.
     DEFINE VARIABLE cBtw AS CHARACTER NO-UNDO.
     DEFINE VARIABLE lAcht AS LOGICAL NO-UNDO.
-    DEFINE VARIABLE lNegen AS LOGICAL NO-UNDO.
-    DEFINE VARIABLE lTien AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lSamen AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lMeer AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lDeel AS LOGICAL NO-UNDO.
@@ -346,11 +365,12 @@ PROCEDURE ZoekBonnen:
     DEFINE VARIABLE dVerkoop AS DECIMAL NO-UNDO.
     DEFINE VARIABLE lBtw AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lOngeldigeBtw AS LOGICAL NO-UNDO.
-    DEFINE VARIABLE lLaag AS LOGICAL NO-UNDO.
+    DEFINE VARIABLE dMarge AS DECIMAL NO-UNDO.
     DEFINE VARIABLE lValuta AS LOGICAL NO-UNDO.
+    DEFINE VARIABLE lNetto AS LOGICAL NO-UNDO.
+    DEFINE VARIABLE lActie AS LOGICAL NO-UNDO.
 
-    IF piMin GT piMax OR (plOuder AND lGevonden[9] AND lGevonden[10]
-        AND (lGevonden[8] OR NOT syspara.swPrijsSamengesteld)) THEN RETURN.
+    IF piMin GT piMax THEN RETURN.
     iStart = ETIME.
     PUT UNFORMATTED "WEEK53 bons start bonnr " piMin ".." piMax SKIP.
     FOR EACH bon NO-LOCK USE-INDEX bon-x1
@@ -358,23 +378,18 @@ PROCEDURE ZoekBonnen:
         iAantal = iAantal + 1.
         IF iAantal MODULO 250 EQ 0 THEN
             PUT UNFORMATTED "WEEK53 bons scanned " iAantal " last " bon.bonnr " elapsed-ms " (ETIME - iStart) SKIP.
-        IF (lGevonden[8] OR NOT syspara.swPrijsSamengesteld) AND lGevonden[9] AND lGevonden[10] THEN LEAVE.
-        ASSIGN lAcht = NOT lGevonden[8] AND syspara.swPrijsSamengesteld
-               lNegen = FALSE lTien = NOT lGevonden[10] lBtw = FALSE.
-        IF lTien THEN DO:
-            FIND FIRST bBtw NO-LOCK USE-INDEX btw-reg-x1 WHERE bBtw.kode EQ bon.btw-reg NO-ERROR.
-            IF AVAILABLE bBtw THEN lBtw = bBtw.sw1.
-        END.
+        ASSIGN lAcht = NOT lGevonden[8] AND syspara.swPrijsSamengesteld lValuta = FALSE.
+        FIND FIRST bBtw NO-LOCK USE-INDEX btw-reg-x1 WHERE bBtw.kode EQ bon.btw-reg NO-ERROR.
+        lBtw = AVAILABLE bBtw AND bBtw.sw1.
         IF NOT lGevonden[9] THEN DO:
             lValuta = IsValutaOfZonderBtw(bon.munt, bon.btw-reg).
             RUN TelReden(9, "evaluated-orders":u, TRUE).
-            RUN TelReden(9, "not-open":u, bon.stempel NE "O":u).
-            RUN TelReden(9, "no-header-discount":u, NOT (bon.korting NE 0 AND bon.korting NE ?)).
+            RUN TelReden(9, "attribute-not-open":u, bon.stempel NE "O":u).
+            RUN TelReden(9, "attribute-no-header-discount":u, NOT (bon.korting NE 0 AND bon.korting NE ?)).
             RUN TelReden(9, "no-foreign-currency-or-vat-exemption":u, NOT lValuta).
             RUN TelReden(9, "attribute-foreign-currency-not-in-munt":u,
                 bon.munt NE "" AND bon.munt NE ? AND bon.munt NE "EUR":u
                 AND NOT CAN-FIND(FIRST bMunt WHERE bMunt.kode EQ bon.munt USE-INDEX munt-x1 NO-LOCK)).
-            lNegen = bon.stempel EQ "O":u AND bon.korting NE 0 AND bon.korting NE ? AND lValuta.
         END.
         IF lAcht THEN DO:
             RUN LeesKlant(bon.klnr).
@@ -383,29 +398,38 @@ PROCEDURE ZoekBonnen:
             lAcht = bKlantCache.bestaat AND bKlantCache.kortKont GT 0.
         END.
         ASSIGN cBtw = "" lSamen = FALSE lMeer = FALSE lDeel = FALSE dBruto = 0 dKost = 0 dRecupel = 0
-               lOngeldigeBtw = FALSE.
-        IF (NOT lGevonden[8] AND syspara.swPrijsSamengesteld) OR lTien THEN DO:
-            FOR EACH bonlijn NO-LOCK USE-INDEX bonlijn-x1 WHERE bonlijn.bonnr EQ bon.bonnr:
-                IF NOT lGevonden[8] AND syspara.swPrijsSamengesteld THEN DO:
-                    ASSIGN lMeer = lMeer OR bonlijn.meer_min NE 0
-                           lDeel = lDeel OR bonlijn.afgehaald NE 0.
-                    IF NOT lSamen AND bonlijn.artnr NE "" AND bonlijn.artnr NE ? THEN DO:
-                        RUN LeesArtikel(bonlijn.artnr).
-                        IF bArtikelCache.bestaat AND bArtikelCache.samengesteld THEN lSamen = TRUE.
-                    END.
+               lOngeldigeBtw = FALSE lNetto = FALSE lActie = FALSE.
+        FOR EACH bonlijn NO-LOCK USE-INDEX bonlijn-x1 WHERE bonlijn.bonnr EQ bon.bonnr:
+            IF NOT lGevonden[8] AND syspara.swPrijsSamengesteld THEN DO:
+                ASSIGN lMeer = lMeer OR bonlijn.meer_min NE 0
+                       lDeel = lDeel OR bonlijn.afgehaald NE 0.
+                IF NOT lSamen AND bonlijn.artnr NE "" AND bonlijn.artnr NE ? THEN DO:
+                    RUN LeesArtikel(bonlijn.artnr).
+                    IF bArtikelCache.bestaat AND bArtikelCache.samengesteld THEN lSamen = TRUE.
                 END.
-                IF lTien THEN DO:
-                    IF bonlijn.bedrag + bonlijn.totaal-recupel NE 0 THEN DO:
-                        IF bonlijn.btw-kode EQ "" OR bonlijn.btw-kode EQ ? THEN lOngeldigeBtw = TRUE.
-                        ELSE RUN VoegBtw(bonlijn.btw-kode, INPUT-OUTPUT cBtw).
-                    END.
-                    dRecupel = dRecupel + bonlijn.totaal-recupel.
-                    IF bonlijn.bedrag NE 0 THEN
-                        ASSIGN dBruto = dBruto + bonlijn.bedrag
-                               dKost = dKost + ROUND(bonlijn.aantal * bonlijn.aprijs, 2).
-                END.
-                IF lSamen AND lMeer AND lDeel AND NOT lTien THEN LEAVE.
             END.
+            IF NOT lGevonden[7] AND bonlijn.artnr NE "" AND bonlijn.artnr NE ?
+                AND NOT bonlijn.subtotaal AND NOT bonlijn.kolomtitel AND NOT bonlijn.infolijn THEN DO:
+                IF NOT lNetto THEN lNetto = HeeftNetto(bonlijn.artnr,
+                    (IF bonlijn.groepnr EQ 0 THEN bon.soort ELSE ""), bonlijn.aantal).
+                IF NOT lActie THEN lActie = HeeftActieprijs(bonlijn.artnr, bon.datum).
+            END.
+            IF bonlijn.bedrag + bonlijn.totaal-recupel NE 0 THEN DO:
+                IF bonlijn.btw-kode EQ "" OR bonlijn.btw-kode EQ ? THEN lOngeldigeBtw = TRUE.
+                ELSE RUN VoegBtw(bonlijn.btw-kode, INPUT-OUTPUT cBtw).
+            END.
+            dRecupel = dRecupel + bonlijn.totaal-recupel.
+            IF bonlijn.bedrag NE 0 THEN
+                ASSIGN dBruto = dBruto + bonlijn.bedrag
+                       dKost = dKost + ROUND(bonlijn.aantal * bonlijn.aprijs, 2).
+        END.
+        IF NOT lGevonden[7] THEN DO:
+            RUN TelReden(7, "evaluated-orders":u, TRUE).
+            RUN TelReden(7, "orders-missing-exact-net-price":u, NOT lNetto).
+            RUN TelReden(7, "orders-missing-document-date-action-price":u, NOT lActie).
+            IF lNetto AND lActie THEN
+                RUN Rangschik(7, 0, 0, bon.bonnr, 1, 2,
+                    SUBSTITUTE("historical-action-date=&1 order-only":u, STRING(bon.datum))).
         END.
         dVerkoop = dBruto * (1 - bon.korting / 100) + (IF syspara.swRecupel THEN dRecupel ELSE 0).
         IF NOT lGevonden[8] AND syspara.swPrijsSamengesteld THEN DO:
@@ -413,22 +437,25 @@ PROCEDURE ZoekBonnen:
             RUN TelReden(8, "no-surcharge":u, NOT lMeer).
             RUN TelReden(8, "no-delivery":u, NOT lDeel).
         END.
-        IF lTien THEN DO:
-            lLaag = FALSE.
-            IF dVerkoop NE 0 AND dVerkoop NE ? AND dKost NE 0 AND dKost NE ? THEN
-                lLaag = (IF syspara.berekening EQ "Marge op aankoop":u THEN (dVerkoop / dKost - 1) * 100
-                         ELSE (dVerkoop - dKost) / dVerkoop * 100) LE 30.
-            RUN TelReden(10, "evaluated-orders":u, TRUE).
-            RUN TelReden(10, "not-two-vat-codes":u, NUM-ENTRIES(cBtw) NE 2).
-            RUN TelReden(10, "margin-not-calculable":u, dVerkoop EQ 0 OR dVerkoop EQ ? OR dKost EQ 0 OR dKost EQ ?).
-            RUN TelReden(10, "margin-not-low-after-two-code-check":u, NUM-ENTRIES(cBtw) EQ 2 AND NOT lLaag).
-            RUN TelReden(10, "attribute-vat-regime-not-enabled":u, NOT lBtw).
-            RUN TelReden(10, "attribute-blank-vat-code":u, lOngeldigeBtw).
+        dMarge = ?.
+        IF NUM-ENTRIES(cBtw) EQ 2 AND dVerkoop NE ? AND dKost NE ? THEN DO:
+            IF dBruto * (1 - bon.korting / 100) EQ 0 THEN dMarge = 0.
+            ELSE IF syspara.berekening EQ "Marge op aankoop":u THEN DO:
+                IF dKost NE 0 THEN dMarge = (dVerkoop / dKost - 1) * 100.
+            END.
+            ELSE IF dVerkoop NE 0 THEN dMarge = (dVerkoop - dKost) / dVerkoop * 100.
         END.
+        RUN TelReden(10, "evaluated-orders":u, TRUE).
+        RUN TelReden(10, "not-two-vat-codes":u, NUM-ENTRIES(cBtw) NE 2).
+        RUN TelReden(10, "margin-not-calculable-after-two-code-check":u, NUM-ENTRIES(cBtw) EQ 2 AND dMarge EQ ?).
+        RUN TelReden(10, "attribute-margin-above-30":u, NUM-ENTRIES(cBtw) EQ 2 AND dMarge NE ? AND dMarge GT 30).
+        RUN TelReden(10, "attribute-vat-regime-not-enabled":u, NOT lBtw).
+        RUN TelReden(10, "attribute-blank-vat-code":u, lOngeldigeBtw).
         IF lAcht AND lSamen AND lMeer AND lDeel THEN RUN Kies(8, 0, 0, bon.bonnr).
-        IF lNegen THEN RUN Kies(9, 0, 0, bon.bonnr).
-        IF lTien AND lLaag AND NUM-ENTRIES(cBtw) EQ 2 THEN
-            RUN Kies(10, 0, 0, bon.bonnr).
+        IF lValuta THEN RUN RangschikBesteld(bon.bonnr, bon.klnr, bon.munt, bon.stempel, bon.korting, dBruto).
+        IF dMarge NE ? AND NUM-ENTRIES(cBtw) EQ 2 THEN
+            RUN Rangschik(10, 0, 0, bon.bonnr, 0 - dMarge, ?,
+                SUBSTITUTE("margin=&1 vat-codes=&2":u, dMarge, cBtw)).
     END.
     PUT UNFORMATTED "WEEK53 bons done; scanned " iAantal " elapsed-ms " (ETIME - iStart) SKIP.
 END PROCEDURE.
@@ -436,6 +463,7 @@ END PROCEDURE.
 PROCEDURE ZoekOpenBon:
     DEFINE VARIABLE iGecontroleerd AS INTEGER NO-UNDO.
     DEFINE VARIABLE lValuta AS LOGICAL NO-UNDO.
+    DEFINE VARIABLE dBasis AS DECIMAL NO-UNDO.
 
     PUT UNFORMATTED "WEEK53 profile 9: checking up to 2000 open orders" SKIP.
     FOR EACH bOpenBon NO-LOCK USE-INDEX bon-x2 WHERE bOpenBon.stempel EQ "O":u:
@@ -444,11 +472,15 @@ PROCEDURE ZoekOpenBon:
             OR (bOpenBon.bonnr GE MAXIMUM(5000001, iBonMin[2] - iOuder * iVenster) AND bOpenBon.bonnr LE iBonMax[2])) THEN DO:
             lValuta = IsValutaOfZonderBtw(bOpenBon.munt, bOpenBon.btw-reg).
             RUN TelReden(9, "indexed-fallback-evaluated-open-orders":u, TRUE).
-            RUN TelReden(9, "indexed-fallback-no-header-discount":u, NOT (bOpenBon.korting NE 0 AND bOpenBon.korting NE ?)).
+            RUN TelReden(9, "attribute-indexed-fallback-no-header-discount":u, NOT (bOpenBon.korting NE 0 AND bOpenBon.korting NE ?)).
             RUN TelReden(9, "indexed-fallback-no-foreign-currency-or-vat-exemption":u, NOT lValuta).
-            IF bOpenBon.korting NE 0 AND bOpenBon.korting NE ? AND lValuta THEN DO:
-                RUN Kies(9, 0, 0, bOpenBon.bonnr).
-                LEAVE.
+            IF lValuta THEN DO:
+                dBasis = 0.
+                FOR EACH bonlijn NO-LOCK USE-INDEX bonlijn-x1 WHERE bonlijn.bonnr EQ bOpenBon.bonnr:
+                    dBasis = dBasis + bonlijn.bedrag.
+                END.
+                RUN RangschikBesteld(bOpenBon.bonnr, bOpenBon.klnr, bOpenBon.munt, bOpenBon.stempel, bOpenBon.korting, dBasis).
+                IF lGevonden[9] THEN LEAVE.
             END.
         END.
         IF iGecontroleerd GE 2000 THEN LEAVE.
@@ -456,11 +488,47 @@ PROCEDURE ZoekOpenBon:
     PUT UNFORMATTED "WEEK53 profile 9: checked " iGecontroleerd " open orders" SKIP.
 END PROCEDURE.
 
+PROCEDURE RangschikBesteld:
+    DEFINE INPUT PARAMETER piBonnr AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER piKlant AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER pcMunt AS CHARACTER NO-UNDO.
+    DEFINE INPUT PARAMETER pcStempel AS CHARACTER NO-UNDO.
+    DEFINE INPUT PARAMETER pdKorting AS DECIMAL NO-UNDO.
+    DEFINE INPUT PARAMETER pdBasis AS DECIMAL NO-UNDO.
+    DEFINE VARIABLE dMutatie AS DECIMAL NO-UNDO INITIAL ?.
+    DEFINE VARIABLE iScore AS INTEGER NO-UNDO.
+
+    RUN LeesKlant(piKlant).
+    FIND FIRST bMunt NO-LOCK USE-INDEX munt-x1 WHERE bMunt.kode EQ pcMunt NO-ERROR.
+    IF AVAILABLE bMunt AND pdBasis NE ? THEN
+        dMutatie = ROUND(pdBasis * bMunt.koers, bMunt.afrond).
+    RUN TelReden(9, "no-customer-for-besteld":u, NOT bKlantCache.bestaat).
+    RUN TelReden(9, "no-convertible-besteld-change":u, dMutatie EQ ? OR dMutatie EQ 0).
+    IF NOT bKlantCache.bestaat OR dMutatie EQ ? OR dMutatie EQ 0 THEN RETURN.
+    iScore = (IF pcStempel EQ "O":u THEN 1 ELSE 0) + (IF pdKorting NE 0 AND pdKorting NE ? THEN 1 ELSE 0).
+    RUN Rangschik(9, 0, 0, piBonnr, iScore, 2,
+        SUBSTITUTE("status=&1 header-discount=&2 currency=&3 potential-besteld-change=&4":u,
+            STRING(pcStempel), STRING(pdKorting), pcMunt, dMutatie)).
+END PROCEDURE.
+
 FUNCTION IsValutaOfZonderBtw RETURNS LOGICAL (INPUT pcMunt AS CHARACTER, INPUT piRegime AS INTEGER):
     DEFINE BUFFER bRegime FOR btw-regime.
     FIND FIRST bRegime NO-LOCK USE-INDEX btw-reg-x1 WHERE bRegime.kode EQ piRegime NO-ERROR.
     IF AVAILABLE bRegime AND bRegime.sw1 EQ FALSE THEN RETURN TRUE.
     RETURN pcMunt NE "" AND pcMunt NE ? AND pcMunt NE "EUR":u.
+END FUNCTION.
+
+FUNCTION HeeftActieprijs RETURNS LOGICAL (INPUT pcArtikel AS CHARACTER, INPUT pdDatum AS DATE):
+    IF pdDatum EQ ? THEN RETURN FALSE.
+    FIND ttActie WHERE ttActie.artnr EQ pcArtikel AND ttActie.peildatum EQ pdDatum NO-ERROR.
+    IF NOT AVAILABLE ttActie THEN DO:
+        CREATE ttActie.
+        ASSIGN ttActie.artnr = pcArtikel ttActie.peildatum = pdDatum.
+        FIND FIRST actie NO-LOCK USE-INDEX actie-x1 WHERE actie.artnr EQ pcArtikel
+            AND actie.vdatum LE pdDatum AND actie.tdatum GE pdDatum NO-ERROR.
+        ttActie.heeftPrijs = AVAILABLE actie AND actie.vprijs NE 0 AND actie.vprijs NE ?.
+    END.
+    RETURN ttActie.heeftPrijs.
 END FUNCTION.
 
 PROCEDURE LeesKlant:
@@ -553,12 +621,30 @@ PROCEDURE Kies:
     DEFINE INPUT PARAMETER piOffnr AS INTEGER NO-UNDO.
     DEFINE INPUT PARAMETER piVersie AS INTEGER NO-UNDO.
     DEFINE INPUT PARAMETER piBonnr AS INTEGER NO-UNDO.
-    IF CAN-FIND(FIRST ttKandidaat WHERE ttKandidaat.profiel EQ piProfiel) THEN RETURN.
-    CREATE ttKandidaat.
-    ASSIGN ttKandidaat.profiel = piProfiel ttKandidaat.offnr = piOffnr
-        ttKandidaat.versie = piVersie ttKandidaat.bonnr = piBonnr
-        lGevonden[piProfiel] = TRUE.
-    PUT UNFORMATTED "WEEK53 profile " piProfiel " found" SKIP.
+    RUN Rangschik(piProfiel, piOffnr, piVersie, piBonnr, 0, 0, "").
+END PROCEDURE.
+
+PROCEDURE Rangschik:
+    DEFINE INPUT PARAMETER piProfiel AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER piOffnr AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER piVersie AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER piBonnr AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER pdScore AS DECIMAL NO-UNDO.
+    DEFINE INPUT PARAMETER pdMaximum AS DECIMAL NO-UNDO.
+    DEFINE INPUT PARAMETER pcKenmerken AS CHARACTER NO-UNDO.
+    FIND ttKandidaat WHERE ttKandidaat.profiel EQ piProfiel NO-ERROR.
+    IF AVAILABLE ttKandidaat THEN DO:
+        IF pdScore LE ttKandidaat.rangScore THEN RETURN.
+        PUT UNFORMATTED "WEEK53 profile " piProfiel " improved" SKIP.
+    END.
+    ELSE DO:
+        CREATE ttKandidaat.
+        ttKandidaat.profiel = piProfiel.
+        PUT UNFORMATTED "WEEK53 profile " piProfiel " found" SKIP.
+    END.
+    ASSIGN ttKandidaat.offnr = piOffnr ttKandidaat.versie = piVersie ttKandidaat.bonnr = piBonnr
+        ttKandidaat.rangScore = pdScore ttKandidaat.kenmerken = pcKenmerken
+        lGevonden[piProfiel] = pdMaximum NE ? AND pdScore GE pdMaximum.
 END PROCEDURE.
 
 PROCEDURE TelReden:
