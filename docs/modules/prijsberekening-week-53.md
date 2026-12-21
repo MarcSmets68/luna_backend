@@ -5,8 +5,9 @@ LH-BART volstaat `powershell.exe -NoProfile -File <pad>\Run-Week53ReadOnly.ps1`.
 Optioneel wijst `-Repository` naar de clone. De runner maakt twee nieuwe
 worktrees, compileert beide zonder herstart en bewaart revisies, logs en
 de 4500-pilotuitvoer onder `week53-output` naast het script.
-Voeg `-PilotsOnly` toe om de compile-stap over te slaan en uitsluitend
-de read-only pilots uit een nieuwe worktree van de form-branch te draaien.
+Voeg `-PilotsOnly` toe om alleen de form-branch te compileren en de
+read-only pilots te draaien. De pariteitspilot gebruikt de r-code uit die
+run; de article-branch wordt in deze stand niet opgehaald of gecompileerd.
 Gebruik in plaats daarvan `-CompileOnly` om alleen de form-branch te
 compileren (inclusief de pilot-syntaxcontrole), zonder de pilots uit te voeren.
 De runner doet eerst een korte read-only 4500-probe (15 seconden). Daarna
@@ -16,7 +17,8 @@ met een deadline van 180 seconden voor alle profielen samen en 60 seconden
 per referentie. `candidates.csv` meldt treffers en voortgang per 250
 gelezen offertes of bonnen, met verstreken tijd. Dezelfde offerte of bon
 mag meerdere profielen bewijzen als die aan elk van de criteria voldoet.
-Na elke referentie vergelijkt `53-prijs-pariteit.p` de CSV met
+Na elke referentie zet `53-prijs-pariteit-start.p` de verse form-build
+vooraan op de ABL-`PROPATH` en vergelijkt `53-prijs-pariteit.p` de CSV met
 `FormPricingBE:Calculate` uit de opgehaalde branch, ook in `-PilotsOnly`.
 Elke vergelijking heeft 60 seconden. De pilot gebruikt herprijsinvoer
 op basis van de documentregels (niet de berekende referentieprijzen) en
@@ -88,10 +90,12 @@ $env:PROPATH = "$pilot,$env:PROPATH"
 & $pro -b -p "$pilot\53-prijs-referentie.p" -param 'offnr,versie,bonnr' @db
 # Voor een offerte met opnieuw op te zoeken artikelprijzen:
 & $pro -b -p "$pilot\53-prijs-referentie.p" -param 'offnr,versie,bonnr,herprijs' @db
-# Vergelijk dezelfde herprijsreferentie via de branchbron, niet via MarcTest.
-$env:PROPATH = "$pilot,$(Resolve-Path .\src),$dlc\tty"
+# Vergelijk dezelfde herprijsreferentie via de zojuist gecompileerde branch.
+$env:DLC = $dlc
+$env:WEEK53_FORM_BUILD = (Resolve-Path .\build).Path
+$env:WEEK53_PILOTS = $pilot
 $env:WEEK53_REFERENCE = 'C:\pad\naar\reference-1.csv'
-& $pro -b -p "$pilot\53-prijs-pariteit.p" -param '1,offnr,versie,bonnr' @db
+& $pro -b -p "$pilot\53-prijs-pariteit-start.p" -param '1,offnr,versie,bonnr' @db
 ```
 
 Gebruik `0` voor een ontbrekende offerte of bon. De selectie geeft één

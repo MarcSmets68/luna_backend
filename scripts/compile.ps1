@@ -51,6 +51,7 @@ $checkOnly = @(
     '52-3-vervaldagbalans-check.p'
     '52-9-recupel-aangifte-v12.p'
     '53-prijs-kandidaten.p'
+    '53-prijs-pariteit-start.p'
     '53-prijs-pariteit.p'
     '53-prijs-probe.p'
     '53-prijs-profielstats.p'

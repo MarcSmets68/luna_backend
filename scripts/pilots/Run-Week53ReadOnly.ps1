@@ -39,6 +39,10 @@ function Invoke-Pilot([string]$Name, [string]$Output, [int]$TimeoutSeconds, [str
     if ($Fixture) { $start.Arguments += ' -param "{0}"' -f $Fixture }
     $start.EnvironmentVariables['DLC'] = $dlc
     $start.EnvironmentVariables['PROPATH'] = "$pilots,$(Join-Path $tree 'src'),$(Join-Path $dlc 'tty')"
+    if ($Name -eq '53-prijs-pariteit-start.p') {
+        $start.EnvironmentVariables['WEEK53_FORM_BUILD'] = $build
+        $start.EnvironmentVariables['WEEK53_PILOTS'] = $pilots
+    }
     if ($Reference) { $start.EnvironmentVariables['WEEK53_REFERENCE'] = $Reference }
     $start.WorkingDirectory = $pilots
     $start.UseShellExecute = $false
@@ -74,6 +78,7 @@ $branchNames = if ($PilotsOnly -or $CompileOnly) { 'form' } else { $branches.Key
 foreach ($name in $branchNames) {
     $branch = $branches[$name]
     $tree = Join-Path $run $name
+    $build = Join-Path $run "$name-build"
     $compileLog = Join-Path $run "$name-compile.txt"
     $created = $false
     try {
@@ -83,15 +88,19 @@ foreach ($name in $branchNames) {
         $revision | Set-Content -LiteralPath (Join-Path $run "$name-revision.txt")
         Invoke-Git worktree add --detach $tree $revision
         $created = $true
-        if (-not $PilotsOnly) {
-            # compile.ps1 may call exit on failure; isolate it from this runner.
-            & powershell.exe -NoProfile -File (Join-Path $tree 'scripts\compile.ps1') -BackendRoot $tree -TempDirectory $scratch *> $compileLog
-            if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $compileLog -Pattern 'Compiled [1-9][0-9]* file\(s\), 0 error\(s\)\.' -Quiet)) {
-                throw "Compile failed or did not report zero errors; see $compileLog"
-            }
-            Move-Item -LiteralPath (Join-Path $tree 'build') -Destination (Join-Path $run "$name-build")
+        # compile.ps1 may call exit on failure; isolate it from this runner.
+        & powershell.exe -NoProfile -File (Join-Path $tree 'scripts\compile.ps1') -BackendRoot $tree -TempDirectory $scratch *> $compileLog
+        if ($LASTEXITCODE -ne 0 -or -not (Select-String -LiteralPath $compileLog -Pattern 'Compiled [1-9][0-9]* file\(s\), 0 error\(s\)\.' -Quiet)) {
+            throw "Compile failed or did not report zero errors; see $compileLog"
         }
+        Move-Item -LiteralPath (Join-Path $tree 'build') -Destination $build
         if ($CompileOnly -or $name -ne 'form') { continue }
+        foreach ($class in @('FormPricingBE', 'PricingEngineBE', 'BtwBerekeningBE')) {
+            $rcode = Join-Path $build "Luna/BusinessLogic/$class.r"
+            if (-not (Test-Path -LiteralPath $rcode -PathType Leaf)) {
+                throw "Fetched form revision $revision did not produce $rcode; see $compileLog"
+            }
+        }
         $pilots = Join-Path $tree 'scripts\pilots'
         $probe = Join-Path $run 'connectivity.txt'
         Invoke-Pilot '53-prijs-probe.p' $probe 15
@@ -129,7 +138,7 @@ foreach ($name in $branchNames) {
             } catch { $failures += $_.Exception.Message; continue }
             try {
                 $parity = Join-Path $run "parity-$profile.csv"
-                Invoke-Pilot '53-prijs-pariteit.p' $parity 60 "$profile,$offnr,$versie,$bonnr" $reference
+                Invoke-Pilot '53-prijs-pariteit-start.p' $parity 60 "$profile,$offnr,$versie,$bonnr" $reference
                 $summary = Select-String -LiteralPath $parity -Pattern "^PARITY $profile (OK 0|DIFF [1-9][0-9]*)$"
                 if (-not $summary) { throw "Parity did not finish for profile $profile; see $parity" }
                 Write-Host $summary.Line
@@ -138,7 +147,7 @@ foreach ($name in $branchNames) {
         }
         try {
             $action = Join-Path $run 'parity-11.csv'
-            Invoke-Pilot '53-prijs-pariteit.p' $action 60 '11,0,0,0'
+            Invoke-Pilot '53-prijs-pariteit-start.p' $action 60 '11,0,0,0'
             $summary = Select-String -LiteralPath $action -Pattern '^(PARITY 11 (OK 0|DIFF [1-9][0-9]*)|WEEK53_ACTION_GAP)$'
             if (-not $summary) { throw "Action check did not finish; see $action" }
             Write-Host $summary.Line
