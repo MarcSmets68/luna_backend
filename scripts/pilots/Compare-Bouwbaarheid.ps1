@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $baseUrl = 'http://127.0.0.1:8080/web'
-$cases = @(Get-Content -LiteralPath $FixtureJson -Raw -Encoding UTF8 | ConvertFrom-Json)
+$cases = @((Get-Content -LiteralPath $FixtureJson -Raw -Encoding UTF8 | ConvertFrom-Json) | ForEach-Object { $_ })
 $cases = @($cases | Where-Object { $null -ne $_ })
 $requiredKinds = @('ordinary', 'empty', 'unused', 'sikta', 'fur')
 $missing = @($requiredKinds | Where-Object { $_ -notin $cases.kind })
@@ -35,8 +35,9 @@ try {
 
     foreach ($case in $cases) {
         $encoded = [Uri]::EscapeDataString($case.artnr)
-        $actual = Invoke-RestMethod -Uri "$baseUrl/artikel?mode=beschikbaarheid&artnr=$encoded" -Headers $headers `
+        $response = Invoke-WebRequest -UseBasicParsing -Uri "$baseUrl/artikel?mode=beschikbaarheid&artnr=$encoded" -Headers $headers `
             -MaximumRedirection 0 -TimeoutSec 20
+        $actual = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json
         $ratios = @($case.lines | Where-Object { $null -ne $_.ratio })
         $expectedParts = @($ratios | ForEach-Object {
             "$($_.artnr)|$($_.norm)|$($_.vrij)|$($_.ratio)|$($_.ratio -eq $case.rawMinimum -and $null -ne $case.expectedWeb -and ($case.siktaUitzonderingToegepast -or $case.rawMinimum -lt 99999999))"

@@ -53,7 +53,10 @@
    feature-worktree. Maak een bytegetrouwe back-up van MarcTest's main-build
    en gebruik de huidige main-versie van `scripts/RestartMarcDev.ps1 -BuildPath X`
    om naar de feature-build te gaan. Wacht op `/web/test` met
-   `databaseConnected:true`.
+   `databaseConnected:true`. Elke merge naar `main` triggert een CI-redeploy
+   van MarcTest. Die kan de feature-build overschrijven of botsen met
+   `RestartMarcDev` (`tcman` exit 36). Wacht dan tot CI klaar is, controleer
+   welke build actief was tijdens de meting en herhaal de check zo nodig.
 5. Voer kort na de V12-meting de GET-vergelijking uit, zonder voorraad te boeken:
 
    ```powershell
@@ -67,9 +70,11 @@
 6. Render de branch-frontend tegen dezelfde MarcTest-backend en sla de
    echte artikelpagina's op als screenshots, minstens gewone samenstelling
    en Sikta Spot. Meld af in de browser. De vergelijkingsscript-sessie wordt
-   apart afgemeld in `finally`. Herstel de opgeslagen main-build ook bij
-   fouten, start MarcTest opnieuw en controleer `databaseConnected:true`.
-   Geef het herstartslot vrij. Open pas daarna beide PR's, backend eerst.
+   apart afgemeld in `finally`. Herstel ook bij fouten de nieuwste
+   `origin/main`: gebruik de back-up alleen als die nog bij de nieuwste
+   commit hoort. Controleer de actieve commit en `databaseConnected:true`,
+   en meld meteen de commit en dat het herstartslot vrij is. Open pas
+   daarna beide PR's, backend eerst.
 
 Voor ordergebonden gevallen uit §6 zoekt de batch bestaande
 `bonnr/lijnnr/groepnr/subgroepnr`-kandidaten met NO-LOCK en vergelijkt
