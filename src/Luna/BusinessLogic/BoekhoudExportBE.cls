@@ -139,6 +139,7 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
         DEFINE VARIABLE iCount AS INTEGER NO-UNDO.
         DEFINE VARIABLE dNet AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dLineRounding AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dPrepaid AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dBase AS DECIMAL EXTENT 2 NO-UNDO.
@@ -175,10 +176,10 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         ELSE cReason = bRegime.omschr.
         IF NOT bRegime.sw1 OR (iCount EQ 0 AND dNet EQ 0 AND bFac.tot-btw EQ 0) THEN
             ASSIGN iCount = 1 dBase[1] = dNet.
-        IF iCount EQ 0 OR ABSOLUTE(dBase[1] + dBase[2] - dNet) GT 0.01
+        dLineRounding = dNet - dBase[1] - dBase[2].
+        IF iCount EQ 0 OR ABSOLUTE(dLineRounding) GT 0.01
             OR dTax[1] + dTax[2] NE bFac.tot-btw THEN
             UNDO, THROW NEW AppError(SUBSTITUTE("Factuur/creditnota &1: BTW-bases stemmen niet overeen met de totalen.":u, cNumber), 409).
-        dBase[iCount] = dBase[iCount] + dNet - dBase[1] - dBase[2].
 
         CREATE SAX-WRITER hXml.
         hXml:ENCODING = "UTF-8":u.
@@ -220,7 +221,8 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         Amount("cbc:PayableAmount":u, bFac.totaal).
         hXml:END-ELEMENT("cac:LegalMonetaryTotal":u).
         DO i = 1 TO iCount:
-            WriteLine(bFac.TYPE, i, dBase[i], bFac.btw-reg, dRate[i]).
+            WriteLine(bFac.TYPE, i, dBase[i] + (IF i EQ iCount THEN dLineRounding ELSE 0),
+                      bFac.btw-reg, dRate[i]).
         END.
         hXml:END-ELEMENT(cRoot).
         hXml:END-DOCUMENT().
