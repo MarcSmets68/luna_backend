@@ -14,6 +14,12 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         FIELD aankoop AS DECIMAL
         INDEX ix IS UNIQUE groepnr.
 
+    DEFINE PRIVATE TEMP-TABLE ttGroepPrijs NO-UNDO
+        FIELD regel AS INTEGER
+        FIELD verkoop AS DECIMAL
+        FIELD aankoop AS DECIMAL
+        INDEX ix IS UNIQUE regel.
+
     METHOD PRIVATE DECIMAL Amount(INPUT poRow AS JsonObject, INPUT pcField AS CHARACTER):
         IF NOT poRow:Has(pcField) OR poRow:IsNull(pcField) THEN RETURN 0.
         RETURN poRow:GetDecimal(pcField).
@@ -205,6 +211,7 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         END.
 
         EMPTY TEMP-TABLE ttGroep.
+        EMPTY TEMP-TABLE ttGroepPrijs.
         IF NOT lBon AND cType EQ "K4":u THEN DO i = 1 TO oRows:Length:
             oRow = oRows:GetJsonObject(i).
             iGroep = INTEGER(Amount(oRow, "groepnr":u)).
@@ -217,8 +224,26 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                 ttGroep.groepnr = iGroep.
             END.
             ASSIGN dAantal = Amount(oRow, "aantal":u)
-                   ttGroep.verkoop = ttGroep.verkoop + dAantal * Amount(oRow, "vprijs":u)
-                   ttGroep.aankoop = ttGroep.aankoop + dAantal * Amount(oRow, "aprijs":u).
+                   dPrijs = Amount(oRow, "vprijs":u)
+                   dKost = Amount(oRow, "aprijs":u)
+                   cArt = ValueOf(oRow, "artnr":u).
+            IF NOT Flag(oRow, "vastBedrag":u) THEN DO:
+                IF Flag(oRow, "prijsInclusiefBtw":u) THEN dPrijs = ROUND(dPrijs / 1.21, 2).
+                ELSE IF cArt NE "" AND Flag(oRow, "herprijs":u) THEN DO:
+                    hResult = oPrice:BerekenPrijs(cArt, iKlnr, dAantal, cType, dDocumentKort,
+                        cSoort, Flag(oRow, "groep":u), NOT oRow:Has("uitverkoop":u) OR Flag(oRow, "uitverkoop":u)).
+                    hPrice = hResult:DEFAULT-BUFFER-HANDLE.
+                    hPrice:FIND-FIRST().
+                    ASSIGN dPrijs = hPrice:BUFFER-FIELD("vprijs":u):BUFFER-VALUE
+                           dKost = hPrice:BUFFER-FIELD("aprijs":u):BUFFER-VALUE.
+                    CREATE ttGroepPrijs.
+                    ASSIGN ttGroepPrijs.regel = i
+                           ttGroepPrijs.verkoop = dPrijs
+                           ttGroepPrijs.aankoop = dKost.
+                END.
+            END.
+            ASSIGN ttGroep.verkoop = ttGroep.verkoop + dAantal * dPrijs
+                   ttGroep.aankoop = ttGroep.aankoop + dAantal * dKost.
         END.
 
         DO i = 1 TO oRows:Length:
@@ -250,7 +275,11 @@ CLASS Luna.BusinessLogic.FormPricingBE:
             ELSE IF NOT Flag(oRow, "variante":u) AND (lVastBedrag OR (NOT Flag(oRow, "infolijn":u)
                 AND NOT Flag(oRow, "kolomtitel":u) AND NOT Flag(oRow, "titel":u))) THEN
             DO:
-                IF NOT lVastBedrag AND NOT lSubtotaal AND cArt NE "" AND Flag(oRow, "herprijs":u)
+                FIND ttGroepPrijs WHERE ttGroepPrijs.regel EQ i NO-ERROR.
+                IF AVAILABLE ttGroepPrijs THEN
+                    ASSIGN dPrijs = ttGroepPrijs.verkoop
+                           dKost = ttGroepPrijs.aankoop.
+                ELSE IF NOT lVastBedrag AND NOT lSubtotaal AND cArt NE "" AND Flag(oRow, "herprijs":u)
                     AND NOT Flag(oRow, "prijsInclusiefBtw":u) THEN
                 DO:
                     hResult = oPrice:BerekenPrijs(cArt, iKlnr, dAantal, cType, dDocumentKort,
