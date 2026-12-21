@@ -1,0 +1,24 @@
+meta {
+  name: ExportMissingAuthToken401
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/web/lakproduktie/export
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: text/csv
+}
+
+assert {
+  res.status: eq 401
+  res.body.error.code: eq 401
+}
+
+docs {
+  No X-Auth-Token. The read-only guard always requires authentication.
+}

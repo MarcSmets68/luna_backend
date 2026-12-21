@@ -192,7 +192,8 @@ required.
   needed no `openedge.properties` change - it's routed to the same
   `Luna.Web.LakproductieHandler` mapping already in place for
   `GET /web/lakproduktie`, via that mount point's implicit trailing
-  wildcard (same approach as handler5/handler7 above).
+  wildcard (same approach as handler5/handler7 above). The read-only
+  [GET /web/lakproduktie/export](docs/modules/lakexport.md) uses the same mapping.
 - `handler15=Luna.Web.RapportageHandler: /rapportage` — maps
   `/web/rapportage` (and, via the implicit trailing wildcard,
   `/web/rapportage/{report}`) to the Rapportage WebHandler. Reports include
