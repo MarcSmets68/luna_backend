@@ -22,6 +22,12 @@ assert {
   res.body.hasMore: eq true
 }
 
+tests {
+  test("does not return the paid invoice before the first unpaid row", function() {
+    expect(res.getBody().items.map(row => row.nummer)).not.to.include(91000);
+  });
+}
+
 docs {
   {"items":[{"nummer":91001,"klnr":11790,"naam":"ZTEST","bedrag":98,"saldo":98,"datum":"2026-12-01","swProforma":false,"kanRegistrerenAanmaning":true}],"hasMore":true}
 }
