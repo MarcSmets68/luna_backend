@@ -57,6 +57,7 @@ CLASS Luna.BusinessLogic.KantoorplanningBE:
         DEFINE BUFFER bLijn    FOR bonlijn.
         DEFINE BUFFER bLed     FOR bon_led.
         DEFINE BUFFER bLedTek  FOR bon_led.
+        DEFINE BUFFER bOrdLijn FOR ordlijn.
         DEFINE BUFFER bArt     FOR artikel.
 
         DEFINE VARIABLE oItem              AS JsonObject NO-UNDO.
@@ -104,6 +105,13 @@ CLASS Luna.BusinessLogic.KantoorplanningBE:
                 dTekeningVerstuurd = ?
                 iOvertijdInkoop    = 0.
 
+            FOR EACH bOrdLijn NO-LOCK
+                WHERE bOrdLijn.bonnr   EQ bBon.bonnr
+                  AND bOrdLijn.stempel NE "D":u:
+                IF bOrdLijn.lev-dat NE ? AND bOrdLijn.lev-dat LT TODAY THEN
+                    iOvertijdInkoop = iOvertijdInkoop + 1.
+            END.
+
             FOR EACH bLed NO-LOCK
                 WHERE bLed.bonnr    EQ bBon.bonnr
                   AND bLed.led_lijn EQ 0:
@@ -144,7 +152,7 @@ CLASS Luna.BusinessLogic.KantoorplanningBE:
                         oItem:Add("tekeningStatus":u, cGroepTekStatus).
                         oItem:Add("tekeningAkkoord":u, lGroepTekAkkoord).
                         AddDateOrNull(oItem, "tekeningVerstuurd":u, dGroepTekVerstuurd).
-                        oItem:Add("overtijdInkoopRegels":u, 0).
+                        oItem:Add("overtijdInkoopRegels":u, iOvertijdInkoop).
                         paKlantorders:Add(oItem).
                     END.
                 END.
@@ -162,12 +170,6 @@ CLASS Luna.BusinessLogic.KantoorplanningBE:
 
             FOR EACH bLijn NO-LOCK
                 WHERE bLijn.bonnr EQ bBon.bonnr:
-
-                IF bLijn.besteld NE 0
-                   AND bLijn.stempel NE "D":u
-                   AND bLijn.lev-dat NE ?
-                   AND bLijn.lev-dat LT TODAY THEN
-                    iOvertijdInkoop = iOvertijdInkoop + 1.
 
                 IF cTekeningStatus EQ "":u AND CleanText(bLijn.productietekening) NE "":u THEN
                     cTekeningStatus = CleanText(bLijn.productietekening).
