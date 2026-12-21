@@ -440,6 +440,14 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     "A line can be at most one of subtotaal/kolomtitel/infolijn":u, 400).
 
+            IF poBody:Has("aantal":u) AND NOT offlijn.kolomtitel AND NOT offlijn.infolijn THEN DO:
+                IF NOT poBody:Has("bedrag":u) AND (offlijn.groepnr EQ 0 OR offlijn.subtotaal) THEN
+                    offlijn.bedrag = FormPricingBE:LineAmount(offlijn.aantal, offlijn.vprijs,
+                        offlijn.meer_min, offlijn.korting).
+                IF NOT poBody:Has("totaalRecupel":u) THEN
+                    offlijn.totaal-recupel = ROUND(offlijn.aantal * offlijn.recupel, 2).
+            END.
+
             FormPricingBE:RefreshOfferte(BUFFER bPricingOfferte).
             CREATE ttOfflijn.
             CopyToTt( BUFFER offlijn, BUFFER ttOfflijn ).
