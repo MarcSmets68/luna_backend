@@ -22,6 +22,13 @@ Bij ontbrekende profielen kan Marc gericht verruimen met `-CandidateWindow`
 Met `-Stats` komt vóór de selectie `profile-stats.csv`: aantallen per
 documentkenmerk, met telkens één voorbeeldsleutel uit dezelfde vensters.
 De statistiekpilot krijgt afzonderlijk dezelfde tijdslimiet als de selectie.
+Met `-OlderWindows 2` zoekt de selectie ook in de twee direct voorafgaande
+vensters per reeks naar nog ontbrekende profielen 1, 2, 4 en 7–10. Dit
+zijn afzonderlijke, begrensde primaire-sleutelranges; `-Stats` beschrijft
+alleen het recente venster. Voor profiel 9 controleert de pilot daarnaast
+maximaal 2.000 open bonnen via de stempelindex als er nog geen treffer is.
+Profiel 8 vereist dat
+`syspara.swPrijsSamengesteld` aanstaat; de pilot verandert die instelling niet.
 
 Voor losse controles: voer de opdrachten op LH-BART
 uit vanuit de backend-workspace, met de bestaande testlogin. Houd de

@@ -7,6 +7,8 @@ param(
     [switch]$Stats,
     [ValidateRange(1, 20000)]
     [int]$CandidateWindow = 2000,
+    [ValidateRange(0, 5)]
+    [int]$OlderWindows = 0,
     [ValidateRange(15, 3600)]
     [int]$CandidateTimeoutSeconds = 180
 )
@@ -104,7 +106,8 @@ foreach ($name in $branchNames) {
             }
         }
         $candidates = Join-Path $run 'candidates.csv'
-        Invoke-Pilot '53-prijs-kandidaten.p' $candidates $CandidateTimeoutSeconds $window
+        $candidateArgs = if ($OlderWindows) { "$window,$OlderWindows" } else { $window }
+        Invoke-Pilot '53-prijs-kandidaten.p' $candidates $CandidateTimeoutSeconds $candidateArgs
         if (-not (Select-String -LiteralPath $candidates -Pattern '^WEEK53_CANDIDATES_OK$' -Quiet)) {
             throw "Candidate selection did not finish; see $candidates"
         }
