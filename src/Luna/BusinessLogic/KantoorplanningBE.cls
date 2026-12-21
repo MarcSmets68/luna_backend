@@ -113,8 +113,7 @@ CLASS Luna.BusinessLogic.KantoorplanningBE:
                         dGewensteDatum = bLed.datum.
 
                     /* Emit separate requested-deadline item if in period (never merged with bon.lev-dat) */
-                    IF InBereik(bLed.datum, pdVan, pdTot)
-                       AND (bBon.lev-dat EQ ? OR bLed.datum NE bBon.lev-dat) THEN
+                    IF InBereik(bLed.datum, pdVan, pdTot) THEN
                     DO:
                         ASSIGN
                             cGroepTekStatus    = "":u

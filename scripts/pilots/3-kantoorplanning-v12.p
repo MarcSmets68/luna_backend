@@ -57,8 +57,7 @@ FOR EACH bon NO-LOCK WHERE bon.stempel NE "D":u AND (bon.stempel EQ "O":u OR bon
           AND bon_led.led_lijn EQ 0
           AND bon_led.lijnnr   EQ 30
           AND bon_led.artnr    EQ "K00":u:
-        IF bon_led.datum NE ? AND bon_led.datum GE dVan AND bon_led.datum LE dTot
-           AND (bon.lev-dat EQ ? OR bon_led.datum NE bon.lev-dat) THEN DO:
+        IF bon_led.datum NE ? AND bon_led.datum GE dVan AND bon_led.datum LE dTot THEN DO:
             oRow = NEW JsonObject().
             oRow:Add("key":u, SUBSTITUTE("klantorder|&1|&2|gewenste-deadline":u, bon.bonnr, bon_led.groepnr)).
             oRow:Add("datum":u, bon_led.datum).
