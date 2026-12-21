@@ -1137,6 +1137,27 @@ soon as it has gathered one page + 1 row. `klnr` uses the existing
 `factuur-x5`; a `naam`-only filter scans every candidate row, so combine it
 with `klnr`/`datum`/`projectnr` where possible.
 
+### Billtobox-boekhoudexport (52-6)
+
+`GET /web/factuur/boekhoudexport?van=YYYY-MM-DD&tot=YYYY-MM-DD` gebruikt de
+bestaande FactuurHandler. Beide datums zijn verplicht en inclusief. Een geldig
+`X-Auth-Token` is altijd vereist. De export bevat verkoopfacturen en creditnota's
+uit de periode, ook als ze eerder geboekt zijn, maar geen open documenten
+(`stempel = O`). De export gebruikt alleen `NO-LOCK` en wijzigt noch
+`factuur.boekhouding` noch `klant.boekhouding`.
+
+De download is een ZIP met één UBL 2.1 XML per document, telkens met de in Luna
+gegenereerde PDF ingesloten. De XML bevat boekhoudregels per btw-basis, inclusief
+Recupel; de PDF bevat de documentregels. Pak de ZIP uit en kies de XML-bestanden
+onder [Uitgaand in Billtobox](https://support.billtobox.com/en/articles/402012-how-to-import-accounts-receivable-manually).
+Controleer eerst dat [automatische verzending van XML uitstaat](https://support.billtobox.com/en/articles/402138-accounts-receivable-settings)
+als de documenten alleen voor de boekhouding bestemd zijn. Luna verstuurt niets
+naar Billtobox, klanten of Peppol.
+
+Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
+een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,
+zonder gedeeltelijke download.
+
 ### Factuur uit pakbon (3B)
 
 Alle routes gebruiken de bestaande FactuurHandler en `X-Auth-Token`.
