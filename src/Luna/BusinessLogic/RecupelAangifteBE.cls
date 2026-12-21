@@ -166,7 +166,11 @@ CLASS Luna.BusinessLogic.RecupelAangifteBE:
             NO-LOCK USE-INDEX factuur-x4:
 
             IF bFactuur.land EQ ? OR TRIM(bFactuur.land) EQ "":u THEN DO:
-                IF CAN-FIND(FIRST bLijn WHERE bLijn.facnr EQ bFactuur.facnr AND bLijn.artnr NE "":u NO-LOCK) THEN DO:
+                IF CAN-FIND(FIRST bLijn
+                    WHERE bLijn.facnr EQ bFactuur.facnr
+                      AND bLijn.artnr NE "":u
+                      AND (cArtnr EQ "":u OR bLijn.artnr BEGINS cArtnr)
+                    NO-LOCK) THEN DO:
                     AddWarning(aWarnings, SUBSTITUTE("Landcode ontbreekt op document &1.":u, bFactuur.facnr)).
                     IF aWarnings:Length GE 20 THEN LEAVE Facturen.
                 END.
@@ -227,11 +231,11 @@ CLASS Luna.BusinessLogic.RecupelAangifteBE:
                     ELSE IF bArtikel.recup-categorie EQ ? THEN
                         cWarning = SUBSTITUTE("Recupel-categorie onbekend voor artikel &1 (document &2, regel &3).":u,
                             bLijn.artnr, bFactuur.facnr, bLijn.lijnnr).
+                    ELSE IF cCategorie NE "":u AND bArtikel.recup-categorie NE cCategorie THEN
+                        NEXT.
                     ELSE IF NOT lStorten AND bArtikel.recupel EQ ? THEN
                         cWarning = SUBSTITUTE("Recupel-tarief onbekend voor artikel &1 (document &2, regel &3).":u,
                             bLijn.artnr, bFactuur.facnr, bLijn.lijnnr).
-                    ELSE IF cCategorie NE "":u AND bArtikel.recup-categorie NE cCategorie THEN
-                        NEXT.
                 END.
 
                 IF cWarning EQ "":u THEN DO:
