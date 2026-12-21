@@ -39,8 +39,15 @@ const emptySectie = {
   regels: [],
   totaal: { regels: 0, aantal: "0.0000000000", recupel: "0.0000000000" },
 };
+const exactWithSkipped = {
+  ...exact,
+  waarschuwingen: [
+    "Voorzetsel niet gevonden voor artikel blanco (document 2280077, regel 10) - artikel niet verwerkt (zoals V12).",
+    "Voorzetsel niet gevonden voor artikel REC.LAMPEN (document 2280191, regel 20) - artikel niet verwerkt (zoals V12).",
+  ],
+};
 const blocked = [
-  "Voorzetsel niet gevonden voor artikel ONB-1 (document 2280323, regel 1).",
+  "Artikel ONB-1 niet gevonden (document 2280323, regel 1).",
   "Creditnota met al negatieve bronwaarde (risico op dubbel teken, document 2280324, regel 1).",
   "Landcode ontbreekt op document 2280326.",
 ].map((warning) => ({
@@ -72,7 +79,7 @@ const server = createServer((req, res) => {
     });
   if (url.search !== "?datumVan=2026-12-01&datumTot=2026-12-07")
     return send(400, { error: { code: 400 } });
-  return send(200, [exact, ...blocked][reportRequests++]);
+  return send(200, [exact, exactWithSkipped, ...blocked][reportRequests++]);
 });
 
 server.listen(0, "127.0.0.1");
@@ -93,6 +100,7 @@ try {
     "Rapportage/RecupelAangifteGeenToken.bru",
     "Rapportage/RecupelAangifteFilters.bru",
   );
+  await run("Rapportage/RecupelAangifte.bru");
   for (const _ of blocked) await run("Rapportage/RecupelAangifte.bru");
 } finally {
   server.close();
