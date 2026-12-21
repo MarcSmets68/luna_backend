@@ -153,9 +153,10 @@ try {
     $env:API_BASE_URL = 'http://127.0.0.1:8080/web'
     $env:LUNA_TEST_TOKEN = $token
     $env:LUNA_TEST_USER_JSON = ($loginResp | ConvertTo-Json -Compress)
+    $nextBin = Join-Path $feWorktree 'node_modules\next\dist\bin\next'
     $nextLog = Join-Path $OutputDir 'next-dev.log'
     $nextErr = Join-Path $OutputDir 'next-dev.err.log'
-    $nextProc = Start-Process -FilePath 'cmd.exe' -ArgumentList "/c npx next dev --webpack -p $NextPort" -WorkingDirectory $feWorktree -RedirectStandardOutput $nextLog -RedirectStandardError $nextErr -PassThru -WindowStyle Hidden
+    $nextProc = Start-Process -FilePath 'node.exe' -ArgumentList @($nextBin, 'dev', '--webpack', '-p', "$NextPort") -WorkingDirectory $feWorktree -RedirectStandardOutput $nextLog -RedirectStandardError $nextErr -PassThru -WindowStyle Hidden
     $deadline = (Get-Date).AddSeconds(150)
     $ready = $false
     while ((Get-Date) -lt $deadline) {
