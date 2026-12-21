@@ -32,7 +32,7 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:END-ELEMENT(pcTag).
     END METHOD.
 
-    METHOD PRIVATE VOID Party(INPUT pcTag AS CHARACTER, INPUT pcName AS CHARACTER,
+    METHOD PRIVATE VOID Party(INPUT pcTag AS CHARACTER, INPUT pcName AS CHARACTER, INPUT pcName1 AS CHARACTER,
             INPUT pcStreet AS CHARACTER, INPUT pcPostcode AS CHARACTER, INPUT pcCity AS CHARACTER,
             INPUT pcCountry AS CHARACTER, INPUT pcVat AS CHARACTER):
         DEFINE VARIABLE cVat AS CHARACTER NO-UNDO.
@@ -41,6 +41,11 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:START-ELEMENT("cac:PartyName":u).
         TextValue("cbc:Name":u, pcName).
         hXml:END-ELEMENT("cac:PartyName":u).
+        IF pcName1 NE ? AND TRIM(pcName1) NE "" THEN DO:
+            hXml:START-ELEMENT("cac:PartyName":u).
+            TextValue("cbc:Name":u, pcName1).
+            hXml:END-ELEMENT("cac:PartyName":u).
+        END.
         hXml:START-ELEMENT("cac:PostalAddress":u).
         TextValue("cbc:StreetName":u, pcStreet).
         TextValue("cbc:CityName":u, pcCity).
@@ -201,8 +206,8 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         TextValue("cbc:BuyerReference":u, bFac.u-ref).
         lcPdf = poPdf:GetLongchar("base64":u).
         Attachment((IF bFac.TYPE THEN "factuur-":u ELSE "creditnota-":u) + cNumber + ".pdf":u, lcPdf).
-        Party("cac:AccountingSupplierParty":u, pcSellerName, pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat).
-        Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.adres, bFac.postnr, bFac.stad, bFac.land, bFac.btw-nr).
+        Party("cac:AccountingSupplierParty":u, pcSellerName, "", pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat).
+        Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.naam1, bFac.adres, bFac.postnr, bFac.stad, bFac.land, bFac.btw-nr).
         hXml:START-ELEMENT("cac:TaxTotal":u).
         Amount("cbc:TaxAmount":u, bFac.tot-btw).
         DO i = 1 TO iCount:
