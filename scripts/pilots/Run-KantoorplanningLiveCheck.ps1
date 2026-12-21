@@ -153,17 +153,22 @@ try {
     $env:API_BASE_URL = 'http://127.0.0.1:8080/web'
     $env:LUNA_TEST_TOKEN = $token
     $env:LUNA_TEST_USER_JSON = ($loginResp | ConvertTo-Json -Compress)
-    $nextProc = Start-Process -FilePath 'cmd.exe' -ArgumentList "/c npx next dev --webpack -p $NextPort" -WorkingDirectory $feWorktree -PassThru -WindowStyle Hidden
-    $deadline = (Get-Date).AddSeconds(60)
+    $nextLog = Join-Path $OutputDir 'next-dev.log'
+    $nextErr = Join-Path $OutputDir 'next-dev.err.log'
+    $nextProc = Start-Process -FilePath 'cmd.exe' -ArgumentList "/c npx next dev --webpack -p $NextPort" -WorkingDirectory $feWorktree -RedirectStandardOutput $nextLog -RedirectStandardError $nextErr -PassThru -WindowStyle Hidden
+    $deadline = (Get-Date).AddSeconds(150)
     $ready = $false
     while ((Get-Date) -lt $deadline) {
         try {
-            $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$NextPort/login" -UseBasicParsing -TimeoutSec 5
+            $probe = Invoke-WebRequest -Uri "http://127.0.0.1:$NextPort/login" -UseBasicParsing -TimeoutSec 10
             if ($probe.StatusCode -eq 200) { $ready = $true; break }
         } catch { }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds 750
     }
-    if (-not $ready) { throw "Next.js did not become ready on port $NextPort." }
+    if (-not $ready) {
+        $tail = if (Test-Path $nextErr) { (Get-Content $nextErr -Tail 20) -join "`n" } else { '' }
+        throw "Next.js did not become ready on port $NextPort. $tail"
+    }
 
     $chrome = @('C:\Program Files\Google\Chrome\Application\chrome.exe', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $chrome) { throw 'Chrome/Edge not found on LH-BART.' }
