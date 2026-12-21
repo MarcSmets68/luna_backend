@@ -22,6 +22,7 @@
                   scheduled cache refresh.
     Syntax      : GET  /web/lakproduktie
                   GET  /web/lakproduktie/opvolging
+                  GET  /web/lakproduktie/export
                   POST /web/lakproduktie/bestelling
     Description : Thin WebHandler only - no business logic here. All data
                   access and filtering lives in Luna.BusinessLogic.LakproductieBE
@@ -45,6 +46,9 @@
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
+USING OpenEdge.Core.Memptr.
+USING OpenEdge.Net.HTTP.HttpHeader.
+USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
 USING OpenEdge.Web.IWebRequest.
@@ -52,6 +56,7 @@ USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.LakproductieCacheService.
+USING Luna.BusinessLogic.LakproductieExportBE.
 USING Luna.BusinessLogic.LakproductieBestellingBE.
 USING Luna.BusinessLogic.LakorderOpvolgingBE.
 USING Luna.BusinessLogic.AuthGuard.
@@ -203,6 +208,30 @@ CLASS Luna.Web.LakproductieHandler INHERITS Luna.Web.LunaWebHandler:
 
     END METHOD.
 
+    METHOD PRIVATE VOID WriteExport():
+        DEFINE VARIABLE oExport   AS LakproductieExportBE NO-UNDO.
+        DEFINE VARIABLE oResponse AS WebResponse          NO-UNDO.
+        DEFINE VARIABLE oWriter   AS WebResponseWriter    NO-UNDO.
+        DEFINE VARIABLE mCsv      AS MEMPTR               NO-UNDO.
+
+        oExport = NEW LakproductieExportBE().
+        oExport:ExportCsv(OUTPUT mCsv).
+        ASSIGN
+            oResponse = NEW WebResponse()
+            oResponse:StatusCode = INTEGER(StatusCodeEnum:OK)
+            oResponse:ContentType = "text/csv; charset=iso-8859-15":u
+            oResponse:ContentLength = GET-SIZE(mCsv)
+            oResponse:Entity = NEW Memptr(mCsv).
+        oResponse:SetHeader(NEW HttpHeader("Content-Disposition":u, "attachment; filename=LakProductie.csv":u)).
+        oResponse:SetHeader(NEW HttpHeader("Cache-Control":u, "private, no-store":u)).
+        oWriter = NEW WebResponseWriter(oResponse).
+        oWriter:Open().
+        oWriter:Close().
+        FINALLY:
+            SET-SIZE(mCsv) = 0.
+        END FINALLY.
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: Default handler for the HTTP GET method. Returns the open
                  lak/anodizing overview as JSON: { "items": [ ... ] }.
@@ -219,11 +248,18 @@ CLASS Luna.Web.LakproductieHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE oCacheService AS LakproductieCacheService NO-UNDO.
         DEFINE VARIABLE oOpvolging    AS LakorderOpvolgingBE       NO-UNDO.
         DEFINE VARIABLE oBody         AS JsonObject               NO-UNDO.
+        DEFINE VARIABLE cRemainder    AS CHARACTER                NO-UNDO.
+
+        cRemainder = GetPathRemainder(poRequest).
+        IF cRemainder EQ "export":u THEN DO:
+            IF AuthGuard:CheckReadOnly(poRequest) THEN WriteExport().
+            RETURN 0.
+        END.
 
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
 
-        IF GetPathRemainder(poRequest) EQ "opvolging":u THEN DO:
+        IF cRemainder EQ "opvolging":u THEN DO:
             oOpvolging = NEW LakorderOpvolgingBE().
             oBody = oOpvolging:GetOpvolging().
         END.
@@ -262,10 +298,15 @@ CLASS Luna.Web.LakproductieHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE oLinesRes     AS JsonObject                NO-UNDO.
         DEFINE VARIABLE oOrderJson    AS JsonObject                NO-UNDO.
 
+        cRemainder = GetPathRemainder(poRequest).
+        IF cRemainder EQ "export":u THEN DO:
+            IF AuthGuard:CheckReadOnly(poRequest) THEN
+                WriteErrorResponse(INTEGER(StatusCodeEnum:MethodNotAllowed), "Gebruik GET voor de lakexport.":u).
+            RETURN 0.
+        END.
+
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
-
-        cRemainder = GetPathRemainder(poRequest).
 
         IF cRemainder NE "bestelling":u THEN
         DO:
