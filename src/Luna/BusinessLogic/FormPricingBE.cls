@@ -65,6 +65,8 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         oRequest:Add("regels":u, oRows).
         oResult = oPricing:Calculate(oRequest).
         ASSIGN pbOfferte.n-bedrag = oResult:GetDecimal("netto":u)
+               pbOfferte.tot-korting = IF pbOfferte.type-korting EQ "K5":u
+                                       THEN 0 - oResult:GetDecimal("kortingBedrag":u) ELSE 0
                pbOfferte.b-bedrag = oResult:GetDecimal("inclBtw":u)
                pbOfferte.tot-btw = oResult:GetDecimal("btw":u)
                pbOfferte.recupel-bedrag = oResult:GetDecimal("recupel":u)
