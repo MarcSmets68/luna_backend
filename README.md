@@ -1138,6 +1138,53 @@ soon as it has gathered one page + 1 row. `klnr` uses the existing
 `factuur-x5`; a `naam`-only filter scans every candidate row, so combine it
 with `klnr`/`datum`/`projectnr` where possible.
 
+### Billtobox-boekhoudexport (52-6)
+
+`GET /web/factuur/boekhoudexport?van=YYYY-MM-DD&tot=YYYY-MM-DD` gebruikt de
+bestaande FactuurHandler. Beide datums zijn verplicht en inclusief. Een geldig
+`X-Auth-Token` is altijd vereist. De export bevat verkoopfacturen en creditnota's
+uit de periode, ook als ze eerder geboekt zijn, maar geen open documenten
+(`stempel = O`). De export gebruikt alleen `NO-LOCK` en wijzigt noch
+`factuur.boekhouding` noch `klant.boekhouding`.
+
+De download is een ZIP met één UBL 2.1 XML per document, telkens met de in Luna
+gegenereerde PDF ingesloten. De XML bevat boekhoudregels per btw-basis, inclusief
+Recupel; de PDF bevat de documentregels. Pak de ZIP uit en kies de XML-bestanden
+onder [Uitgaand in Billtobox](https://support.billtobox.com/en/articles/402012-how-to-import-accounts-receivable-manually).
+Controleer eerst dat [automatische verzending van XML uitstaat](https://support.billtobox.com/en/articles/402138-accounts-receivable-settings)
+als de documenten alleen voor de boekhouding bestemd zijn. Luna verstuurt niets
+naar Billtobox, klanten of Peppol.
+
+De XML gebruikt de Peppol BIS Billing 3.0-profielkenmerken en neemt de
+Belgische ondernemingsnummers op als elektronische adressen (schema `0208`).
+Bij een klant zonder btw-nummer of met een buitenlands btw-nummer blijft
+het elektronische adres weg; dit is geen volledig Peppol-conform document.
+Een buitenlands btw-nummer blijft wel opgenomen in de btw-gegevens. De tweede
+klantnaam staat in het adres. Als de klantreferentie ontbreekt, wordt het
+klantnummer als `BuyerReference` gebruikt.
+
+Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
+een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,
+zonder gedeeltelijke download.
+Als opgeslagen btw-bases niet optellen tot het opgeslagen nettototaal
+(inclusief Recupel), noemt de 409 alle betrokken factuur- en creditnotanummers
+in `error.message`. Ook een verschil van één cent wordt niet stilzwijgend
+afgerond.
+
+Voor de MarcTest-pilot: geef `-SchematronDirectory` mee met
+`Saxon-HE-10.9.jar`, `EN16931-UBL-validation.xslt` uit
+[EN 16931 UBL 1.3.17](https://github.com/ConnectingEurope/eInvoicing-EN16931/releases/tag/validation-1.3.17),
+en `CEN-EN16931-UBL.xsl` en `PEPPOL-EN16931-UBL.xsl`. Compileer die laatste
+twee uit de gelijknamige `.sch`-bestanden van
+[Peppol BIS Billing 3.0 (2026-Q4)](https://docs.peppol.eu/poacc/billing/3.0/2026-Q4/)
+met de SchXslt 2.0-pipeline `pipeline-for-svrl.xsl`.
+De pilot zoekt Java op LH-BART (of gebruik `-JavaPath`), bewaart de SVRL-rapporten
+en meldt waarschuwingen apart. Fatale regels doen de pilot falen, behalve de
+Peppol-regels voor het ontbrekende elektronische adres van een klant zonder
+btw-nummer of met een buitenlands btw-nummer (`R010`, `R219`, `R150`): die
+worden als waarschuwing getoond.
+Zonder Java wordt deze controle overgeslagen, niet als geslaagd gemeld.
+
 ### Factuur uit pakbon (3B)
 
 Alle routes gebruiken de bestaande FactuurHandler en `X-Auth-Token`.

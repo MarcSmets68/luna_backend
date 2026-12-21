@@ -1,0 +1,22 @@
+meta {
+  name: Boekhoudexport ongeldige periode
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/boekhoudexport?van=2026-12-02&tot=2026-12-01
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+  res.body.error.message: eq Kies een geldige begin- en einddatum.
+}

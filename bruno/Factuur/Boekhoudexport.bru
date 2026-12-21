@@ -1,0 +1,33 @@
+meta {
+  name: Boekhoudexport
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/boekhoudexport?van={{billtoboxVan}}&tot={{billtoboxTot}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/zip
+}
+
+tests {
+  test("Returns a private ZIP attachment for the selected period", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeader("content-type")).to.match(/^application\/zip\b/i);
+    expect(res.getHeader("content-disposition")).to.include("attachment; filename=billtobox-");
+    expect(res.getHeader("cache-control")).to.include("no-store");
+  });
+}
+
+docs {
+  Set billtoboxVan and billtoboxTot to an inclusive period with at least one
+  issued invoice or credit note on MarcTest (YYYY-MM-DD), with reconcilable
+  VAT bases for all documents. The response is a
+  ZIP attachment with one UBL 2.1 XML per document and an embedded PDF.
+  Read-only; does not change the accounting markers.
+}

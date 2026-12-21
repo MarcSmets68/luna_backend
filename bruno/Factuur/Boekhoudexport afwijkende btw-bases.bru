@@ -1,0 +1,41 @@
+meta {
+  name: Boekhoudexport afwijkende btw-bases
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/web/factuur/boekhoudexport?van={{billtoboxAfwijkingVan}}&tot={{billtoboxAfwijkingTot}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("Reports both VAT-base conflicts in one 409 response instead of a ZIP", function () {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getHeader("content-type")).to.match(/^application\/json\b/i);
+    expect(res.getHeader("content-disposition")).to.not.exist;
+    expect(res.getBody().error.code).to.equal(409);
+    const message = res.getBody().error.message;
+    const first = bru.getVar("billtoboxAfwijkingNummer1");
+    const second = bru.getVar("billtoboxAfwijkingNummer2");
+    expect(first).to.match(/^\d+$/);
+    expect(second).to.match(/^\d+$/);
+    expect(first).to.not.equal(second);
+    expect(message.match(/\b\d+\b/g).sort()).to.deep.equal([first, second].sort());
+  });
+}
+
+docs {
+  Run on a test dataset only. Set billtoboxAfwijkingVan and billtoboxAfwijkingTot
+  to a period with exactly two issued documents whose stored VAT bases differ
+  from their net total including Recupel (e.g. 0.92 + 1.22 vs 2.13). Set
+  billtoboxAfwijkingNummer1 and billtoboxAfwijkingNummer2 to their numbers.
+  No ZIP is produced. Example:
+  {"error":{"message":"BTW-bases stemmen niet overeen met het nettototaal voor facturen/creditnota's: 2280323, 2280324","code":409}}
+}

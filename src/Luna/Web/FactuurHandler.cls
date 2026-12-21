@@ -38,6 +38,9 @@
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
+USING OpenEdge.Core.Memptr.
+USING OpenEdge.Net.HTTP.HttpHeader.
+USING OpenEdge.Web.WebResponse.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
 USING OpenEdge.Web.IWebRequest.
@@ -49,6 +52,7 @@ USING Luna.BusinessLogic.FacLijnBE.
 USING Luna.BusinessLogic.FacLedBE.
 USING Luna.BusinessLogic.AuthGuard.
 USING Luna.BusinessLogic.PakbonFactuurBE.
+USING Luna.BusinessLogic.BoekhoudExportBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -311,6 +315,47 @@ CLASS Luna.Web.FactuurHandler INHERITS Luna.Web.LunaWebHandler:
                  GET /factuur/{facnr}/lijn/{lijnnr}/led/{groepnr}/{ledLijn}
                  (single fac_led).
     ------------------------------------------------------------------------------*/
+    METHOD PRIVATE DATE ExportDate(INPUT poRequest AS IWebRequest, INPUT pcField AS CHARACTER):
+        DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE dValue AS DATE NO-UNDO.
+        cValue = poRequest:URI:GetQueryValue(pcField).
+        IF cValue NE ? AND LENGTH(cValue) EQ 10 AND SUBSTRING(cValue, 5, 1) EQ "-":u
+            AND SUBSTRING(cValue, 8, 1) EQ "-":u
+            AND LENGTH(REPLACE(cValue, "-":u, "")) EQ 8
+            AND TRIM(REPLACE(cValue, "-":u, ""), "0123456789":u) EQ "" THEN
+            dValue = DATE(INTEGER(SUBSTRING(cValue, 6, 2)), INTEGER(SUBSTRING(cValue, 9, 2)),
+                          INTEGER(SUBSTRING(cValue, 1, 4))) NO-ERROR.
+        IF dValue EQ ? OR ISO-DATE(dValue) NE cValue THEN
+            UNDO, THROW NEW AppError(SUBSTITUTE("Ongeldige &1. Gebruik jjjj-mm-dd.":u, pcField), 400).
+        RETURN dValue.
+    END METHOD.
+
+    METHOD PRIVATE VOID WriteBoekhoudExport(INPUT poRequest AS IWebRequest):
+        DEFINE VARIABLE oExport AS BoekhoudExportBE NO-UNDO.
+        DEFINE VARIABLE oResponse AS WebResponse NO-UNDO.
+        DEFINE VARIABLE oWriter AS WebResponseWriter NO-UNDO.
+        DEFINE VARIABLE mZip AS MEMPTR NO-UNDO.
+        DEFINE VARIABLE dFrom AS DATE NO-UNDO.
+        DEFINE VARIABLE dTo AS DATE NO-UNDO.
+        ASSIGN dFrom = ExportDate(poRequest, "van":u) dTo = ExportDate(poRequest, "tot":u)
+               oExport = NEW BoekhoudExportBE().
+        oExport:ExportPeriod(dFrom, dTo, OUTPUT mZip).
+        ASSIGN oResponse = NEW WebResponse()
+               oResponse:StatusCode = 200
+               oResponse:ContentType = "application/zip":u
+               oResponse:ContentLength = GET-SIZE(mZip)
+               oResponse:Entity = NEW Memptr(mZip).
+        oResponse:SetHeader(NEW HttpHeader("Content-Disposition":u, SUBSTITUTE(
+            "attachment; filename=billtobox-&1-&2.zip":u, ISO-DATE(dFrom), ISO-DATE(dTo)))).
+        oResponse:SetHeader(NEW HttpHeader("Cache-Control":u, "private, no-store":u)).
+        oWriter = NEW WebResponseWriter(oResponse).
+        oWriter:Open().
+        oWriter:Close().
+        FINALLY:
+            SET-SIZE(mZip) = 0.
+        END FINALLY.
+    END METHOD.
+
     METHOD OVERRIDE PROTECTED INTEGER HandleGet( INPUT poRequest AS IWebRequest ):
 
         DEFINE VARIABLE oPakFactuur AS PakbonFactuurBE NO-UNDO.
@@ -337,10 +382,12 @@ CLASS Luna.Web.FactuurHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE iPageSize  AS INTEGER     NO-UNDO.
         DEFINE VARIABLE lHasMore   AS LOGICAL     NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
-            RETURN 0.
-
         cRemainder = GetPathRemainder(poRequest).
+        IF cRemainder EQ "boekhoudexport":u THEN DO:
+            IF AuthGuard:CheckReadOnly(poRequest) THEN WriteBoekhoudExport(poRequest).
+            RETURN 0.
+        END.
+        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
         iSegCount  = SegmentCount(cRemainder).
 
         IF iSegCount EQ 3 AND ENTRY(2, cRemainder, "/":u) EQ "pakbon":u
