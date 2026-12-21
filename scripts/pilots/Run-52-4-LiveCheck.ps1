@@ -117,7 +117,8 @@ $frontend = (Resolve-Path -LiteralPath $FrontendWorktree).ProviderPath
 $main = (Resolve-Path -LiteralPath $MainWorktree).ProviderPath
 $deployedBuild = Join-Path $main 'build'
 $compile = Join-Path $backend 'scripts\compile.ps1'
-$restart = Join-Path $main 'scripts\RestartMarcDev.ps1'
+$scriptRoot = if (Test-Path -LiteralPath (Join-Path $main 'scripts\MarcTestUitvoeringMapping.ps1') -PathType Leaf) { $main } else { $backend }
+$restart = Join-Path $scriptRoot 'scripts\RestartMarcDev.ps1'
 $pilot = Join-Path $backend 'scripts\pilots\52-4-reservaties-inventaris-v12.p'
 $capture = Join-Path $frontend 'docs\voorraad-overzichten-screenshot.mjs'
 $openEdge = Join-Path $dlc 'bin\_progres.exe'
@@ -170,7 +171,7 @@ try {
     $summary.phase = 'deploy'
     Assert-MarcTestTarget
     Wait-MarcTest
-    . (Join-Path $main 'scripts\MarcTestUitvoeringMapping.ps1')
+    . (Join-Path $scriptRoot 'scripts\MarcTestUitvoeringMapping.ps1')
     Assert-UnchangedMapping $deployedBuild
     Assert-UnchangedMapping $build
     $manifest = @(Get-BuildManifest $deployedBuild)
