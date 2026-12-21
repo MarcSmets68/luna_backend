@@ -24,7 +24,7 @@ if ($Mode -eq 'Shots') {
     $references = (Resolve-Path -LiteralPath $ReferenceDir).ProviderPath
     $shots = Join-Path $state.Run 'shots'
     $node = (Get-Command node.exe -CommandType Application).Source
-    if ([int](& $node -p 'process.versions.node.split(".")[0]') -lt 22) { throw 'Node 22+ is required for CDP WebSocket.' }
+    if ([int]((& $node --version).TrimStart('v').Split('.')[0]) -lt 22) { throw 'Node 22+ is required for CDP WebSocket.' }
     if (-not (Test-Path -LiteralPath $Chrome -PathType Leaf)) { throw "Chrome not found: $Chrome" }
     $prior = $OutputEncoding
     try {

@@ -4,7 +4,8 @@ param(
     [string]$Root = 'C:\Users\Marc\week53',
     [string]$Backend = 'C:\LunaWEB - Workspace\luna_backend',
     [switch]$ConfirmMainAndIdle,
-    [switch]$ConfirmRestoreIdle
+    [switch]$ConfirmRestoreIdle,
+    [ValidateScript({ $_ -ceq 'DEPLOY' })][string]$Confirm
 )
 $ErrorActionPreference = 'Stop'
 $Root = [IO.Path]::GetFullPath($Root)
@@ -38,12 +39,48 @@ function RequireManifest([string]$Path, [string[]]$Expected) {
 }
 
 function ShowActivity {
-    $busy = @(Get-CimInstance Win32_Process | Where-Object {
-        $_.ProcessId -ne $PID -and (
-            $_.Name -ieq '_progres.exe' -or
-            $_.CommandLine -match '(?i)RestartMarc|tcman(?:\.bat)?\s+(?:start|stop)|compile\.ps1|Week53-Window\.ps1|(?:lakexport|sikta|peppol).*(?:pilot|live|proof|\.ps1|\.mjs)'
-        )
-    })
+    $processes = @(Get-CimInstance Win32_Process)
+    $byId = @{}
+    $byParent = @{}
+    foreach ($process in $processes) {
+        $byId[[int]$process.ProcessId] = $process
+        $parent = [int]$process.ParentProcessId
+        if (-not $byParent.ContainsKey($parent)) { $byParent[$parent] = [Collections.Generic.List[int]]::new() }
+        $byParent[$parent].Add([int]$process.ProcessId)
+    }
+    $own = [Collections.Generic.HashSet[int]]::new()
+    $queue = [Collections.Generic.Queue[int]]::new()
+    $queue.Enqueue($PID)
+    while ($queue.Count) {
+        $id = $queue.Dequeue()
+        if ($own.Add($id) -and $byParent.ContainsKey($id)) {
+            foreach ($child in $byParent[$id]) { $queue.Enqueue($child) }
+        }
+    }
+    $id = $PID
+    while ($byId.ContainsKey($id)) {
+        $id = [int]$byId[$id].ParentProcessId
+        if ($id -eq 0 -or -not $own.Add($id)) { break }
+    }
+
+    $busy = @()
+    $frontend = @()
+    foreach ($process in $processes) {
+        if ($own.Contains([int]$process.ProcessId)) { continue }
+        $command = $process.CommandLine
+        if ($process.Name -ieq '_progres.exe' -or
+            $command -match 'RestartMarc|tcman(?:\.bat)?["'']?\s+(?:start|stop)\b|compile\.ps1|Week53-Window\.ps1') {
+            $busy += $process
+        } elseif ($command -match '(?:^|[\\/\s"''])fe-dev\.ps1(?:$|[\s"''])|(?:^|[\\/\s"''])next(?:\.cmd|\.exe)?["'']?\s+dev\b') {
+            $frontend += $process
+        } elseif ($command -match '(?:lakexport|sikta|peppol).*(?:pilot|live|proof|\.ps1|\.mjs)') {
+            $busy += $process
+        }
+    }
+    if ($frontend) {
+        'Frontend dev servers (informational, not blocking):'
+        $frontend | Select-Object ProcessId, Name | Format-Table | Out-Host
+    }
     # Command lines can contain credentials. Only print PID and image name.
     if ($busy) { $busy | Select-Object ProcessId, Name | Format-Table | Out-Host }
     else { 'No matching restart, compile or other-session processes found.' }
@@ -194,7 +231,9 @@ Git $Backend @('fetch','origin','main')
 if ((Git $Backend @('rev-parse','FETCH_HEAD')) -cne $mainSha) { throw 'origin/main moved during preparation; repeat Precheck.' }
 ShowActivity
 'Before restart: confirm MarcTest still runs the checked main build and no other session is using the slot (lakexport, Sikta, Peppol).'
-if ((Read-Host 'Type DEPLOY to proceed') -cne 'DEPLOY') { throw 'Deployment cancelled; MarcTest was not restarted.' }
+if (-not $Confirm -and (Read-Host 'Type DEPLOY to proceed') -cne 'DEPLOY') {
+    throw 'Deployment cancelled; MarcTest was not restarted.'
+}
 RequireManifest $live $initial
 if ((Get-FileHash -LiteralPath $properties).Hash -cne $configHash) { throw 'MarcTest configuration changed before restart.' }
 @{ Run = $run; MainTree = $main; Original = $originalPath; PropertiesSha256 = $configHash } |

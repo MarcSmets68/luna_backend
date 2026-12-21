@@ -16,29 +16,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Frontend fetch failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Frontend worktree creation failed.' }
 Push-Location $tree
 try {
-    $modules = Join-Path $Frontend 'node_modules'
-    $same = $true
-    foreach ($name in @('package.json','package-lock.json','.npmrc')) {
-        $source = Join-Path $Frontend $name
-        $target = Join-Path $tree $name
-        if ((Test-Path -LiteralPath $source) -ne (Test-Path -LiteralPath $target) -or
-            ((Test-Path -LiteralPath $source) -and (Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $target).Hash)) {
-            $same = $false
-        }
-    }
-    if ($same) {
-        if (-not (Test-Path -LiteralPath (Join-Path $modules 'next\package.json'))) {
-            throw "Workspace dependencies are missing: $modules"
-        }
-        New-Item -ItemType Junction -Path (Join-Path $tree 'node_modules') -Target $modules | Out-Null
-    } else {
-        & npm.cmd ci --no-audit --no-fund
-        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed in the isolated worktree.' }
-    }
+    & npm.cmd ci --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) { throw 'npm ci failed in the isolated worktree.' }
     $env:API_BASE_URL = 'http://localhost:8080/web'
     $env:API_BASE_URL_PRODUCTION = ''
     $env:NEXT_TELEMETRY_DISABLED = '1'
     & git.exe rev-parse HEAD
-    & npx.cmd next dev --webpack -p 3117 --hostname localhost
+    & node.exe 'node_modules\next\dist\bin\next' dev --webpack -p 3117 --hostname localhost
     if ($LASTEXITCODE -ne 0) { throw "Next dev exited $LASTEXITCODE." }
 } finally { Pop-Location }

@@ -170,9 +170,13 @@ draait en het slot vrij is; typ pas dan `DEPLOY`. De runner bewaart de
 originele build en SHA-256-manifest, weigert configuratiewijzigingen en
 gebruikt het restartscript uit een verse main-worktree. Onderbreek
 `RestartMarcDev.ps1` nooit terwijl het stopt of opstart.
+Voor een niet-interactieve run kun je `-Confirm DEPLOY` toevoegen
+nadat je dit hebt gecontroleerd. Beide procescontroles blijven actief;
+frontend-devservers worden alleen ter informatie getoond.
 
 Start in een **tweede PowerShell-venster** de lokale frontend en wacht
-op de Ready-melding:
+op de Ready-melding. De verse worktree krijgt een eigen `npm ci`; de
+gedeelde workspace-installatie mist op LH-BART `@next/env` en `.bin`.
 
 ```powershell
 $w = 'C:\Users\Marc\week53\window'
