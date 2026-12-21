@@ -384,7 +384,9 @@ CLASS Luna.BusinessLogic.OfferteBE:
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateOfferte( INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER, INPUT poBody AS JsonObject ):
 
+        DEFINE BUFFER bKlant FOR klant.
         DEFINE VARIABLE lWasVerloren AS LOGICAL   NO-UNDO.
+        DEFINE VARIABLE iOldKlnr AS INTEGER NO-UNDO.
         DEFINE VARIABLE cBodyNames   AS CHARACTER EXTENT NO-UNDO.
 
         EMPTY TEMP-TABLE ttOfferte.
@@ -400,9 +402,15 @@ CLASS Luna.BusinessLogic.OfferteBE:
                     SUBSTITUTE("Offerte &1/&2 not found":u, piOffnr, piVersie), 404).
 
             lWasVerloren = offerte.verloren.
+            iOldKlnr = offerte.klnr.
 
             ApplyFields( INPUT poBody, BUFFER offerte ).
-            IF poBody:Has("typeKorting":u) OR poBody:Has("korting":u) OR poBody:Has("kortBedrag":u) THEN
+            IF offerte.klnr NE iOldKlnr THEN DO:
+                FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ offerte.klnr NO-ERROR.
+                IF AVAILABLE bKlant THEN
+                    ASSIGN offerte.btw-reg = bKlant.btw-reg offerte.kort-kont = bKlant.kort-kont.
+            END.
+            IF AVAILABLE bKlant OR poBody:Has("typeKorting":u) OR poBody:Has("korting":u) OR poBody:Has("kortBedrag":u) THEN
                 Luna.BusinessLogic.FormPricingBE:RefreshOfferte(BUFFER offerte).
 
             cBodyNames = poBody:GetNames().
