@@ -20,9 +20,14 @@ mag meerdere profielen bewijzen als die aan elk van de criteria voldoet.
 Na elke referentie zet `53-prijs-pariteit-start.p` de verse form-build
 vooraan op de ABL-`PROPATH` en vergelijkt `53-prijs-pariteit.p` de CSV met
 `FormPricingBE:Calculate` uit de opgehaalde branch, ook in `-PilotsOnly`.
-Elke vergelijking heeft 60 seconden. De pilot gebruikt herprijsinvoer
-op basis van de documentregels (niet de berekende referentieprijzen) en
-draait de berekening in een teruggedraaide transactie op TEST 4500.
+Elke vergelijking heeft 60 seconden. De standaardstand `openen` gebruikt
+opgeslagen regelprijzen, kortingen, bedragen en Recupel zoals bij het openen
+van een bestaand document in V12. Alleen de afgeleide totalen worden berekend,
+met de gecorrigeerde K5-formule, niet met de historisch opgeslagen kopstanden.
+Voor de offerte van profiel 7 controleert de runner de actuele nettostaffel
+ook apart met expliciete `herprijs`-invoer (`net-tier-reference-7.csv` en
+`net-tier-parity-7.csv`). De berekening draait in een teruggedraaide
+transactie op TEST 4500.
 `parity-<n>.csv` rapporteert per veld beide waarden, inclusief ontbrekende
 regels of BTW-groepen, met exacte numerieke gelijkheid (tolerantie 0,00)
 en afsluitend `PARITY <n> OK 0` of `PARITY <n> DIFF <aantal>`.
@@ -95,20 +100,42 @@ $env:DLC = $dlc
 $env:WEEK53_FORM_BUILD = (Resolve-Path .\build).Path
 $env:WEEK53_PILOTS = $pilot
 $env:WEEK53_REFERENCE = 'C:\pad\naar\reference-1.csv'
-& $pro -b -p "$pilot\53-prijs-pariteit-start.p" -param '1,offnr,versie,bonnr' @db
+& $pro -b -p "$pilot\53-prijs-pariteit-start.p" -param '1,offnr,versie,bonnr,herprijs' @db
 ```
 
 Gebruik `0` voor een ontbrekende offerte of bon. De selectie geeft één
 kandidaat per profiel en meldt ontbrekende profielen expliciet.
 Controleer koppeling, isolatie, werkelijke kortingslookup en de actieve
 actie op de uitvoerdatum voordat je een kandidaat als bewijs telt. De
-referentie berekent regelbedragen en totalen opnieuw. Voor bonnen zoekt ze
-standaard de actuele artikelprijzen en regelkortingen op en berekent ze
-de groepssubtotalen. Voor offertes behoudt de standaardstand handmatige
-en historische prijzen; `herprijs` zoekt actuele artikelprijzen en
-K1/K2-kortingen op. Vergelijk de puntkomma-gescheiden regels, BTW-regels, totalen en
+referentie herberekent de totalen uit de opgeslagen regels. In de expliciete
+stand `herprijs` zoekt de referentie actuele artikelprijzen en K1/K2-kortingen
+op; dit is geen simulatie van het openen van een document. Geef voor een
+openvergelijking bij beide pilots geen `herprijs` mee. Vergelijk de
+puntkomma-gescheiden regels, BTW-regels, totalen en
 marge ook met het V12-formulier zonder de schrijvende print- of
 bewaaracties te starten.
+
+### Uitsplitsing van de 8235966-run
+
+De oude runner vroeg bij elk document herprijzen aan. Bij het openen doet
+V12 dat niet: `Bon.w` en `Offerte.w` kopiëren de opgeslagen regels naar hun
+temp-tabellen. De actieprijsopzoeking bij die kopie markeert alleen een
+bestaande actieprijs. De apart gevraagde herberekening bij offerteovername
+is een ander pad. `LstBon.p` telt in de netto-modus opgeslagen
+`bonlijn.bedrag`, Recupel en aankoop; `LstOff.p` gebruikt de opgeslagen
+offertelijnen en rondt BTW per code af.
+
+| Profiel | Oude DIFF | Verklaring |
+| --- | ---: | --- |
+| 1 | 33 | Bon 2159056: 21 groepskortingen en het groepssubtotaal waren opnieuw berekend; de overige verschillen volgden uit dat subtotaal. |
+| 2 | 26 | Bon 2158360: vier opnieuw berekende groepssubtotalen en een aankoopprijs op een nulregel, met gevolgen voor BTW, totaal en marge. |
+| 6 | 30 | Bon 2172135: 28 verschillen door herprijzing van groepsregels en subtotalen. Offerte: twee ongeronde grondslagen in de referentie. De V12-velden `btwbasis` hebben twee decimalen; BTW blijft uit de ongeronde grondslag berekend. |
+| 7 | 8 | Bon 2177152: de twee herprijsroutes verschilden op de nettostaffel van één regel en daardoor op de totalen. De offerte had geen verschillen bij herprijzing; die check blijft apart draaien. |
+| 10 | 14 | Bon 2155264: het herberekende groepssubtotaal vertekende de eerste BTW-groep en de marge/kleur. De tweede BTW-groep kwam al overeen. |
+
+De oude CSV's bevatten geen opgeslagen regelprijzen. De verschuivingen
+bewijzen dus niet dat een oude prijs handmatig is ingevoerd of welk bedrag
+V12 daadwerkelijk toont. Dat moet de nieuwe openvergelijking aantonen.
 
 ## Live vergelijking
 

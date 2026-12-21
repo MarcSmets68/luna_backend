@@ -131,7 +131,7 @@ foreach ($name in $branchNames) {
             $profile, $offnr, $versie, $bonnr = $row.Trim().Split(';')
             $reference = Join-Path $run "reference-$profile.csv"
             try {
-                Invoke-Pilot '53-prijs-referentie.p' $reference 60 "$offnr,$versie,$bonnr,herprijs"
+                Invoke-Pilot '53-prijs-referentie.p' $reference 60 "$offnr,$versie,$bonnr"
                 if (-not (Select-String -LiteralPath $reference -Pattern '^WEEK53_REFERENCE_OK$' -Quiet)) {
                     throw "Reference did not finish for profile $profile"
                 }
@@ -144,6 +144,21 @@ foreach ($name in $branchNames) {
                 Write-Host $summary.Line
                 if ($summary.Line -like '* DIFF *') { $failures += "$($summary.Line); see $parity" }
             } catch { $failures += $_.Exception.Message }
+            if ($profile -eq '7' -and $offnr -ne '0') {
+                try {
+                    $tierReference = Join-Path $run 'net-tier-reference-7.csv'
+                    Invoke-Pilot '53-prijs-referentie.p' $tierReference 60 "$offnr,$versie,0,herprijs"
+                    if (-not (Select-String -LiteralPath $tierReference -Pattern '^WEEK53_REFERENCE_OK$' -Quiet)) {
+                        throw "Net-tier reprice reference did not finish; see $tierReference"
+                    }
+                    $tierParity = Join-Path $run 'net-tier-parity-7.csv'
+                    Invoke-Pilot '53-prijs-pariteit-start.p' $tierParity 60 "$profile,$offnr,$versie,0,herprijs" $tierReference
+                    $summary = Select-String -LiteralPath $tierParity -Pattern '^PARITY 7 (OK 0|DIFF [1-9][0-9]*)$'
+                    if (-not $summary) { throw "Net-tier reprice parity did not finish; see $tierParity" }
+                    Write-Host "Explicit net-tier reprice: $($summary.Line)"
+                    if ($summary.Line -like '* DIFF *') { $failures += "Explicit net-tier reprice: $($summary.Line); see $tierParity" }
+                } catch { $failures += $_.Exception.Message }
+            }
         }
         try {
             $action = Join-Path $run 'parity-11.csv'

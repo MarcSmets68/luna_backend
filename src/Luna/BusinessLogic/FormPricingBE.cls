@@ -147,6 +147,7 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         DEFINE VARIABLE dMarge AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dKvkPct AS DECIMAL NO-UNDO.
         DEFINE VARIABLE lGroepLid AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lVastBedrag AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lSubtotaal AS LOGICAL NO-UNDO.
         DEFINE VARIABLE iKortingsregel AS INTEGER NO-UNDO.
         DEFINE VARIABLE iGroep AS INTEGER NO-UNDO.
@@ -226,9 +227,10 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                    dKost = Amount(oRow, "aprijs":u)
                    dKort = Amount(oRow, "korting":u)
                    dRecupUnit = Amount(oRow, "recupel":u)
+                   lVastBedrag = Flag(oRow, "vastBedrag":u)
                    lSubtotaal = Flag(oRow, "subtotaal":u)
                    lGroepLid = NOT lSubtotaal AND (Flag(oRow, "groepLid":u) OR Amount(oRow, "groepnr":u) NE 0).
-            IF Flag(oRow, "prijsInclusiefBtw":u) THEN dPrijs = ROUND(dPrijs / 1.21, 2).
+            IF NOT lVastBedrag AND Flag(oRow, "prijsInclusiefBtw":u) THEN dPrijs = ROUND(dPrijs / 1.21, 2).
 
             IF i EQ iKortingsregel THEN
             DO:
@@ -241,13 +243,14 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                            hLine:BUFFER-FIELD("bedrag":u):BUFFER-VALUE = dBedrag.
                 END.
             END.
-            ELSE IF NOT Flag(oRow, "variante":u) AND NOT Flag(oRow, "infolijn":u)
-                AND NOT Flag(oRow, "kolomtitel":u) AND NOT Flag(oRow, "titel":u) THEN
+            ELSE IF NOT Flag(oRow, "variante":u) AND (lVastBedrag OR (NOT Flag(oRow, "infolijn":u)
+                AND NOT Flag(oRow, "kolomtitel":u) AND NOT Flag(oRow, "titel":u))) THEN
             DO:
-                IF cArt NE "" AND Flag(oRow, "herprijs":u) AND NOT Flag(oRow, "prijsInclusiefBtw":u) THEN
+                IF NOT lVastBedrag AND NOT lSubtotaal AND cArt NE "" AND Flag(oRow, "herprijs":u)
+                    AND NOT Flag(oRow, "prijsInclusiefBtw":u) THEN
                 DO:
                     hResult = oPrice:BerekenPrijs(cArt, iKlnr, dAantal, cType, dDocumentKort,
-                        cSoort, Flag(oRow, "groep":u), TRUE).
+                        cSoort, Flag(oRow, "groep":u), NOT oRow:Has("uitverkoop":u) OR Flag(oRow, "uitverkoop":u)).
                     hPrice = hResult:DEFAULT-BUFFER-HANDLE.
                     hPrice:FIND-FIRST().
                     ASSIGN dPrijs = hPrice:BUFFER-FIELD("vprijs":u):BUFFER-VALUE
@@ -256,16 +259,19 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                 END.
                 IF cArt NE "" THEN
                 DO:
-                    FIND FIRST bArtikel NO-LOCK WHERE bArtikel.artnr EQ cArt NO-ERROR.
-                    IF AVAILABLE bArtikel THEN
+                    IF NOT lVastBedrag THEN
                     DO:
-                        IF cCode EQ "" THEN cCode = bArtikel.btw-kode.
-                        IF NOT oRow:Has("recupel":u) AND lRecupMargin THEN dRecupUnit = bArtikel.recupel.
+                        FIND FIRST bArtikel NO-LOCK WHERE bArtikel.artnr EQ cArt NO-ERROR.
+                        IF AVAILABLE bArtikel THEN
+                        DO:
+                            IF cCode EQ "" THEN cCode = bArtikel.btw-kode.
+                            IF NOT oRow:Has("recupel":u) AND lRecupMargin THEN dRecupUnit = bArtikel.recupel.
+                        END.
                     END.
                     IF cArt EQ cDiscountArt THEN lHasDiscountArt = TRUE.
                 END.
 
-                IF NOT lBon AND cType EQ "K4":u AND NOT Flag(oRow, "vastBedrag":u) THEN DO:
+                IF NOT lBon AND cType EQ "K4":u AND NOT lVastBedrag THEN DO:
                     IF lGroepLid THEN dKort = 0.
                     ELSE IF NOT Flag(oRow, "handmatigeKorting":u) THEN
                         dKort = IF lSubtotaal THEN dDocumentKort ELSE oPrice:BeperkKorting(cArt, dDocumentKort).
@@ -276,12 +282,12 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                     END.
                 END.
 
-                dBedrag = IF Flag(oRow, "vastBedrag":u) THEN Amount(oRow, "bedrag":u)
+                dBedrag = IF lVastBedrag THEN Amount(oRow, "bedrag":u)
                           ELSE IF lGroepLid THEN 0
                           ELSE LineAmount(dAantal, dPrijs, Amount(oRow, "meerMin":u), dKort).
                 dRecup = IF oRow:Has("totaalRecupel":u) THEN Amount(oRow, "totaalRecupel":u)
                          ELSE ROUND(dAantal * dRecupUnit, 2).
-                IF NOT lBon AND cType EQ "K4":u AND lSubtotaal AND NOT Flag(oRow, "vastBedrag":u)
+                IF NOT lBon AND cType EQ "K4":u AND lSubtotaal AND NOT lVastBedrag
                     AND Amount(oRow, "groepnr":u) NE 0 THEN dRecup = 0.
 
                 IF NOT lGroepLid OR dRecup NE 0 OR dBedrag NE 0 THEN

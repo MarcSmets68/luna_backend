@@ -56,10 +56,15 @@ IF NUM-ENTRIES(SESSION:PARAMETER) LT 3 OR NUM-ENTRIES(SESSION:PARAMETER) GT 4 TH
 ASSIGN iOffnr = INTEGER(ENTRY(1, SESSION:PARAMETER))
        iVersie = INTEGER(ENTRY(2, SESSION:PARAMETER))
        iBonnr = INTEGER(ENTRY(3, SESSION:PARAMETER)).
-IF NUM-ENTRIES(SESSION:PARAMETER) EQ 4 THEN lReprice = ENTRY(4, SESSION:PARAMETER) EQ "herprijs":u.
+IF NUM-ENTRIES(SESSION:PARAMETER) EQ 4 THEN DO:
+    IF ENTRY(4, SESSION:PARAMETER) NE "herprijs":u THEN
+        UNDO, THROW NEW Progress.Lang.AppError("Ongeldige prijsmodus.":u).
+    lReprice = TRUE.
+END.
 FIND FIRST syspara NO-LOCK.
 cKortArt = syspara.kort-artnr.
 EXPORT DELIMITER ";" "peildatum" TODAY "margeformule" syspara.berekening "recupel" syspara.swRecupel.
+EXPORT DELIMITER ";" "prijsmodus" (IF lReprice THEN "herprijs":u ELSE "openen":u).
 
 IF iOffnr NE 0 THEN DO:
     FIND FIRST offerte NO-LOCK WHERE offerte.offnr EQ iOffnr AND offerte.versie EQ iVersie.
@@ -79,8 +84,9 @@ IF iOffnr NE 0 THEN DO:
                 OUTPUT dReferentieKorting).
             IF cType EQ "K4":u THEN dReferentieKorting = offlijn.korting.
         END.
-        ASSIGN dLijn = 0 dLijnRec = offlijn.totaal-recupel.
-        IF NOT offlijn.kolomtitel AND NOT offlijn.infolijn AND
+        ASSIGN dLijn = offlijn.bedrag dLijnRec = offlijn.totaal-recupel.
+        IF lReprice THEN dLijn = 0.
+        IF lReprice AND NOT offlijn.kolomtitel AND NOT offlijn.infolijn AND
             (offlijn.groepnr EQ 0 OR offlijn.subtotaal) THEN
             dLijn = ROUND((offlijn.aantal * dReferentiePrijs + offlijn.meer_min) * (1 - dReferentieKorting / 100), 2).
         RUN Groepeer(offlijn.btw-kode, dLijn, dLijnRec).
@@ -99,7 +105,7 @@ IF iBonnr NE 0 THEN DO:
     ASSIGN lBtw = btw-regime.sw1 cType = "K5":u dKortPct = bon.korting dKortVast = 0
         dKvkPct = bon.kort-kont dKost = 0.
     EXPORT DELIMITER ";" "bon" iBonnr bon.btw-reg bon.munt bon.stempel.
-    FOR EACH bonlijn OF bon NO-LOCK WHERE NOT bonlijn.kolomtitel AND NOT bonlijn.infolijn
+    IF lReprice THEN FOR EACH bonlijn OF bon NO-LOCK WHERE NOT bonlijn.kolomtitel AND NOT bonlijn.infolijn
          AND NOT bonlijn.subtotaal AND bonlijn.artnr NE "":
         CREATE ttBonPrijs.
         ttBonPrijs.lijnnr = bonlijn.lijnnr.
@@ -126,20 +132,23 @@ IF iBonnr NE 0 THEN DO:
         END.
     END.
     FOR EACH bonlijn OF bon NO-LOCK BY bonlijn.lijnnr:
-        ASSIGN dLijn = 0 dLijnRec = ROUND(bonlijn.aantal * bonlijn.recupel, 2)
-               dReferentiePrijs = 0 dReferentieKost = 0 dReferentieKorting = 0.
-        FIND ttBonPrijs WHERE ttBonPrijs.lijnnr EQ bonlijn.lijnnr NO-ERROR.
-        IF AVAILABLE ttBonPrijs THEN
-            ASSIGN dReferentiePrijs = ttBonPrijs.prijs dReferentieKost = ttBonPrijs.kost
-                   dReferentieKorting = ttBonPrijs.kortingPct.
-        IF bonlijn.subtotaal THEN DO:
-            FIND ttBonGroep WHERE ttBonGroep.groepnr EQ bonlijn.groepnr NO-ERROR.
-            IF AVAILABLE ttBonGroep THEN
-                ASSIGN dReferentiePrijs = ttBonGroep.verkoop dReferentieKost = ttBonGroep.kost.
+        ASSIGN dLijn = IF lReprice THEN 0 ELSE bonlijn.bedrag
+               dLijnRec = IF lReprice THEN ROUND(bonlijn.aantal * bonlijn.recupel, 2) ELSE bonlijn.totaal-recupel
+               dReferentiePrijs = bonlijn.vprijs dReferentieKost = bonlijn.aprijs dReferentieKorting = bonlijn.korting.
+        IF lReprice THEN DO:
+            FIND ttBonPrijs WHERE ttBonPrijs.lijnnr EQ bonlijn.lijnnr NO-ERROR.
+            IF AVAILABLE ttBonPrijs THEN
+                ASSIGN dReferentiePrijs = ttBonPrijs.prijs dReferentieKost = ttBonPrijs.kost
+                       dReferentieKorting = ttBonPrijs.kortingPct.
+            IF bonlijn.subtotaal THEN DO:
+                FIND ttBonGroep WHERE ttBonGroep.groepnr EQ bonlijn.groepnr NO-ERROR.
+                IF AVAILABLE ttBonGroep THEN
+                    ASSIGN dReferentiePrijs = ttBonGroep.verkoop dReferentieKost = ttBonGroep.kost.
+            END.
+            IF NOT bonlijn.kolomtitel AND NOT bonlijn.infolijn AND
+                (bonlijn.groepnr EQ 0 OR bonlijn.subtotaal) THEN
+                dLijn = ROUND((bonlijn.aantal * dReferentiePrijs + bonlijn.meer_min) * (1 - dReferentieKorting / 100), 2).
         END.
-        IF NOT bonlijn.kolomtitel AND NOT bonlijn.infolijn AND
-            (bonlijn.groepnr EQ 0 OR bonlijn.subtotaal) THEN
-            dLijn = ROUND((bonlijn.aantal * dReferentiePrijs + bonlijn.meer_min) * (1 - dReferentieKorting / 100), 2).
         RUN Groepeer(bonlijn.btw-kode, dLijn, dLijnRec).
         IF dLijn NE 0 THEN dKost = dKost + ROUND(bonlijn.aantal * dReferentieKost, 2).
         IF bonlijn.afgehaald NE 0 THEN DO:
@@ -215,7 +224,7 @@ PROCEDURE Totalen:
         IF lBtw THEN DO:
             FIND FIRST btw-kode NO-LOCK WHERE btw-kode.kode EQ ttBtw.kode.
             dBtw = ROUND(dGrondslag * btw-kode.btw / 100, 2).
-            EXPORT DELIMITER ";" "btw" ttBtw.kode btw-kode.btw dGrondslag dBtw.
+            EXPORT DELIMITER ";" "btw" ttBtw.kode btw-kode.btw ROUND(dGrondslag, 2) dBtw.
         END.
         ASSIGN dNet = dNet + ttBtw.netto - dKort dRuw = dRuw + ttBtw.netto
             dRec = dRec + ttBtw.recupel dVat = dVat + dBtw.

@@ -1,0 +1,32 @@
+meta {
+  name: FormulierOpgeslagenRegel
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{baseUrl}}/web/pricing/formulier
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {"document":"bon","swRegime":false,"korting":5,"regels":[{"artnr":"STORED-LINE","aantal":2,"vprijs":99,"aprijs":10,"korting":15,"btwKode":"3","bedrag":7,"vastBedrag":true,"herprijs":true,"infolijn":true}]}
+}
+
+assert {
+  res.status: eq 200
+  res.body.regels[0].vprijs: eq 99
+  res.body.regels[0].korting: eq 15
+  res.body.regels[0].bedrag: eq 7
+  res.body.inclBtw: eq 6.65
+}
+
+docs {
+  Opening an existing order retains a saved line amount and price even if an article lookup or the current line flags would produce different values.
+}

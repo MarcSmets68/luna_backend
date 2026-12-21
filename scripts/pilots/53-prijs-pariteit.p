@@ -32,6 +32,7 @@ DEFINE VARIABLE iBonnr AS INTEGER NO-UNDO.
 DEFINE VARIABLE iVerschillen AS INTEGER NO-UNDO.
 DEFINE VARIABLE cReferentie AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cKortArt AS CHARACTER NO-UNDO.
+DEFINE VARIABLE lReprice AS LOGICAL NO-UNDO.
 DEFINE VARIABLE oCalculator AS FormPricingBE NO-UNDO.
 
 FUNCTION TekstGetal RETURNS CHARACTER (INPUT pdWaarde AS DECIMAL) FORWARD.
@@ -39,8 +40,13 @@ FUNCTION LeesGetal RETURNS DECIMAL (INPUT pcWaarde AS CHARACTER) FORWARD.
 
 {53-prijs-4500.i}
 
-IF NUM-ENTRIES(SESSION:PARAMETER) NE 4 THEN
-    UNDO, THROW NEW AppError("Gebruik -param profiel,offnr,versie,bonnr.":u).
+IF NUM-ENTRIES(SESSION:PARAMETER) LT 4 OR NUM-ENTRIES(SESSION:PARAMETER) GT 5 THEN
+    UNDO, THROW NEW AppError("Gebruik -param profiel,offnr,versie,bonnr[,herprijs].":u).
+IF NUM-ENTRIES(SESSION:PARAMETER) EQ 5 THEN DO:
+    IF ENTRY(5, SESSION:PARAMETER) NE "herprijs":u THEN
+        UNDO, THROW NEW AppError("Ongeldige prijsmodus.":u).
+    lReprice = TRUE.
+END.
 ASSIGN iProfiel = INTEGER(ENTRY(1, SESSION:PARAMETER))
        iOffnr = INTEGER(ENTRY(2, SESSION:PARAMETER))
        iVersie = INTEGER(ENTRY(3, SESSION:PARAMETER))
@@ -126,15 +132,21 @@ PROCEDURE LeesReferentie:
     DEFINE VARIABLE cVelden AS CHARACTER EXTENT 11 NO-UNDO.
     DEFINE VARIABLE cNamen AS CHARACTER NO-UNDO.
     DEFINE VARIABLE i AS INTEGER NO-UNDO.
+    DEFINE VARIABLE lModus AS LOGICAL NO-UNDO.
 
     INPUT STREAM sReferentie FROM VALUE(cReferentie) NO-ECHO.
     REPEAT ON ENDKEY UNDO, LEAVE:
         IMPORT STREAM sReferentie UNFORMATTED cRij.
         IF NOT (cRij BEGINS '"offerte";':u OR cRij BEGINS '"bon";':u OR cRij BEGINS '"lijn";':u
             OR cRij BEGINS '"btw";':u OR cRij BEGINS '"netto-korting-recupel-btw-incl-kvk-aankoop-marge-kleur";':u
-            OR cRij BEGINS '"besteld-in-basismunt";':u) THEN NEXT.
+            OR cRij BEGINS '"besteld-in-basismunt";':u OR cRij BEGINS '"prijsmodus";':u) THEN NEXT.
         RUN SplitsCsv(cRij, OUTPUT cVelden).
         CASE cVelden[1]:
+            WHEN "prijsmodus":u THEN DO:
+                IF cVelden[2] NE (IF lReprice THEN "herprijs":u ELSE "openen":u) THEN
+                    UNDO, THROW NEW AppError("Referentie en pariteit gebruiken verschillende prijsmodi.":u).
+                lModus = TRUE.
+            END.
             WHEN "offerte":u OR WHEN "bon":u THEN DO:
                 cDocument = cVelden[1].
                 RUN Meet(cDocument, "document":u, "", "nummer":u, STRING(INTEGER(cVelden[2])), TRUE).
@@ -170,6 +182,7 @@ PROCEDURE LeesReferentie:
         END CASE.
     END.
     INPUT STREAM sReferentie CLOSE.
+    IF NOT lModus THEN UNDO, THROW NEW AppError("Prijsmodus ontbreekt in de referentie.":u).
 END PROCEDURE.
 
 PROCEDURE SplitsCsv:
@@ -226,10 +239,17 @@ PROCEDURE BerekenOfferte:
             offlijn.aprijs, offlijn.korting, offlijn.meer_min, offlijn.recupel, offlijn.totaal-recupel,
             offlijn.groepnr, offlijn.subtotaal, offlijn.kolomtitel, offlijn.infolijn, offlijn.swStdPrijs,
             OUTPUT oRegel).
-        oRegel:Add("herprijs":u, offlijn.artnr NE "" AND offlijn.artnr NE cKortArt AND NOT offlijn.subtotaal).
+        IF lReprice THEN DO:
+            oRegel:Add("herprijs":u, offlijn.artnr NE "" AND offlijn.artnr NE cKortArt AND NOT offlijn.subtotaal).
+            oRegel:Add("uitverkoop":u, offlijn.uitverkoop).
+        END.
+        ELSE DO:
+            oRegel:Add("vastBedrag":u, TRUE).
+            oRegel:Add("bedrag":u, offlijn.bedrag).
+        END.
         oRegel:Add("handmatigeKorting":u, cType EQ "K4":u AND NOT offlijn.subtotaal AND offlijn.korting NE offerte.korting).
     END.
-    oRequest:Add("kortingsregel":u, lKorting).
+    oRequest:Add("kortingsregel":u, lReprice AND lKorting).
     oRequest:Add("regels":u, oRegels).
     RUN Meet("offerte":u, "document":u, "", "nummer":u, STRING(iOffnr), FALSE).
     RUN Meet("offerte":u, "document":u, "", "versie":u, STRING(iVersie), FALSE).
@@ -254,9 +274,17 @@ PROCEDURE BerekenBon:
     EMPTY TEMP-TABLE ttLijn.
     FOR EACH bonlijn NO-LOCK USE-INDEX bonlijn-x1 WHERE bonlijn.bonnr EQ iBonnr BY bonlijn.lijnnr:
         RUN MaakRegel(oRegels, bonlijn.lijnnr, bonlijn.artnr, bonlijn.btw-kode, bonlijn.aantal, bonlijn.vprijs,
-            bonlijn.aprijs, bonlijn.korting, bonlijn.meer_min, bonlijn.recupel, ROUND(bonlijn.aantal * bonlijn.recupel, 2),
+            bonlijn.aprijs, bonlijn.korting, bonlijn.meer_min, bonlijn.recupel,
+            (IF lReprice THEN ROUND(bonlijn.aantal * bonlijn.recupel, 2) ELSE bonlijn.totaal-recupel),
             bonlijn.groepnr, bonlijn.subtotaal, bonlijn.kolomtitel, bonlijn.infolijn, bonlijn.swStdPrijs, OUTPUT oRegel).
-        oRegel:Add("herprijs":u, bonlijn.artnr NE "" AND bonlijn.artnr NE cKortArt AND NOT bonlijn.subtotaal).
+        IF lReprice THEN DO:
+            oRegel:Add("herprijs":u, bonlijn.artnr NE "" AND bonlijn.artnr NE cKortArt AND NOT bonlijn.subtotaal).
+            oRegel:Add("uitverkoop":u, bonlijn.uitverkoop).
+        END.
+        ELSE DO:
+            oRegel:Add("vastBedrag":u, TRUE).
+            oRegel:Add("bedrag":u, bonlijn.bedrag).
+        END.
     END.
     oRequest:Add("regels":u, oRegels).
     RUN Meet("bon":u, "document":u, "", "nummer":u, STRING(iBonnr), FALSE).
