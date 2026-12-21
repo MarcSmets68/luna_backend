@@ -770,7 +770,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("montage":u, pbSubtotaalLijn.montage).
         oBody:Add("ledmontage":u, pbSubtotaalLijn.ledmontage).
         oBody:Add("circuit":u, pbSubtotaalLijn.circuit).
-        oBody:Add("recupel":u, pbSubtotaalLijn.recupel).
+        oBody:Add("recupel":u, 0).
         oBody:Add("meer_min":u, pbSubtotaalLijn.meer_min).
         oBody:Add("off_aantal":u, (IF pdSubAantal GT 1 AND NOT plSplitsen THEN pdSubAantal ELSE 1)).
         oBody:Add("swStdPrijs":u, pbSubtotaalLijn.swStdPrijs).
@@ -897,7 +897,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("montage":u, pbOfflijn.montage).
         oBody:Add("ledmontage":u, pbOfflijn.ledmontage).
         oBody:Add("circuit":u, pbOfflijn.circuit).
-        oBody:Add("recupel":u, pbOfflijn.recupel).
+        oBody:Add("recupel":u, IF lSwRecupel THEN pbOfflijn.recupel ELSE 0).
         oBody:Add("meer_min":u, pbOfflijn.meer_min).
         oBody:Add("off_aantal":u, dOffAantal).
         oBody:Add("swStdPrijs":u, pbOfflijn.swStdPrijs).
@@ -1011,7 +1011,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("montage":u, pbOfflijn.montage).
         oBody:Add("ledmontage":u, pbOfflijn.ledmontage).
         oBody:Add("circuit":u, pbOfflijn.circuit).
-        oBody:Add("recupel":u, pbOfflijn.recupel).
+        oBody:Add("recupel":u, IF lSwRecupel THEN pbOfflijn.recupel ELSE 0).
         oBody:Add("meer_min":u, pbOfflijn.meer_min).
         oBody:Add("off_aantal":u, 1).
         oBody:Add("swStdPrijs":u, pbOfflijn.swStdPrijs).
