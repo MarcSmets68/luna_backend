@@ -28,7 +28,7 @@ $beWorktree = Join-Path $workRoot 'backend'
 $feWorktree = Join-Path $workRoot 'frontend'
 $oeTemp = Join-Path $workRoot 'oe-temp'
 $backupBuild = Join-Path $workRoot 'main-build-backup'
-$prodBuild = Join-Path $BackendRepo 'build'
+$prodBuild = 'C:\LunaWEB - Workspace\luna_backend\build'
 $restartScript = Join-Path $beWorktree 'scripts\RestartMarcDev.ps1'
 
 New-Item -ItemType Directory -Path $workRoot, $oeTemp, $OutputDir -Force | Out-Null
