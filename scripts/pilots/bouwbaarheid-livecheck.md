@@ -26,9 +26,13 @@
    en schrijft de artikel-JSON al voor de orderscan. Elke soort krijgt
    maximaal één treffer. Artikelpasses stoppen na 60 seconden of 20.000
    bronregels per pass (FUR: 250); de orderscan stopt na 60 seconden of
-   5.000 kandidaten, maximaal 250 per typeprefix. BOM-, keten- en
-   orderdetailbudgetten beperken de geneste reads. Ontbrekende soorten
-   betekenen alleen dat de begrensde selectie geen kandidaat vond.
+   5.000 kandidaten, maximaal 250 per typeprefix. Elke artikelpass heeft
+   een eigen budget van 15.000 detailregels. De batch zoekt eerst een
+   artikel buiten beide V12-takken dat nergens in de BOM voorkomt, en
+   inspecteert voor Sikta alleen artikelen die de V12-Sikta-tak bereiken.
+   Voor de gewone samenstelling zoekt hij gericht via vaste regels met
+   positieve voorraad. Ontbrekende soorten betekenen alleen dat de
+   begrensde selectie geen kandidaat vond.
 
    Noteer peildatum, schema, case/parent artnr, BOM-regels, voorraad en norm.
    Kies gewone samenstelling, lege berekening (noteer welke tak), ongebruikt
