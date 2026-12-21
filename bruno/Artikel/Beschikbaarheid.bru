@@ -45,7 +45,8 @@ docs {
   voorraad en kapt de deling af op drie decimalen. Bij een samenstelling
   tellen vaste regels met positieve voorraad niet mee. Voor een Sikta Spot
   in de aparte Sikta-tak is `siktaUitzonderingToegepast: true` en tellen
-  montageonderdelen niet mee; zonder bruikbare regels geeft die tak null.
+  regels met een artnr in de tabel led_montage niet mee. Zonder bruikbare
+  regels retourneert die tak de V12-sentinel 999999, zonder bottlenecks.
 
   Voorbeeld respons:
   { "artnr": "ALV.Bamboo", "isSamengesteld": true, "bouwbareEenheden": 3.333,

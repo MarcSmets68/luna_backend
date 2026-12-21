@@ -13,7 +13,7 @@
                   aantal-gereserveerd, om CheckStock.p's legacy-gedrag
                   te volgen). Alleen directe voorraadcomponenten tellen mee.
                   Samenstellingen slaan vaste regels met positieve voorraad
-                  over; niet-samengestelde Sikta Spots slaan led_montage over.
+                  over; de Sikta Spot-tak sluit leden van led_montage uit.
     Syntax      : Called from Luna.Web.ArtikelHandler (GET
                   /web/artikel/{artnr}/beschikbaarheid)
     Description : Owns all DB access for this feature - no direct DB access
@@ -103,7 +103,8 @@ CLASS Luna.BusinessLogic.StockAvailabilityBE:
                 NEXT.
 
             IF (lSamengesteld AND artlijn.swVast EQ TRUE AND component-artikel.aantal GT 0)
-                OR (lSiktaSpot AND component-artikel.type EQ "led_montage":u) THEN
+                OR (lSiktaSpot AND CAN-FIND(FIRST led_montage
+                    WHERE led_montage.artnr EQ artlijn.l-artnr)) THEN
                 NEXT.
 
             /* BR-5: puur artikel.aantal van het component (niet aantal -
@@ -141,7 +142,8 @@ CLASS Luna.BusinessLogic.StockAvailabilityBE:
             ttBeschikbaarheid.isSamengesteld              = lSamengesteld OR lSiktaSpot
             ttBeschikbaarheid.bouwbareEenheden            = IF lSamengesteld THEN
                 (IF dMinBouwbaar EQ ? OR dMinBouwbaar GE 99999999 THEN 0 ELSE MAXIMUM(0, dMinBouwbaar))
-                ELSE IF lSiktaSpot AND dMinBouwbaar NE ? THEN MAXIMUM(0, MINIMUM(999999, dMinBouwbaar))
+                ELSE IF lSiktaSpot THEN
+                    (IF dMinBouwbaar EQ ? THEN 999999 ELSE MAXIMUM(0, MINIMUM(999999, dMinBouwbaar)))
                 ELSE ?
             ttBeschikbaarheid.siktaUitzonderingToegepast  = lSiktaSpot
             .
