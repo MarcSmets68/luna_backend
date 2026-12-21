@@ -1,0 +1,25 @@
+meta {
+  name: Inventarisverschillen ongeldig filter
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/inventarisverschillen?minPercWaarde=-1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  {"error":{"message":"Ongeldige minPercWaarde - verwacht een niet-negatief decimaal getal.","code":400}}
+}

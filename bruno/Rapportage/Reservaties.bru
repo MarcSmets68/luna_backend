@@ -1,0 +1,55 @@
+meta {
+  name: Reservaties
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/reservaties
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("Artikel- en bonregeltotalen sluiten aan op de selectie", () => {
+    expect(res.status).to.equal(200);
+    const { artikels, aantalArtikels, aantalRegels, totalen } = res.body;
+    const scaled = (value) => {
+      if (value === null) return null;
+      expect(value).to.match(/^-?\d+\.\d{10}$/);
+      return BigInt(value.replace(".", ""));
+    };
+    const sum = (rows, key) => rows.reduce((acc, row) => {
+      const val = scaled(row[key]);
+      return acc === null || val === null ? null : acc + val;
+    }, 0n);
+    const diff = (left, right) => left === null || right === null ? null : left - right;
+    expect(aantalArtikels).to.equal(artikels.length);
+    expect(aantalRegels).to.equal(artikels.reduce((sum, row) => sum + row.regels.length, 0));
+    for (const row of artikels) {
+      expect(row.artnr).to.be.a("string");
+      expect(row.aantalRegels).to.equal(row.regels.length);
+      expect(scaled(row.bonlijnGereserveerd)).to.equal(sum(row.regels, "gereserveerd"));
+      expect(scaled(row.verschil)).to.equal(diff(scaled(row.gereserveerd), scaled(row.bonlijnGereserveerd)));
+      for (const line of row.regels) {
+        expect(line.bonnr).to.be.a("number");
+        expect(line.lijnnr).to.be.a("number");
+        if (line.bonDatum !== null) expect(line.bonDatum).to.match(/^\d{4}-\d{2}-\d{2}$/);
+        if (line.klnr !== null) expect(line.klnr).to.be.a("number");
+      }
+    }
+    expect(scaled(totalen.artikelGereserveerd)).to.equal(sum(artikels, "gereserveerd"));
+    expect(scaled(totalen.bonlijnGereserveerd)).to.equal(sum(artikels, "bonlijnGereserveerd"));
+    expect(scaled(totalen.verschil)).to.equal(diff(scaled(totalen.artikelGereserveerd), scaled(totalen.bonlijnGereserveerd)));
+  });
+}
+
+docs {
+  Optionele filters: artnr (prefix), groep (exact), klnr en bonnr (positieve gehele getallen).
+  {"aantalArtikels":1,"aantalRegels":1,"totalen":{"artikelGereserveerd":"3.0000000000","bonlijnGereserveerd":"2.0000000000","verschil":"1.0000000000"},"artikels":[{"artnr":"A-1","omschrijving":"Armatuur","groep":"LAMP","voorraad":"7.0000000000","gereserveerd":"3.0000000000","bonlijnGereserveerd":"2.0000000000","verschil":"1.0000000000","aantalRegels":1,"regels":[{"bonnr":1001,"lijnnr":1,"bonDatum":"2026-12-01","klnr":42,"klantNaam":"Voorbeeld","gereserveerd":"2.0000000000"}]}]}
+}

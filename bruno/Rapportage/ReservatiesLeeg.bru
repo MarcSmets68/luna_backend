@@ -1,0 +1,27 @@
+meta {
+  name: Reservaties lege selectie
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/reservaties?artnr=SWF-52-4-BESTAAT-NIET&klnr=1&bonnr=1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("De lege selectie heeft nultotalen en geen rijen", () => {
+    expect(res.status).to.equal(200);
+    expect(res.body).to.deep.equal({"aantalArtikels":0,"aantalRegels":0,"totalen":{"artikelGereserveerd":"0.0000000000","bonlijnGereserveerd":"0.0000000000","verschil":"0.0000000000"},"artikels":[]});
+  });
+}
+
+docs {
+  {"aantalArtikels":0,"aantalRegels":0,"totalen":{"artikelGereserveerd":"0.0000000000","bonlijnGereserveerd":"0.0000000000","verschil":"0.0000000000"},"artikels":[]}
+}

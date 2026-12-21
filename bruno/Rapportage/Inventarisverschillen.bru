@@ -1,0 +1,52 @@
+meta {
+  name: Inventarisverschillen
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/inventarisverschillen
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+tests {
+  test("Rijtelling en exacte getekende totalen sluiten aan op de selectie", () => {
+    expect(res.status).to.equal(200);
+    const { aantalLijnen, totalen, regels } = res.body;
+    const scaled = (value) => {
+      if (value === null) return null;
+      expect(value).to.match(/^-?\d+\.\d{10}$/);
+      return BigInt(value.replace(".", ""));
+    };
+    expect(aantalLijnen).to.equal(regels.length);
+    expect(new Set(regels.map((row) => row.artnr)).size).to.equal(regels.length);
+    for (const row of regels) {
+      const voorraad = scaled(row.voorraad);
+      const geteld = scaled(row.geteld);
+      expect(scaled(row.verschil)).to.equal(voorraad === null || geteld === null ? null : voorraad - geteld);
+      for (const key of ["percAantal", "percWaarde"]) {
+        const value = scaled(row[key]);
+        expect(value === null || value >= 0n).to.equal(true);
+      }
+    }
+    for (const key of ["voorraad", "geteld", "verschil", "waardeVerschil"]) {
+      let sum = 0n;
+      for (const row of regels) {
+        const val = scaled(row[key]);
+        sum = sum === null || val === null ? null : sum + val;
+      }
+      expect(scaled(totalen[key])).to.equal(sum);
+    }
+  });
+}
+
+docs {
+  Optionele filters: artnr (prefix of NL-omschrijving), groep (exact), minPercAantal, minPercWaarde, alleenVerschillen.
+  {"aantalLijnen":1,"totalen":{"voorraad":"5.0000000000","geteld":"6.0000000000","verschil":"-1.0000000000","waardeVerschil":"-2.5000000000"},"regels":[{"groep":"LAMP","artnr":"A-1","omschrijving":"Armatuur","voorraad":"5.0000000000","geteld":"6.0000000000","verschil":"-1.0000000000","aprijs":"2.5000000000","waardeVerschil":"-2.5000000000","percAantal":"20.0000000000","percWaarde":"20.0000000000","tellers":"AA,BB"}]}
+}
