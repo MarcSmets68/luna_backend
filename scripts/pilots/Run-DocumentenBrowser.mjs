@@ -12,8 +12,12 @@ const marcTest = 'http://127.0.0.1:8080';
 const allowed = /^\/web\/documenten\/(?:werklijst|(?:factuur|offerte)\/\d+\/preview)$/;
 const bellijstRoutes = /^\/web\/documenten\/(?:werklijst|bellijst)$/;
 
-export function createGetOnlyProxy(upstream, token, browserKey, audit, routes = allowed) {
+export function createGetOnlyProxy(upstream, token, browserKey, audit, routes = allowed, inFlight = new Set()) {
   const expected = Buffer.from(browserKey);
+  const redact = value => value.replace(
+    /("(?:access[_-]?token|refresh[_-]?token|token|x-auth-token|authorization)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi,
+    '$1"[REDACTED]"',
+  ).replaceAll(token, '[REDACTED]').replaceAll(browserKey, '[REDACTED]');
   return createServer(async (request, response) => {
     let url;
     try { url = new URL(request.url, upstream); } catch { response.writeHead(400).end(); return; }
@@ -21,27 +25,51 @@ export function createGetOnlyProxy(upstream, token, browserKey, audit, routes = 
     const authorized = supplied.length === expected.length && timingSafeEqual(supplied, expected);
     const permitted = request.method === 'GET' && url.origin === upstream && routes.test(url.pathname);
     const event = { method: request.method, path: url.pathname, forwarded: authorized && permitted };
+    const isBellijst = event.path === '/web/documenten/bellijst';
+    const started = performance.now();
+    if (isBellijst) {
+      const query = new URLSearchParams(url.search);
+      for (const name of query.keys()) {
+        if (/token|authorization|password/i.test(name)) query.set(name, '[REDACTED]');
+      }
+      Object.assign(event, { query: redact(query.toString()), phase: Number(query.get('fase')),
+        status: null, upstreamStatus: null, durationMs: null, responseBody: null });
+    }
     audit.push(event);
     if (!event.forwarded) {
-      response.writeHead(authorized ? 405 : 401).end();
+      event.status = authorized ? 405 : 401;
+      if (isBellijst) Object.assign(event, { durationMs: Math.round(performance.now() - started), responseBody: '' });
+      response.writeHead(event.status).end();
       return;
     }
+    let done;
+    const pending = new Promise(resolve => { done = resolve; });
+    inFlight.add(pending);
     try {
       const result = await fetch(url, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(30000),
         headers: { 'X-Auth-Token': token, Accept: 'application/json' } });
-      event.status = result.status;
+      if (isBellijst) event.upstreamStatus = result.status;
       const body = Buffer.from(await result.arrayBuffer());
-      if (event.status === 200 && event.path === '/web/documenten/bellijst') {
+      if (isBellijst) event.responseBody = redact(body.toString('utf8')).slice(0, 1000);
+      if (isBellijst && result.status === 200) {
         const { items } = JSON.parse(body);
-        event.phase = Number(url.searchParams.get('fase'));
         event.rows = items.length;
         event.zeroSaldo = items.filter(row => row.saldo === 0).length;
         event.invoice140697 = items.some(row => row.nummer === 140697);
       }
+      event.status = result.status;
       response.writeHead(result.status, { 'Content-Type': result.headers.get('content-type') ?? 'application/json' });
       response.end(body);
-    } catch {
-      response.writeHead(502).end();
+    } catch (error) {
+      event.status = 502;
+      if (isBellijst) event.failure = error.name === 'TimeoutError' ? 'upstream-timeout' : error.cause?.code === 'ECONNREFUSED'
+        ? 'upstream-connection-refused' : error.name === 'SyntaxError' ? 'invalid-upstream-json' : 'upstream-or-proxy-error';
+      if (!response.headersSent) response.writeHead(event.status);
+      response.end();
+    } finally {
+      if (isBellijst) event.durationMs = Math.round(performance.now() - started);
+      inFlight.delete(pending);
+      done();
     }
   });
 }
@@ -125,6 +153,7 @@ export async function capture({ browser, origin, browserKey, output, bellijstAud
     await writeFile(join(output, name), Buffer.from(data, 'base64'), { flag: 'wx' });
     if (!clean) encodingNotes.push(`${name}: page text contains U+00C3 (possible mojibake on main).`);
   };
+  let phaseInProgress = 4;
   try {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }));
@@ -142,6 +171,7 @@ export async function capture({ browser, origin, browserKey, output, bellijstAud
           && [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Bellijst' && !button.disabled);
       })()`), 120000);
       for (const phase of [4, 5]) {
+        phaseInProgress = phase;
         const auditStart = bellijstAudit.length;
         const loadStarted = performance.now();
         if (phase === 4) {
@@ -195,6 +225,19 @@ export async function capture({ browser, origin, browserKey, output, bellijstAud
     assert.match(headings[2], /^Quantit/, 'Hidden-price quote should show a quantity column.');
     if (headings[2] !== 'Quantité') encodingNotes.push('03-offerte-zonder-prijzen.png: expected accented French quantity heading was not rendered exactly.');
     assert.ok(await evaluate("!document.querySelector('article').innerText.includes('EUR')"), 'Hidden-price quote shows currency.');
+  } catch (error) {
+    if (bellijstAudit) {
+      const filename = `bellijst-fase-${phaseInProgress}-fout.png`;
+      try {
+        await evaluate("document.querySelector('#bellijst')?.scrollIntoView({ block: 'start' })").catch(() => {});
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(output, filename), Buffer.from(data, 'base64'), { flag: 'wx' });
+        console.error(`Failure screenshot: ${join(output, filename)}`);
+      } catch {
+        console.error(`Could not capture ${filename}; browser unavailable or screenshot could not be saved.`);
+      }
+    }
+    throw error;
   } finally {
     input.end();
     for (const note of encodingNotes) console.log(`Encoding note: ${note}`);
@@ -321,7 +364,8 @@ async function runBrowser({ edge, repository, childEnv, output, token, bellijst 
   await mkdir(scratch);
   const audit = [];
   const browserKey = randomBytes(32).toString('hex');
-  const proxy = createGetOnlyProxy(marcTest, token, browserKey, audit, bellijst ? bellijstRoutes : allowed);
+  const inFlight = new Set();
+  const proxy = createGetOnlyProxy(marcTest, token, browserKey, audit, bellijst ? bellijstRoutes : allowed, inFlight);
   const gitOptions = { cwd: repository, env: childEnv, stdio: 'inherit' };
   const children = [];
   let checkedOut = false;
@@ -363,6 +407,7 @@ async function runBrowser({ edge, repository, childEnv, output, token, bellijst 
     }
     proxy.closeAllConnections();
     await new Promise(done => proxy.close(done));
+    await Promise.all(inFlight);
     await writeFile(join(output, 'backend-methods.json'), JSON.stringify(audit, null, 2));
     if (checkedOut) {
       await rm(join(worktree, 'node_modules'), { recursive: true, force: true, maxRetries: 3 });
