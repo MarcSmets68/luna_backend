@@ -736,19 +736,23 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         DEFINE VARIABLE oBody   AS JsonObject NO-UNDO.
         DEFINE VARIABLE hResult AS HANDLE     NO-UNDO.
         DEFINE VARIABLE cBtwKode AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE dAantal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dBedrag AS DECIMAL NO-UNDO.
 
         cBtwKode = OfflijnBE:ResolveBtwKode(pbSubtotaalLijn.artnr, pbSubtotaalLijn.btw-kode).
+        ASSIGN dAantal = IF plSplitsen AND pdSubAantal GT 1 THEN 1 ELSE pbSubtotaalLijn.aantal
+               dBedrag = FormPricingBE:LineAmount(dAantal, pbSubtotaalLijn.vprijs,
+                   pbSubtotaalLijn.meer_min, pbSubtotaalLijn.korting).
         oBody = NEW JsonObject().
         oBody:Add("artnr":u, pbSubtotaalLijn.artnr).
         oBody:Add("omschrijving":u, pbSubtotaalLijn.omschr).
-        oBody:Add("aantal":u, pbSubtotaalLijn.aantal).
-        oBody:Add("teLeveren":u, pbSubtotaalLijn.te-leveren).
+        oBody:Add("aantal":u, dAantal).
+        oBody:Add("teLeveren":u, IF plSplitsen AND pdSubAantal GT 1 THEN 1 ELSE pbSubtotaalLijn.te-leveren).
         oBody:Add("vprijs":u, pbSubtotaalLijn.vprijs).
         oBody:Add("aprijs":u, pbSubtotaalLijn.aprijs).
         oBody:Add("korting":u, pbSubtotaalLijn.korting).
         oBody:Add("btwKode":u, cBtwKode).
-        oBody:Add("bedrag":u, FormPricingBE:LineAmount(pbSubtotaalLijn.aantal,
-            pbSubtotaalLijn.vprijs, pbSubtotaalLijn.meer_min, pbSubtotaalLijn.korting)).
+        oBody:Add("bedrag":u, dBedrag).
         oBody:Add("klnr":u, bon.klnr).
         oBody:Add("groepnr":u, piNieuwGroep).
         oBody:Add("subgroepnr":u, NieuwSubgroepnr(pbSubtotaalLijn.subgroepnr)).
@@ -786,8 +790,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                 .
         END.
 
-        VoegBtwInvoerlijnToe(cBtwKode, FormPricingBE:LineAmount(pbSubtotaalLijn.aantal,
-            pbSubtotaalLijn.vprijs, pbSubtotaalLijn.meer_min, pbSubtotaalLijn.korting), 0).
+        VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0).
 
     END METHOD.
 
