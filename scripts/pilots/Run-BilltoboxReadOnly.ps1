@@ -201,6 +201,17 @@ function Read-Snapshot([string]$Name, [string]$Mode = 'invoice-period') {
     return $period[0].Substring(7).Split(' ')
 }
 
+function ConvertFrom-SnapshotJson([string]$Json) {
+    $rows = ConvertFrom-Json -InputObject $Json
+    foreach ($row in $rows) { $row }
+}
+
+function Get-VatBaseConflictIds($Rows) {
+    foreach ($row in $Rows) {
+        if ($row.vatBaseConflict -is [bool] -and $row.vatBaseConflict) { [string]$row.id }
+    }
+}
+
 function Assert-ConflictResponse([int]$Status, [string]$MediaType, [bool]$HasDisposition,
         [string]$Content, [string[]]$ExpectedNumbers) {
     if ($Status -ne 409 -or $MediaType -ine 'application/json' -or $HasDisposition) {
@@ -455,19 +466,19 @@ if ($JavaPath) {
 $successMode = 'invoice-period'
 $successSnapshot = 'before'
 $period = Read-Snapshot $successSnapshot $successMode
-$rows = @(Get-Content -LiteralPath (Join-Path $output "$successSnapshot.json") -Raw | ConvertFrom-Json)
-if ($rows | Where-Object { $_.vatBaseConflict -eq $true }) {
+$rows = @(ConvertFrom-SnapshotJson (Get-Content -LiteralPath (Join-Path $output "$successSnapshot.json") -Raw))
+if (Get-VatBaseConflictIds $rows) {
     Write-Host "Invoice 2280323's month contains VAT-base conflicts; trying its issue date for the successful export."
     $successMode = 'invoice-day'
     $successSnapshot = 'before-invoice-day'
     $period = Read-Snapshot $successSnapshot $successMode
-    $rows = @(Get-Content -LiteralPath (Join-Path $output "$successSnapshot.json") -Raw | ConvertFrom-Json)
+    $rows = @(ConvertFrom-SnapshotJson (Get-Content -LiteralPath (Join-Path $output "$successSnapshot.json") -Raw))
 }
 $conflictPeriod = @(Read-Snapshot 'conflict-before' 'find-conflict')
 if ($conflictPeriod.Count) {
     $conflictDate = $conflictPeriod[0]
-    $conflictRows = @(Get-Content -LiteralPath (Join-Path $output 'conflict-before.json') -Raw | ConvertFrom-Json)
-    $conflictIds = @($conflictRows | Where-Object { $_.vatBaseConflict -eq $true } | ForEach-Object { [string]$_.id })
+    $conflictRows = @(ConvertFrom-SnapshotJson (Get-Content -LiteralPath (Join-Path $output 'conflict-before.json') -Raw))
+    $conflictIds = @(Get-VatBaseConflictIds $conflictRows)
     if ($conflictPeriod.Count -ne 2 -or $conflictDate -cne $conflictPeriod[1] -or
         -not $conflictIds.Count -or $conflictRows.Count -gt 1000) {
         throw 'Discovered conflict date does not have a stable, exportable cohort. MarcTest was not changed.'
@@ -514,7 +525,7 @@ try {
     } else {
         Write-Host 'VAT-base conflicts: none found; HTTP 409 check skipped.'
     }
-    if ($rows | Where-Object { $_.vatBaseConflict -eq $true }) {
+    if (Get-VatBaseConflictIds $rows) {
         throw "Invoice 2280323's issue date also contains VAT-base conflicts; cannot validate a successful export containing it."
     }
     $zipPath = Join-Path $output "billtobox-$($period[0])-$($period[1]).zip"

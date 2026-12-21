@@ -19,7 +19,8 @@ if ($first -lt 0 -or $last -lt $first) { throw 'Pilot schema loader not found.' 
 . ([scriptblock]::Create($schema[$first..$last] -join "`n"))
 foreach ($function in $ast.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
-        $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Test-BilltoboxSchematron', 'Assert-ConflictResponse'
+        $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Test-BilltoboxSchematron', 'Assert-ConflictResponse',
+            'ConvertFrom-SnapshotJson', 'Get-VatBaseConflictIds'
 }) {
     . ([scriptblock]::Create($function.Extent.Text))
 }
@@ -42,6 +43,23 @@ foreach ($case in @(
     }
 }
 Write-Output 'PASS: HTTP 409 fixture matches both affected document numbers and rejects partial lists, extras, and ZIP responses.'
+
+$mixedDay = '[{"id":120357,"vatBaseConflict":true},{"id":120362,"vatBaseConflict":false},{"id":120361,"vatBaseConflict":true}]'
+$mixedResponse = '{"error":{"code":409,"message":"BTW-bases stemmen niet overeen: 120357, 120361."}}'
+foreach ($legacyJsonOutput in $false, $true) {
+    $mixedRows = @(& {
+        if ($legacyJsonOutput) {
+            function ConvertFrom-Json([string]$InputObject) {
+                $parsed = Microsoft.PowerShell.Utility\ConvertFrom-Json -InputObject $InputObject
+                Write-Output -NoEnumerate $parsed
+            }
+        }
+        ConvertFrom-SnapshotJson $mixedDay
+    })
+    if ($mixedRows.Count -ne 3) { throw 'Expected three individual rows in the mixed snapshot.' }
+    Assert-ConflictResponse 409 'application/json' $false $mixedResponse @(Get-VatBaseConflictIds $mixedRows)
+}
+Write-Output 'PASS: Mixed-day snapshot selects only the affected documents with either JSON array output shape.'
 
 function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$ExtraAddress, [string]$Country = 'BE') {
     $endpoint = if ($Number -and $Country -eq 'BE') { '<cbc:EndpointID schemeID="0208">' + $Number + '</cbc:EndpointID>' }
