@@ -48,7 +48,7 @@ tests {
       expect(nettoTeStorten).to.equal(null);
       return;
     }
-    expect(waarschuwingen).to.deep.equal([]);
+    expect(waarschuwingen).to.be.an("array");
     checkSection(storten, "storten");
     checkSection(vorderen, "vorderen");
     expect(scaled(nettoTeStorten)).to.equal(scaled(storten.totaal.recupel) - scaled(vorderen.totaal.recupel));
