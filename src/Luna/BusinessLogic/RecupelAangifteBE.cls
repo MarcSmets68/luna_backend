@@ -123,8 +123,10 @@ CLASS Luna.BusinessLogic.RecupelAangifteBE:
         DEFINE BUFFER bArtikel FOR artikel.
         DEFINE BUFFER bRecupel FOR recupel.
 
-        DEFINE VARIABLE oResponse      AS JsonObject NO-UNDO.
-        DEFINE VARIABLE aWarnings      AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE oResponse        AS JsonObject NO-UNDO.
+        DEFINE VARIABLE aWarnings        AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE aSkippedWarnings AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE iSkippedCount    AS INTEGER    NO-UNDO.
         DEFINE VARIABLE cRichting      AS CHARACTER  NO-UNDO.
         DEFINE VARIABLE cCategorie     AS CHARACTER  NO-UNDO.
         DEFINE VARIABLE cArtnr         AS CHARACTER  NO-UNDO.
@@ -159,6 +161,7 @@ CLASS Luna.BusinessLogic.RecupelAangifteBE:
 
         EMPTY TEMP-TABLE ttLijn.
         aWarnings = NEW JsonArray().
+        aSkippedWarnings = NEW JsonArray().
 
         Facturen:
         FOR EACH bFactuur FIELDS(facnr datum land type klnr naam munt)
@@ -211,9 +214,14 @@ CLASS Luna.BusinessLogic.RecupelAangifteBE:
                         WHERE bVoorzet.voorzetsel NE "":u
                           AND bLijn.artnr BEGINS bVoorzet.voorzetsel
                         NO-LOCK NO-ERROR.
-                    IF NOT AVAILABLE bVoorzet THEN
-                        cWarning = SUBSTITUTE("Voorzetsel niet gevonden voor artikel &1 (document &2, regel &3).":u,
-                            bLijn.artnr, bFactuur.facnr, bLijn.lijnnr).
+                    IF NOT AVAILABLE bVoorzet THEN DO:
+                        iSkippedCount = iSkippedCount + 1.
+                        IF aSkippedWarnings:Length LT 50 THEN
+                            AddWarning(aSkippedWarnings,
+                                SUBSTITUTE("Voorzetsel niet gevonden voor artikel &1 (document &2, regel &3) - artikel niet verwerkt (zoals V12).":u,
+                                    bLijn.artnr, bFactuur.facnr, bLijn.lijnnr)).
+                        NEXT.
+                    END.
                     ELSE IF bVoorzet.buitenland EQ ? THEN
                         cWarning = SUBSTITUTE("Buitenland-aanduiding ontbreekt voor voorzetsel &1 (document &2, regel &3).":u,
                             bVoorzet.voorzetsel, bFactuur.facnr, bLijn.lijnnr).
@@ -340,9 +348,13 @@ CLASS Luna.BusinessLogic.RecupelAangifteBE:
             END.
         END.
 
+        IF aWarnings:Length EQ 0 AND iSkippedCount GT 50 THEN
+            aSkippedWarnings:Add(SUBSTITUTE("In totaal &1 regel(s) zonder voorzetsel overgeslagen (zoals V12).":u,
+                iSkippedCount)).
+
         oResponse = NEW JsonObject().
         oResponse:Add("exactTotaal":u, aWarnings:Length EQ 0).
-        oResponse:Add("waarschuwingen":u, aWarnings).
+        oResponse:Add("waarschuwingen":u, IF aWarnings:Length EQ 0 THEN aSkippedWarnings ELSE aWarnings).
 
         IF aWarnings:Length EQ 0 THEN DO:
             oResponse:Add("munt":u, cMunt).

@@ -21,8 +21,15 @@ const server = createServer(async (req, res) => {
     if (route.endsWith("/config")) return send(200, {
       writesEnabled: false, pakbonWritesEnabled: false, factuurWritesEnabled: false, aanmaningWritesEnabled: enabled,
     });
-    if (route.endsWith("/bellijst") && url.search === "?fase=4&limit=1")
-      return send(200, { items: [{ nummer: 91001, klnr: 11790, naam: "ZTEST", swProforma: false, kanRegistrerenAanmaning: true, saldo: 98 }], hasMore: true });
+    if (route.endsWith("/bellijst") && url.search === "?fase=4&limit=1") {
+      const rows = [
+        { nummer: 91000, klnr: 11435, naam: "ZTEST", swProforma: false, kanRegistrerenAanmaning: false, saldo: 0, swBetaald: true },
+        { nummer: 91001, klnr: 11790, naam: "ZTEST", swProforma: false, kanRegistrerenAanmaning: true, saldo: 98, swBetaald: false },
+        { nummer: 91002, klnr: 11790, naam: "ZTEST", swProforma: false, kanRegistrerenAanmaning: true, saldo: 0, swBetaald: false },
+      ];
+      const open = rows.filter(row => row.swBetaald === false);
+      return send(200, { items: open.slice(0, 1).map(({ swBetaald, ...row }) => row), hasMore: open.length > 1 });
+    }
     if (route.endsWith("/afhaallijst") && url.search === "?fase=1&plaatsing=false")
       return send(200, { items: [{ nummer: 92001, klnr: 11790, naam: "ZTEST", plaatsing: false }], hasMore: false });
     if (route.endsWith("/11790/registratie") && url.search === "?facnr=91001&niveau=1")
