@@ -139,6 +139,82 @@ V12 daadwerkelijk toont. Dat moet de nieuwe openvergelijking aantonen.
 
 ## Live vergelijking
 
+### MarcTest-venster op LH-BART
+
+Pak `Week53-LiveWindow.zip` uit naar `C:\Users\Marc\week53\window`.
+Pak de geslaagde read-only run van `2729f1f` apart uit; hieronder wijst
+`$refs` naar de map die `reference-1.csv` t/m `reference-10.csv` bevat
+(geen bestand voor profiel 8). Gebruik Windows PowerShell en Node 22+.
+
+```powershell
+$w = 'C:\Users\Marc\week53\window'
+$refs = 'C:\Users\Marc\week53\run272'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$w\Week53-Window.ps1" -Phase Precheck
+```
+
+Vergelijk de laatste geslaagde MarcTest-deploy in CI met de afgedrukte
+`origin/main`-SHA. De werkkopie-HEAD is geen deploymentbewijs: de
+r-code draagt geen Git-revisie. Controleer ook rechtstreeks bij andere
+sessies (lakexport, Sikta, Peppol) dat niemand het slot gebruikt. De
+proceslijst detecteert bekende opdrachten, geen handmatig browserwerk.
+Ga bij onduidelijkheid niet door.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$w\Week53-Window.ps1" -Phase Deploy -ConfirmMainAndIdle
+```
+
+Deploy bouwt de gecombineerde article/form-feature in een verse worktree
+(article is al een voorouder van form), niet op de live build. Controleer
+vlak vóór de herstart opnieuw dat MarcTest op de gecontroleerde main
+draait en het slot vrij is; typ pas dan `DEPLOY`. De runner bewaart de
+originele build en SHA-256-manifest, weigert configuratiewijzigingen en
+gebruikt het restartscript uit een verse main-worktree. Onderbreek
+`RestartMarcDev.ps1` nooit terwijl het stopt of opstart.
+
+Start in een **tweede PowerShell-venster** de lokale frontend en wacht
+op de Ready-melding:
+
+```powershell
+$w = 'C:\Users\Marc\week53\window'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$w\Start-Week53Frontend.ps1"
+```
+
+Voer in het eerste venster beide bewijzen uit voordat je herstelt:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$w\Invoke-Week53Evidence.ps1" -Mode Shots -ReferenceDir "$refs"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$w\Invoke-Week53Evidence.ps1" -Mode Bruno
+```
+
+De browser maakt 14 PNG's (offerte én gekoppelde bon waar opgegeven) en
+`shots\values.csv` in de afgedrukte backend-runmap. Bedragen met twee
+zichtbare decimalen worden op die schermprecisie vergeleken. Velden die
+het formulier niet toont krijgen `NOT_SHOWN`, geen geslaagde
+vergelijking: o.a. Recupel per regel, BTW-code per regel, bon-aankoop per
+regel en bedragen op titelregels. De totaal- en BTW-groepvergelijking
+blijft wel verplicht. Review de screenshots; de CSV is geen visuele
+controle. Browser en Bruno gebruiken de lokale pilot-credential zonder
+die af te drukken en melden de sessie af. Browser-POST is uitsluitend
+toegestaan voor login, logout en de exacte read-only formulierberekening.
+Bruno vereist een HTTP 400 voor `FormulierDerdeBtwKode.bru` en meldt
+`WEEK53_ACTION_GAP` tenzij een actieve TEST-fixture via
+`-ActionArticle ... -ActionPrice ...` is opgegeven.
+
+Stop daarna alleen de Next-devserver met Ctrl+C. Herstel ook als bewijs
+faalt, zodra een eventuele restart volledig is afgelopen en het slot
+vrij is:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$w\Week53-Window.ps1" -Phase Restore -ConfirmRestoreIdle
+```
+
+Restore overschrijft geen ondertussen gewijzigde build en controleert
+bestanden, mappen, SHA-256, configuratiehash en
+`GET /web/test` met `databaseConnected=true`. Bewaar het originele
+manifest en `restored-window.json` bij het bewijs. Een verandering van
+de live build of configuratie buiten dit venster is een blokkade: niet
+handmatig overschrijven, maar afstemmen met de andere sessie.
+
 1. Compileer eerst. Controleer vlak vóór de herstart op LH-BART dat
    MarcTest op main draait en dat lakexport, Sikta, Peppol of niemand
    anders al herstart. Wacht zo nodig tot hun werk klaar is. Gebruik de
