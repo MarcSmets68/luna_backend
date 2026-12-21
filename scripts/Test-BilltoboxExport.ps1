@@ -24,11 +24,10 @@ foreach ($function in $ast.EndBlock.Statements | Where-Object {
     . ([scriptblock]::Create($function.Extent.Text))
 }
 
-function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$ExtraAddress,
-        [string]$Country = 'BE', [string]$VatCountry = $Country) {
-    $endpoint = if ($Number -and $VatCountry -eq 'BE') { '<cbc:EndpointID schemeID="0208">' + $Number + '</cbc:EndpointID>' }
+function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$ExtraAddress, [string]$Country = 'BE') {
+    $endpoint = if ($Number -and $Country -eq 'BE') { '<cbc:EndpointID schemeID="0208">' + $Number + '</cbc:EndpointID>' }
     $vat = if ($Number) {
-        "<cac:PartyTaxScheme><cbc:CompanyID>$VatCountry$Number</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>"
+        "<cac:PartyTaxScheme><cbc:CompanyID>$Country$Number</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>"
     }
     $extra = if ($ExtraAddress) { "<cbc:AdditionalStreetName>$ExtraAddress</cbc:AdditionalStreetName>" }
     @"
@@ -43,7 +42,7 @@ function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$Extra
 }
 
 function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat, [string]$ExtraAddress,
-        [switch]$DutchBuyer, [switch]$NoBuyerReference, [switch]$ForeignAddressBelgianVat) {
+        [switch]$DutchBuyer, [switch]$NoBuyerReference) {
     $id = if ($Kind -eq 'Invoice') { '2280323' } else { '2280324' }
     $type = if ($Kind -eq 'Invoice') { '380' } else { '381' }
     $due = if ($Kind -eq 'Invoice') { '<cbc:DueDate>2026-12-31</cbc:DueDate>' }
@@ -52,7 +51,6 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
     $seller = New-Party 'Supplier' 'Winkel &amp; Co.' '0123456749'
     $number = if (-not $NoBuyerVat) { '0765432146' }
     $buyer = if ($DutchBuyer) { New-Party 'Customer' 'Klant' '123456789B01' $ExtraAddress 'NL' }
-             elseif ($ForeignAddressBelgianVat) { New-Party 'Customer' 'Klant' $number $ExtraAddress 'NL' 'BE' }
              else { New-Party 'Customer' 'Klant' $number $ExtraAddress }
     $buyerReference = if ($NoBuyerReference) { '12345' } else { 'PO-38' }
     $taxCategory = if ($ReverseCharge) { 'AE' } else { 'S' }
@@ -103,7 +101,6 @@ $fixtures = [ordered]@{
     'private-credit' = (New-Fixture 'CreditNote' -NoBuyerVat)
     'dutch-buyer' = (New-Fixture 'Invoice' -DutchBuyer)
     'buyer-reference-fallback' = (New-Fixture 'Invoice' -NoBuyerReference)
-    'foreign-address-belgian-vat' = (New-Fixture 'Invoice' -ForeignAddressBelgianVat)
 }
 $settings = [Xml.XmlReaderSettings]::new()
 $settings.ValidationType = [Xml.ValidationType]::Schema
@@ -129,14 +126,6 @@ foreach ($name in $fixtures.Keys) {
         if ($doc.SelectSingleNode("$party/cbc:EndpointID", $ns) -or
             $doc.SelectSingleNode("$party/cac:PartyTaxScheme/cbc:CompanyID", $ns).InnerText -cne 'NL123456789B01') {
             throw 'A Dutch VAT number must be retained as VAT and not used as a Belgian endpoint.'
-        }
-    }
-    if ($name -eq 'foreign-address-belgian-vat') {
-        $party = '/*/cac:AccountingCustomerParty/cac:Party'
-        if ($doc.SelectSingleNode("$party/cbc:EndpointID[@schemeID='0208']", $ns).InnerText -cne '0765432146' -or
-            $doc.SelectSingleNode("$party/cac:PartyTaxScheme/cbc:CompanyID", $ns).InnerText -cne 'BE0765432146' -or
-            $doc.SelectSingleNode("$party/cac:PostalAddress/cac:Country/cbc:IdentificationCode", $ns).InnerText -cne 'NL') {
-            throw 'A Belgian VAT number must retain its Belgian endpoint and VAT country independently of the address.'
         }
     }
     if ($name -eq 'naam1') {

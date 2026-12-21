@@ -32,12 +32,6 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:END-ELEMENT(pcTag).
     END METHOD.
 
-    METHOD PRIVATE LOGICAL IsBelgianEnterpriseNumber(INPUT pcNumber AS CHARACTER):
-        IF LENGTH(pcNumber) NE 10 OR TRIM(pcNumber, "0123456789":u) NE "" THEN RETURN FALSE.
-        IF NOT (pcNumber BEGINS "0":u OR pcNumber BEGINS "1":u) THEN RETURN FALSE.
-        RETURN INTEGER(SUBSTRING(pcNumber, 9, 2)) EQ 97 - (INTEGER(SUBSTRING(pcNumber, 1, 8)) MODULO 97).
-    END METHOD.
-
     METHOD PRIVATE VOID Party(INPUT pcTag AS CHARACTER, INPUT pcName AS CHARACTER, INPUT pcName1 AS CHARACTER,
             INPUT pcStreet AS CHARACTER, INPUT pcPostcode AS CHARACTER, INPUT pcCity AS CHARACTER,
             INPUT pcCountry AS CHARACTER, INPUT pcVat AS CHARACTER):
@@ -47,8 +41,7 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:START-ELEMENT("cac:Party":u).
         IF pcVat NE ? AND TRIM(pcVat) NE "" THEN DO:
             cVat = CAPS(REPLACE(REPLACE(TRIM(pcVat), " ":u, "":u), ".":u, "":u)).
-            IF IsBelgianEnterpriseNumber(cVat) THEN cVat = "BE":u + cVat.
-            ELSE IF LENGTH(TRIM(pcCountry)) EQ 2 AND TRIM(SUBSTRING(cVat, 1, 1), "0123456789":u) EQ "" THEN
+            IF LENGTH(TRIM(pcCountry)) EQ 2 AND TRIM(SUBSTRING(cVat, 1, 1), "0123456789":u) EQ "" THEN
                 cVat = CAPS(TRIM(pcCountry)) + cVat.
             IF cVat BEGINS "BE":u AND LENGTH(cVat) GT 2 THEN DO:
                 cEndpoint = SUBSTRING(cVat, 3).

@@ -1157,8 +1157,6 @@ naar Billtobox, klanten of Peppol.
 
 De XML gebruikt de Peppol BIS Billing 3.0-profielkenmerken en neemt de
 Belgische ondernemingsnummers op als elektronische adressen (schema `0208`).
-Een nummer zonder landcode dat aan de Belgische nummer- en controlecijferregels
-voldoet, wordt ook bij een buitenlands factuuradres als Belgisch verwerkt.
 Bij een klant zonder btw-nummer of met een buitenlands btw-nummer blijft
 het elektronische adres weg; dit is geen volledig Peppol-conform document.
 Een buitenlands btw-nummer blijft wel opgenomen in de btw-gegevens. De tweede
