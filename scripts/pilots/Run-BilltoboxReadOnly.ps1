@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][switch]$MarcTestSlotGranted,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [Parameter(Mandatory)][string]$MainWorktree,
+    [switch]$CompileMain,
     [string]$CredentialFile = 'C:\Users\Marc\.luna-pilot-cred.xml',
     [string]$UblSchemaZip,
     [string]$SchematronDirectory,
@@ -15,21 +16,24 @@ if (-not $MarcTestSlotGranted -or $env:COMPUTERNAME -ine 'LH-BART') {
     throw 'Run only on LH-BART after being granted the exclusive MarcTest restart slot.'
 }
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+$MainWorktree = (Resolve-Path -LiteralPath $MainWorktree).Path
+$buildRoot = if ($CompileMain) { $MainWorktree } else { $root }
 $workspace = 'C:\LunaWEB - Workspace\luna_backend'
 $instance = 'C:\OpenEdge\MarcOepas'
 $properties = Join-Path $instance 'conf\openedge.properties'
 $liveBuild = Join-Path $workspace 'build'
-$nextBuild = Join-Path $root 'build'
+$nextBuild = Join-Path $buildRoot 'build'
 $restart = Join-Path $MainWorktree 'scripts\RestartMarcDev.ps1'
 $envFile = Join-Path $workspace 'scripts\luna-env.local'
 $output = [IO.Path]::GetFullPath($EvidenceDirectory)
 $baseUri = 'http://127.0.0.1:8080/web'
 $culture = [Globalization.CultureInfo]::InvariantCulture
-if ($root -eq $workspace -or (Test-Path -LiteralPath $nextBuild) -or
-    (Test-Path -LiteralPath (Join-Path $root 'scripts\luna-env.local'))) {
-    throw 'Run from a fresh feature worktree without build or scripts\luna-env.local.'
+if ($buildRoot -eq $workspace -or (Test-Path -LiteralPath $nextBuild) -or
+    (Test-Path -LiteralPath (Join-Path $buildRoot 'scripts\luna-env.local'))) {
+    throw 'Compile from a fresh worktree without build or scripts\luna-env.local.'
 }
-if ($output -notlike 'C:\Users\Marc\*' -or $output -like "$root\*" -or (Test-Path -LiteralPath $output)) {
+if ($output -notlike 'C:\Users\Marc\*' -or $output -like "$root\*" -or
+    $output -like "$buildRoot\*" -or (Test-Path -LiteralPath $output)) {
     throw 'Choose a new evidence folder under C:\Users\Marc outside the worktree.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $liveBuild 'Luna\Web\TestHandler.r') -PathType Leaf) -or
@@ -114,12 +118,50 @@ DEFINE VARIABLE oRows AS JsonArray NO-UNDO.
 DEFINE VARIABLE oRow AS JsonObject NO-UNDO.
 DEFINE VARIABLE dFrom AS DATE NO-UNDO.
 DEFINE VARIABLE dTo AS DATE NO-UNDO.
+DEFINE VARIABLE cMode AS CHARACTER NO-UNDO.
 DEFINE BUFFER bKlant FOR klant.
-FIND FIRST factuur NO-LOCK WHERE factuur.facnr EQ 2280323 AND factuur.TYPE EQ TRUE
-    AND factuur.stempel NE "O" AND factuur.stempel NE ? AND factuur.datum NE ? NO-ERROR.
-IF NOT AVAILABLE factuur THEN RETURN ERROR "Issued invoice 2280323 was not found.".
-ASSIGN dFrom = DATE(MONTH(factuur.datum), 1, YEAR(factuur.datum))
-       dTo = ADD-INTERVAL(dFrom, 1, "months") - 1.
+
+FUNCTION VatBaseConflict RETURNS LOGICAL (INPUT piRegime AS INTEGER, INPUT pdNet AS DECIMAL,
+    INPUT pdRecupel AS DECIMAL, INPUT pcCode1 AS CHARACTER, INPUT pdBase1 AS DECIMAL,
+    INPUT pcCode2 AS CHARACTER, INPUT pdBase2 AS DECIMAL):
+    DEFINE BUFFER bRegime FOR btw-regime.
+    DEFINE VARIABLE dNet AS DECIMAL NO-UNDO.
+    DEFINE VARIABLE dBases AS DECIMAL NO-UNDO.
+    FIND FIRST bRegime NO-LOCK WHERE bRegime.kode EQ piRegime NO-ERROR.
+    IF NOT AVAILABLE bRegime OR NOT bRegime.sw1 THEN RETURN FALSE.
+    ASSIGN dNet = ROUND(pdNet + (IF pdRecupel EQ ? THEN 0 ELSE pdRecupel), 2)
+           dBases = (IF pcCode1 EQ "" OR pcCode1 EQ ? THEN 0 ELSE pdBase1)
+                  + (IF pcCode2 EQ "" OR pcCode2 EQ ? THEN 0 ELSE pdBase2).
+    RETURN dNet NE ? AND dBases NE ? AND dNet NE dBases.
+END FUNCTION.
+
+cMode = ENTRY(2, SESSION:PARAMETER, "|").
+IF cMode EQ "find-conflict" THEN DO:
+    FOR EACH factuur NO-LOCK WHERE factuur.datum NE ?
+        AND factuur.stempel NE "O" AND factuur.stempel NE ? AND factuur.TYPE NE ?
+        BY factuur.datum DESCENDING:
+        IF VatBaseConflict(factuur.btw-reg, factuur.n-bedrag, factuur.recupel-bedrag,
+            factuur.btwkode[1], factuur.btwbasis[1], factuur.btwkode[2], factuur.btwbasis[2]) THEN DO:
+            ASSIGN dFrom = factuur.datum dTo = dFrom.
+            LEAVE.
+        END.
+    END.
+    IF dFrom EQ ? THEN DO:
+        PUT UNFORMATTED "NONE_FOUND" SKIP.
+        RETURN.
+    END.
+END.
+ELSE IF cMode EQ "invoice-period" OR cMode EQ "invoice-day" THEN DO:
+    FIND FIRST factuur NO-LOCK WHERE factuur.facnr EQ 2280323 AND factuur.TYPE EQ TRUE
+        AND factuur.stempel NE "O" AND factuur.stempel NE ? AND factuur.datum NE ? NO-ERROR.
+    IF NOT AVAILABLE factuur THEN RETURN ERROR "Issued invoice 2280323 was not found.".
+    IF cMode EQ "invoice-day" THEN ASSIGN dFrom = factuur.datum dTo = dFrom.
+    ELSE ASSIGN dFrom = DATE(MONTH(factuur.datum), 1, YEAR(factuur.datum))
+                dTo = ADD-INTERVAL(dFrom, 1, "months") - 1.
+END.
+ELSE
+    ASSIGN dFrom = DATE(INTEGER(SUBSTRING(cMode, 6, 2)), INTEGER(SUBSTRING(cMode, 9, 2)), INTEGER(SUBSTRING(cMode, 1, 4)))
+           dTo = dFrom.
 PUT UNFORMATTED "PERIOD=" ISO-DATE(dFrom) " " ISO-DATE(dTo) SKIP.
 oRows = NEW JsonArray().
 FOR EACH factuur NO-LOCK WHERE factuur.datum GE dFrom AND factuur.datum LE dTo
@@ -137,22 +179,64 @@ FOR EACH factuur NO-LOCK WHERE factuur.datum GE dFrom AND factuur.datum LE dTo
     oRow:Add("gross", factuur.b-bedrag).
     oRow:Add("prepaid", factuur.voorschot).
     oRow:Add("payable", factuur.totaal).
+    oRow:Add("vatBaseConflict", VatBaseConflict(factuur.btw-reg, factuur.n-bedrag, factuur.recupel-bedrag,
+        factuur.btwkode[1], factuur.btwbasis[1], factuur.btwkode[2], factuur.btwbasis[2])).
     oRow:Add("invoiceAccounting", factuur.boekhouding).
     oRow:Add("customerAccounting", IF AVAILABLE bKlant THEN bKlant.boekhouding ELSE ?).
     oRows:Add(oRow).
 END.
-IF NOT oRows:WriteFile(SESSION:PARAMETER, FALSE) THEN RETURN ERROR "Could not write source snapshot.".
+IF NOT oRows:WriteFile(ENTRY(1, SESSION:PARAMETER, "|"), FALSE) THEN RETURN ERROR "Could not write source snapshot.".
 PUT UNFORMATTED "READ_OK" SKIP.
 '@ | Set-Content -LiteralPath $readProc -Encoding ASCII
 
-function Read-Snapshot([string]$Name) {
-    $params = '-T "{0}" -p "{1}" -param "{2}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA' -f $output, $readProc, (Join-Path $output "$Name.json")
+function Read-Snapshot([string]$Name, [string]$Mode = 'invoice-period') {
+    $params = '-T "{0}" -p "{1}" -param "{2}|{3}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA' -f
+        $output, $readProc, (Join-Path $output "$Name.json"), $Mode
     $lines = @(Invoke-DocumentenAblBatch $progres $params (Join-Path $output "$Name.log"))
     $period = @($lines | Where-Object { $_ -cmatch '^PERIOD=\d{4}-\d\d-\d\d \d{4}-\d\d-\d\d$' })
+    if ($Mode -ceq 'find-conflict' -and $period.Count -eq 0 -and $lines -ccontains 'NONE_FOUND') { return }
     if ($period.Count -ne 1 -or $lines -cnotcontains 'READ_OK') {
         throw "Could not read factuur records, see $Name.log. No retry."
     }
     return $period[0].Substring(7).Split(' ')
+}
+
+function Assert-ConflictResponse([int]$Status, [string]$MediaType, [bool]$HasDisposition,
+        [string]$Content, [string[]]$ExpectedNumbers) {
+    if ($Status -ne 409 -or $MediaType -ine 'application/json' -or $HasDisposition) {
+        throw "Expected a JSON HTTP 409 with no attachment; got status $Status, media type '$MediaType', attachment=$HasDisposition."
+    }
+    $body = $Content | ConvertFrom-Json
+    if ($body.error.code -ne 409 -or $body.error.message -isnot [string]) {
+        throw 'Expected the standard JSON HTTP 409 error.'
+    }
+    $actual = @([regex]::Matches($body.error.message, '\b\d+\b') | ForEach-Object { $_.Value } | Sort-Object)
+    $expected = @($ExpectedNumbers | Sort-Object)
+    if (($actual -join ',') -cne ($expected -join ',')) {
+        throw "HTTP 409 did not list all affected documents: expected [$($expected -join ', ')], got [$($actual -join ', ')]."
+    }
+}
+
+function Test-ConflictExport([string]$Date, [string[]]$ExpectedNumbers, [string]$Token) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $client = [Net.Http.HttpClient]::new($handler)
+    try {
+        $client.Timeout = [TimeSpan]::FromSeconds(120)
+        $client.DefaultRequestHeaders.Add('X-Auth-Token', $Token)
+        $client.DefaultRequestHeaders.Accept.ParseAdd('application/json')
+        $response = $client.GetAsync("$baseUri/factuur/boekhoudexport?van=$Date&tot=$Date").GetAwaiter().GetResult()
+        try {
+            $mediaType = $response.Content.Headers.ContentType.MediaType
+            $hasDisposition = $response.Content.Headers.Contains('Content-Disposition')
+            $content = if ($mediaType -ieq 'application/json' -and -not $hasDisposition) {
+                $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            }
+            if ($content) { [IO.File]::WriteAllText((Join-Path $output 'conflict-response.json'), $content) }
+            Assert-ConflictResponse ([int]$response.StatusCode) $mediaType $hasDisposition $content $ExpectedNumbers
+        } finally { $response.Dispose() }
+    } finally { $client.Dispose() }
 }
 
 function Wait-Ready {
@@ -364,21 +448,41 @@ if ($JavaPath) {
     $schematronEvidence = Join-Path $output 'schematron'
     $null = New-Item -ItemType Directory -Path $schematronEvidence
 } else {
+    if ($CompileMain) { throw 'The main rerun requires Java and all three Schematron stylesheets; MarcTest was not changed.' }
     Write-Warning 'EN 16931 / Peppol BIS Schematron validation skipped: no Java runtime found. This is not a Schematron pass.'
 }
 
-$period = Read-Snapshot 'before'
-$rows = Get-Content -LiteralPath (Join-Path $output 'before.json') -Raw | ConvertFrom-Json
+$successMode = 'invoice-period'
+$successSnapshot = 'before'
+$period = Read-Snapshot $successSnapshot $successMode
+$rows = @(Get-Content -LiteralPath (Join-Path $output "$successSnapshot.json") -Raw | ConvertFrom-Json)
+if ($rows | Where-Object { $_.vatBaseConflict -eq $true }) {
+    Write-Host "Invoice 2280323's month contains VAT-base conflicts; trying its issue date for the successful export."
+    $successMode = 'invoice-day'
+    $successSnapshot = 'before-invoice-day'
+    $period = Read-Snapshot $successSnapshot $successMode
+    $rows = @(Get-Content -LiteralPath (Join-Path $output "$successSnapshot.json") -Raw | ConvertFrom-Json)
+}
+$conflictPeriod = @(Read-Snapshot 'conflict-before' 'find-conflict')
+if ($conflictPeriod.Count) {
+    $conflictDate = $conflictPeriod[0]
+    $conflictRows = @(Get-Content -LiteralPath (Join-Path $output 'conflict-before.json') -Raw | ConvertFrom-Json)
+    $conflictIds = @($conflictRows | Where-Object { $_.vatBaseConflict -eq $true } | ForEach-Object { [string]$_.id })
+    if ($conflictPeriod.Count -ne 2 -or $conflictDate -cne $conflictPeriod[1] -or
+        -not $conflictIds.Count -or $conflictRows.Count -gt 1000) {
+        throw 'Discovered conflict date does not have a stable, exportable cohort. MarcTest was not changed.'
+    }
+}
 $backup = Join-Path $output 'original-build'
 $originalManifest = @(Manifest $liveBuild)
 Copy-Item -LiteralPath $liveBuild -Destination $backup -Recurse
 if (Compare-Object $originalManifest @(Manifest $backup)) { throw 'The build backup differs from the running build.' }
 
-$compiler = Join-Path $root 'scripts\compile.ps1'
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compiler -BackendRoot $root -TempDirectory $output |
+$compiler = Join-Path $buildRoot 'scripts\compile.ps1'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compiler -BackendRoot $buildRoot -TempDirectory $output |
     Tee-Object -FilePath (Join-Path $output 'compile.log')
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $nextBuild 'Luna\BusinessLogic\BoekhoudExportBE.r'))) {
-    throw 'Feature compile failed; MarcTest was not changed.'
+    throw 'Pilot compile failed; MarcTest was not changed.'
 }
 if (Compare-Object $originalManifest @(Manifest $liveBuild)) { throw 'MarcTest build changed before deploy.' }
 
@@ -396,12 +500,29 @@ try {
         Remove-Variable credential, payload -ErrorAction SilentlyContinue
     }
     if ([string]::IsNullOrWhiteSpace($token)) { throw 'MarcTest login did not return a token.' }
+    if ($conflictPeriod.Count) {
+        try {
+            Test-ConflictExport $conflictDate $conflictIds $token
+        } finally {
+            $null = Read-Snapshot 'conflict-after' $conflictDate
+            if ((Get-FileHash -LiteralPath (Join-Path $output 'conflict-before.json')).Hash -cne
+                (Get-FileHash -LiteralPath (Join-Path $output 'conflict-after.json')).Hash) {
+                throw 'The source records or accounting flags changed during the 409 check.'
+            }
+        }
+        Write-Host "HTTP 409 on ${conflictDate}: all affected numbers ($($conflictIds -join ', ')), no ZIP; source and accounting flags unchanged."
+    } else {
+        Write-Host 'VAT-base conflicts: none found; HTTP 409 check skipped.'
+    }
+    if ($rows | Where-Object { $_.vatBaseConflict -eq $true }) {
+        throw "Invoice 2280323's issue date also contains VAT-base conflicts; cannot validate a successful export containing it."
+    }
     $zipPath = Join-Path $output "billtobox-$($period[0])-$($period[1]).zip"
     $request = @{ Uri = "$baseUri/factuur/boekhoudexport?van=$($period[0])&tot=$($period[1])"; OutFile = $zipPath; TimeoutSec = 120; MaximumRedirection = 0 }
     $null = Invoke-WebRequest -UseBasicParsing @request -Headers @{ 'X-Auth-Token' = $token; Accept = 'application/zip' }
     $businessRuleFailures = @(Assert-Export $zipPath $rows)
-    $null = Read-Snapshot 'after'
-    if ((Get-FileHash -LiteralPath (Join-Path $output 'before.json')).Hash -cne
+    $null = Read-Snapshot 'after' $successMode
+    if ((Get-FileHash -LiteralPath (Join-Path $output "$successSnapshot.json")).Hash -cne
         (Get-FileHash -LiteralPath (Join-Path $output 'after.json')).Hash) {
         throw 'The source records or accounting flags changed during the check.'
     }

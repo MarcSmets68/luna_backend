@@ -19,10 +19,29 @@ if ($first -lt 0 -or $last -lt $first) { throw 'Pilot schema loader not found.' 
 . ([scriptblock]::Create($schema[$first..$last] -join "`n"))
 foreach ($function in $ast.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
-        $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Test-BilltoboxSchematron'
+        $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Test-BilltoboxSchematron', 'Assert-ConflictResponse'
 }) {
     . ([scriptblock]::Create($function.Extent.Text))
 }
+
+$numbers = '2280323', '2280324'
+$conflict = '{"error":{"code":409,"message":"BTW-bases stemmen niet overeen: 2280324, 2280323."}}'
+Assert-ConflictResponse 409 'application/json' $false $conflict $numbers
+foreach ($case in @(
+    @{ status = 200; type = 'application/zip'; attachment = $true; content = 'PK'; error = 'Expected a JSON HTTP 409*' },
+    @{ status = 409; type = 'application/json'; attachment = $true; content = $conflict; error = 'Expected a JSON HTTP 409*' },
+    @{ status = 409; type = 'application/json'; attachment = $false; content = $conflict.Replace('"code":409','"code":400'); error = 'Expected the standard JSON HTTP 409 error.' },
+    @{ status = 409; type = 'application/json'; attachment = $false; content = $conflict.Replace('2280324, ',''); error = 'HTTP 409 did not list all affected documents:*' },
+    @{ status = 409; type = 'application/json'; attachment = $false; content = $conflict.Replace('2280324, ','2280324, 2280325, '); error = 'HTTP 409 did not list all affected documents:*' }
+)) {
+    try {
+        Assert-ConflictResponse $case.status $case.type $case.attachment $case.content $numbers
+        throw 'Expected the invalid conflict response to be rejected.'
+    } catch {
+        if ($_.Exception.Message -notlike $case.error) { throw }
+    }
+}
+Write-Output 'PASS: HTTP 409 fixture matches both affected document numbers and rejects partial lists, extras, and ZIP responses.'
 
 function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$ExtraAddress, [string]$Country = 'BE') {
     $endpoint = if ($Number -and $Country -eq 'BE') { '<cbc:EndpointID schemeID="0208">' + $Number + '</cbc:EndpointID>' }

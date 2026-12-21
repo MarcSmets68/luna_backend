@@ -1184,6 +1184,13 @@ Peppol-regels voor het ontbrekende elektronische adres van een klant zonder
 btw-nummer of met een buitenlands btw-nummer (`R010`, `R219`, `R150`): die
 worden als waarschuwing getoond.
 Zonder Java wordt deze controle overgeslagen, niet als geslaagd gemeld.
+Voor de hercontrole van `main`: start de pilot met `-CompileMain` en geef
+`-MainWorktree` op als schone, verse worktree op `origin/main`, zonder
+`build` of `scripts/luna-env.local`. Java en de drie Schematrons zijn dan
+verplicht. De pilot zoekt ook een dag met afwijkende btw-bases op LunaNew
+4500, controleert de volledige 409 zonder ZIP, en vergelijkt de bronrecords
+en boekhoudvlaggen voor en na die aanvraag. Als de scan niets vindt, meldt
+de pilot dat expliciet.
 
 ### Factuur uit pakbon (3B)
 
