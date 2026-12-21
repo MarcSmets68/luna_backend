@@ -233,7 +233,7 @@ CLASS Luna.BusinessLogic.FormPricingBE:
             IF i EQ iKortingsregel THEN
             DO:
                 ASSIGN dAantal = -1 dPrijs = dVasteKort dKost = 0 dKort = 0
-                    cCode = "3":u dRecupUnit = 0 dRecup = 0 dBedrag = -dVasteKort
+                    cCode = "3":u dRecupUnit = 0 dRecup = 0 dBedrag = 0 - dVasteKort
                     lHasDiscountArt = TRUE dBasis = dBasis + dBedrag.
                 IF dBedrag NE 0 THEN DO:
                     hLine:BUFFER-CREATE().

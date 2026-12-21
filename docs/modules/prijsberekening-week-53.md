@@ -7,6 +7,8 @@ worktrees, compileert beide zonder herstart en bewaart revisies, logs en
 de 4500-pilotuitvoer onder `week53-output` naast het script.
 Voeg `-PilotsOnly` toe om de compile-stap over te slaan en uitsluitend
 de read-only pilots uit een nieuwe worktree van de form-branch te draaien.
+Gebruik in plaats daarvan `-CompileOnly` om alleen de form-branch te
+compileren (inclusief de pilot-syntaxcontrole), zonder de pilots uit te voeren.
 
 Voor losse controles: voer de opdrachten op LH-BART
 uit vanuit de backend-workspace, met de bestaande testlogin. Houd de

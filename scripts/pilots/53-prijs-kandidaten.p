@@ -142,7 +142,7 @@ PUT UNFORMATTED "WEEK53_CANDIDATES_OK" SKIP.
 PROCEDURE VoegBtw:
     DEFINE INPUT PARAMETER pcCode AS CHARACTER NO-UNDO.
     DEFINE INPUT-OUTPUT PARAMETER pcCodes AS CHARACTER NO-UNDO.
-    IF pcCode NE "" AND LOOKUP(pcCode, pcCodes) EQ 0 THEN
+    IF pcCode NE ? AND pcCode NE "" AND LOOKUP(pcCode, pcCodes) EQ 0 THEN
         pcCodes = pcCodes + (IF pcCodes EQ "" THEN "" ELSE ",":u) + pcCode.
 END PROCEDURE.
 

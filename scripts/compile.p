@@ -15,6 +15,7 @@ DEFINE VARIABLE cSaveDir AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cNetLib  AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cCheckFile AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cBasePropath AS CHARACTER NO-UNDO.
+DEFINE VARIABLE cDlc AS CHARACTER NO-UNDO.
 DEFINE VARIABLE iCheckFile AS INTEGER NO-UNDO.
 DEFINE VARIABLE iCheckMessage AS INTEGER NO-UNDO.
 
@@ -24,18 +25,24 @@ IF SESSION:CPSTREAM NE "UTF-8":u OR SESSION:CPINTERNAL NE "UTF-8":u OR
     RETURN.
 END.
 
+cDlc = OS-GETENV("DLC":u).
+IF cDlc EQ ? OR cDlc EQ "" THEN DO:
+    MESSAGE "ERROR compiling: DLC is not set.".
+    RETURN.
+END.
+
 /* OE 12.8+ ships the HTTP/WebHandler library as OpenEdge.Net.apl;
    OE 12.2 still ships it as OpenEdge.Net.pl. Pick whichever exists. */
-cNetLib = OS-GETENV("DLC":u) + "/tty/netlib/OpenEdge.Net.apl":u.
+cNetLib = cDlc + "/tty/netlib/OpenEdge.Net.apl":u.
 FILE-INFO:FILE-NAME = cNetLib.
 IF FILE-INFO:FULL-PATHNAME = ? THEN
-    cNetLib = OS-GETENV("DLC":u) + "/tty/netlib/OpenEdge.Net.pl":u.
+    cNetLib = cDlc + "/tty/netlib/OpenEdge.Net.pl":u.
 
 ASSIGN
     cSrcDir   = ENTRY(1, SESSION:PARAMETER, ";")
     cBuildDir = ENTRY(2, SESSION:PARAMETER, ";")
     PROPATH   = cSrcDir + ",":u
-              + OS-GETENV("DLC":u) + "/tty,":u
+              + cDlc + "/tty,":u
               + cNetLib + ",":u
               + PROPATH
     .

@@ -2,10 +2,12 @@
 param(
     [string]$Repository = (Get-Location).Path,
     [string]$OutputRoot = (Join-Path $PSScriptRoot 'week53-output'),
-    [switch]$PilotsOnly
+    [switch]$PilotsOnly,
+    [switch]$CompileOnly
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PilotsOnly -and $CompileOnly) { throw 'Use either -PilotsOnly or -CompileOnly, not both.' }
 if ($env:COMPUTERNAME -ine 'LH-BART') { throw 'Run only on LH-BART.' }
 $repo = (Resolve-Path -LiteralPath $Repository).ProviderPath
 $dlc = if ($env:DLC) { $env:DLC } else { 'C:\Progress\OpenEdge' }
@@ -56,7 +58,7 @@ function Invoke-Pilot([string]$Name, [string]$Output, [string]$Fixture) {
 }
 
 $failures = @()
-$branchNames = if ($PilotsOnly) { 'form' } else { $branches.Keys }
+$branchNames = if ($PilotsOnly -or $CompileOnly) { 'form' } else { $branches.Keys }
 foreach ($name in $branchNames) {
     $branch = $branches[$name]
     $tree = Join-Path $run $name
@@ -77,7 +79,7 @@ foreach ($name in $branchNames) {
             }
             Move-Item -LiteralPath (Join-Path $tree 'build') -Destination (Join-Path $run "$name-build")
         }
-        if ($name -ne 'form') { continue }
+        if ($CompileOnly -or $name -ne 'form') { continue }
         $pilots = Join-Path $tree 'scripts\pilots'
         $candidates = Join-Path $run 'candidates.csv'
         Invoke-Pilot '53-prijs-kandidaten.p' $candidates
@@ -109,5 +111,5 @@ if ($failures.Count) {
     $failures | Set-Content -LiteralPath (Join-Path $run 'failures.txt')
     throw "Week 53 incomplete. See $run."
 }
-$runDescription = if ($PilotsOnly) { 'read-only pilot' } else { 'compile and read-only pilot' }
+$runDescription = if ($PilotsOnly) { 'read-only pilot' } elseif ($CompileOnly) { 'form compile' } else { 'compile and read-only pilot' }
 Write-Host "Week 53 $runDescription output: $run"
