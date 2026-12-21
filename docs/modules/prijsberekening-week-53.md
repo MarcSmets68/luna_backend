@@ -14,22 +14,29 @@ $env:PROPATH = "$pilot,$env:PROPATH"
 & $pro -b -p "$pilot\53-prijs-kandidaten.p" @db
 # Herhaal voor elke kandidaat, met de uitgegeven nummers.
 & $pro -b -p "$pilot\53-prijs-referentie.p" -param 'offnr,versie,bonnr' @db
+# Voor een offerte met opnieuw op te zoeken artikelprijzen:
+& $pro -b -p "$pilot\53-prijs-referentie.p" -param 'offnr,versie,bonnr,herprijs' @db
 ```
 
 Gebruik `0` voor een ontbrekende offerte of bon. De selectie geeft de
 eerste kandidaat per profiel en meldt ontbrekende profielen expliciet.
 Controleer koppeling, isolatie, werkelijke kortingslookup en de actieve
 actie op de peildatum voordat je een kandidaat als bewijs telt. De
-referentie gebruikt opgeslagen regelbedragen als invoer voor de
-rapporttotalen; dat is geen onafhankelijke herprijstest van `Prijs.i`.
-Gebruik daarvoor ook het V12-formulier op de testomgeving, zonder de
-schrijvende print- of bewaaracties te starten.
+referentie berekent regelbedragen en totalen opnieuw. Standaard neemt ze
+opgeslagen eenheidsprijzen en regelkortingen over, zodat handmatige prijzen
+behouden blijven. `herprijs` zoekt artikelprijzen en K1/K2-kortingen opnieuw
+op voor offerteregels; gebruik die stand niet voor handmatige of historische
+prijzen. Vergelijk de puntkomma-gescheiden regels, BTW-regels, totalen en
+marge ook met het V12-formulier zonder de schrijvende print- of
+bewaaracties te starten.
 
 ## Live vergelijking
 
-1. Stem het MarcTest-venster af met lakexport en Sikta. Compileer eerst,
-   gebruik de bestaande `/pricing`-mapping, herstart niet gelijktijdig en
-   controleer `GET /web/test` op `databaseConnected:true`.
+1. Compileer eerst. Controleer vlak vóór de herstart op LH-BART dat
+   MarcTest op main draait en dat lakexport, Sikta, Peppol of niemand
+   anders al herstart. Wacht zo nodig tot hun werk klaar is. Gebruik de
+   bestaande `/pricing`-mapping en controleer na de herstart
+   `GET /web/test` op `databaseConnected:true`.
 2. Open V12 en de webformulieren op dezelfde testrecords. Leg per
    profiel offerte/versie en bon, peildatum, BTW-regime en relevante
    `syspara`-vlaggen vast. Vergelijk regelprijzen, kortingen, Recupel,

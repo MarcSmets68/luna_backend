@@ -1218,6 +1218,10 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         DEFINE VARIABLE dDocKortingPercentage AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE hResultaatDataset     AS HANDLE    NO-UNDO.
         DEFINE VARIABLE hTotaalBuffer         AS HANDLE    NO-UNDO.
+        DEFINE BUFFER bTotalLine FOR bonlijn.
+        DEFINE VARIABLE dNettoRuw AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAankoop AS DECIMAL NO-UNDO.
 
         FIND FIRST bBtwRegime NO-LOCK WHERE bBtwRegime.kode EQ bon.btw-reg NO-ERROR.
         lSwRegime = (IF AVAILABLE bBtwRegime THEN bBtwRegime.sw1 ELSE TRUE).
@@ -1238,12 +1242,24 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         hTotaalBuffer = hResultaatDataset:GET-BUFFER-HANDLE("ttBtwTotaal":u).
         hTotaalBuffer:FIND-FIRST().
 
+        FOR EACH bTotalLine OF bon NO-LOCK:
+            dNettoRuw = dNettoRuw + bTotalLine.bedrag.
+            IF lSwPrijsRecup THEN dRecupel = dRecupel + bTotalLine.totaal-recupel.
+            IF bTotalLine.bedrag NE 0 THEN
+                dAankoop = dAankoop + ROUND(bTotalLine.aantal * bTotalLine.aprijs, 2).
+        END.
+
         ASSIGN
             dResultTotBtw        = hTotaalBuffer:BUFFER-FIELD("totBtw":u):BUFFER-VALUE
             dResultTotaalBasis   = hTotaalBuffer:BUFFER-FIELD("totaalBasis":u):BUFFER-VALUE
             dResultTotaalInclBtw = hTotaalBuffer:BUFFER-FIELD("totaalInclBtw":u):BUFFER-VALUE
             bon.tot-btw          = dResultTotBtw
             bon.b-bedrag         = dResultTotaalInclBtw
+            bon.n-bedrag         = dResultTotaalBasis - dRecupel
+            bon.recupel-bedrag   = dRecupel
+            bon.a-bedrag         = dAankoop
+            bon.kvk-bedrag       = ROUND(dNettoRuw * bon.kort-kont / 100, 2)
+            bon.kort-bedrag      = bon.n-bedrag - dNettoRuw
             .
 
     END METHOD.

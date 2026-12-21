@@ -37,6 +37,13 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dBtw AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dTotaal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dNettoRuw AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAankoop AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAfNetto AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAfRecupel AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAfBtw AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAfTotaal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE oAfTotals AS Luna.BusinessLogic.OrderbevestigingPrintTotals NO-UNDO.
         DEFINE VARIABLE iChangedLine AS INTEGER INITIAL ? NO-UNDO.
         DEFINE BUFFER bTotalLine FOR bonlijn.
 
@@ -45,15 +52,26 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         DO ON ERROR UNDO, THROW:
             oTotals = Luna.BusinessLogic.OrderbevestigingPrintTotals:ForOpenBon(BUFFER pbBon).
             IF NOT VALID-OBJECT(oTotals) THEN RETURN.
+            oAfTotals = NEW Luna.BusinessLogic.OrderbevestigingPrintTotals(oTotals:lBtw, 0).
 
             FOR EACH bTotalLine NO-LOCK
                 WHERE bTotalLine.bonnr EQ pbBon.bonnr
                   AND (iChangedLine EQ ? OR bTotalLine.lijnnr NE iChangedLine)
                 BY bTotalLine.lijnnr:
                 oTotals:AddBonLine(BUFFER bTotalLine).
+                oAfTotals:AddAfgehaaldeLijn(BUFFER bTotalLine).
+                IF bTotalLine.bedrag NE 0 THEN
+                    dAankoop = dAankoop + ROUND(bTotalLine.aantal * bTotalLine.aprijs, 2).
             END.
-            IF AVAILABLE pbLine AND NOT plDeleting THEN oTotals:AddBonLine(BUFFER pbLine).
+            IF AVAILABLE pbLine AND NOT plDeleting THEN DO:
+                oTotals:AddBonLine(BUFFER pbLine).
+                oAfTotals:AddAfgehaaldeLijn(BUFFER pbLine).
+                IF pbLine.bedrag NE 0 THEN
+                    dAankoop = dAankoop + ROUND(pbLine.aantal * pbLine.aprijs, 2).
+            END.
+            dNettoRuw = oTotals:dNetto.
             oTotals:GetTotals(OUTPUT dNetto, OUTPUT dRecupel, OUTPUT dBtw, OUTPUT dTotaal).
+            oAfTotals:GetTotals(OUTPUT dAfNetto, OUTPUT dAfRecupel, OUTPUT dAfBtw, OUTPUT dAfTotaal).
 
             CATCH oError AS AppError:
                 IF oError:GetMessageNum(1) NE 409 THEN UNDO, THROW oError.
@@ -63,11 +81,36 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         ASSIGN pbBon.n-bedrag = dNetto
                pbBon.recupel-bedrag = dRecupel
                pbBon.tot-btw = dBtw
-               pbBon.b-bedrag = dTotaal.
+               pbBon.b-bedrag = dTotaal
+               pbBon.kort-bedrag = dNetto - dNettoRuw
+               pbBon.a-bedrag = dAankoop
+               pbBon.kvk-bedrag = ROUND(dNettoRuw * pbBon.kort-kont / 100, 2)
+               pbBon.n-bedrag2 = dAfNetto
+               pbBon.recupel-bedrag2 = dAfRecupel
+               pbBon.b-bedrag2 = dAfTotaal
+               pbBon.kvk-bedrag2 = ROUND(dAfNetto * pbBon.kort-kont / 100, 2).
 
         FINALLY:
             IF VALID-OBJECT(oTotals) THEN DELETE OBJECT oTotals.
+            IF VALID-OBJECT(oAfTotals) THEN DELETE OBJECT oAfTotals.
         END FINALLY.
+    END METHOD.
+
+    METHOD PRIVATE VOID AddAfgehaaldeLijn(BUFFER pbBonLijn FOR bonlijn):
+        DEFINE VARIABLE dBedrag AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dRecup AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dTarief AS DECIMAL INITIAL ? NO-UNDO.
+        DEFINE BUFFER bBtwKode FOR btw-kode.
+
+        IF pbBonLijn.afgehaald EQ 0 THEN RETURN.
+        ASSIGN dBedrag = ROUND(pbBonLijn.afgehaald * pbBonLijn.vprijs * (1 - pbBonLijn.korting / 100), 2)
+               dRecup = ROUND(pbBonLijn.afgehaald * pbBonLijn.recupel, 2).
+        IF dBedrag + dRecup EQ 0 THEN RETURN.
+        IF lBtw THEN DO:
+            FIND FIRST bBtwKode NO-LOCK WHERE bBtwKode.kode EQ pbBonLijn.btw-kode NO-ERROR.
+            IF AVAILABLE bBtwKode THEN dTarief = bBtwKode.btw.
+        END.
+        AddLine(dBedrag, dRecup, pbBonLijn.btw-kode, dTarief).
     END METHOD.
 
     METHOD PUBLIC VOID AddBonLine(BUFFER pbBonLijn FOR bonlijn):
@@ -90,7 +133,7 @@ CLASS Luna.BusinessLogic.OrderbevestigingPrintTotals:
         FIND ttBtw WHERE ttBtw.cCode EQ pcCode NO-ERROR.
         IF NOT AVAILABLE ttBtw THEN DO:
             IF iCodes GE 2 THEN
-                UNDO, THROW NEW AppError("Meer dan twee BTW-codes op de bon.":u, 409).
+                UNDO, THROW NEW AppError("Meer dan twee BTW-codes op de bon.":u, 400).
             iCodes = iCodes + 1.
             CREATE ttBtw.
             ASSIGN ttBtw.cCode = pcCode ttBtw.dTarief = pdTarief.

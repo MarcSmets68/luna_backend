@@ -14,6 +14,7 @@ DEFINE VARIABLE iNumErrors  AS INTEGER   NO-UNDO INITIAL 0.
 DEFINE VARIABLE cSaveDir AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cNetLib  AS CHARACTER NO-UNDO.
 DEFINE VARIABLE cCheckFile AS CHARACTER NO-UNDO.
+DEFINE VARIABLE cBasePropath AS CHARACTER NO-UNDO.
 DEFINE VARIABLE iCheckFile AS INTEGER NO-UNDO.
 DEFINE VARIABLE iCheckMessage AS INTEGER NO-UNDO.
 
@@ -88,8 +89,10 @@ END PROCEDURE.
 
 RUN compileDir(cSrcDir).
 
+cBasePropath = PROPATH.
 DO iCheckFile = 3 TO NUM-ENTRIES(SESSION:PARAMETER, ";"):
-    cCheckFile = ENTRY(iCheckFile, SESSION:PARAMETER, ";").
+    cCheckFile = REPLACE(ENTRY(iCheckFile, SESSION:PARAMETER, ";"), CHR(92), "/":u).
+    PROPATH = SUBSTRING(cCheckFile, 1, R-INDEX(cCheckFile, "/":u)) + ",":u + cBasePropath.
     iNumFiles = iNumFiles + 1.
     MESSAGE "Compiling (check only):" cCheckFile.
     COMPILE VALUE(cCheckFile) SAVE = FALSE NO-ERROR.

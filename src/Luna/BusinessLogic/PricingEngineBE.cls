@@ -159,8 +159,8 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
     /*------------------------------------------------------------------------------
         Purpose: 1:1 port of legacy CprijsI (Include/Prijs.i). K3 returns 0
                  (the fixed document-level amount itself is out of scope -
-                 a later iteration's concern), as does K5. K4 passes pdDocumentKorting
-                 straight through unchanged. K1/K2 both run the identical
+                 a later iteration's concern), as does K5. K4 caps the
+                 input percentage by prefix. K1/K2 both run the identical
                  15-step klnr/artnr hierarchy lookup against `korting`,
                  capped by lever-voorzet.maxKorting.
     ------------------------------------------------------------------------------*/
@@ -183,7 +183,7 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
             RETURN 0.
 
         IF pcTypeKorting EQ "K4":u THEN
-            RETURN pdDocumentKorting.
+            RETURN BeperkKorting(pcArtnr, pdDocumentKorting).
 
         /* K1/K2 - identical 15-step hierarchy lookup. */
         cKlkode = STRING(piKlnr).
@@ -290,6 +290,16 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
 
         RETURN dKorting.
 
+    END METHOD.
+
+    METHOD PUBLIC DECIMAL BeperkKorting(INPUT pcArtnr AS CHARACTER, INPUT pdKorting AS DECIMAL):
+        DEFINE BUFFER bVoorzet FOR lever-voorzet.
+
+        IF pcArtnr NE "" THEN
+            FIND FIRST bVoorzet NO-LOCK WHERE pcArtnr BEGINS bVoorzet.voorzetsel NO-ERROR.
+        IF AVAILABLE bVoorzet AND bVoorzet.maxKorting NE 0 THEN
+            RETURN MINIMUM(pdKorting, bVoorzet.maxKorting).
+        RETURN pdKorting.
     END METHOD.
 
     /*------------------------------------------------------------------------------

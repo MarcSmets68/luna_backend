@@ -8,6 +8,12 @@ BLOCK-LEVEL ON ERROR UNDO, THROW.
 
 CLASS Luna.BusinessLogic.FormPricingBE:
 
+    DEFINE PRIVATE TEMP-TABLE ttGroep NO-UNDO
+        FIELD groepnr AS INTEGER
+        FIELD verkoop AS DECIMAL
+        FIELD aankoop AS DECIMAL
+        INDEX ix IS UNIQUE groepnr.
+
     METHOD PRIVATE DECIMAL Amount(INPUT poRow AS JsonObject, INPUT pcField AS CHARACTER):
         IF NOT poRow:Has(pcField) OR poRow:IsNull(pcField) THEN RETURN 0.
         RETURN poRow:GetDecimal(pcField).
@@ -80,6 +86,10 @@ CLASS Luna.BusinessLogic.FormPricingBE:
         DEFINE VARIABLE dVerkoop AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dMarge AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dKvkPct AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE lGroepLid AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSubtotaal AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE iKortingsregel AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iGroep AS INTEGER NO-UNDO.
 
         ASSIGN
             lBon = ValueOf(poRequest, "document":u) EQ "bon":u
@@ -115,6 +125,38 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                    lMarkup = bSys.berekening EQ "Marge op aankoop":u
                    lRecupMargin = bSys.swRecupel.
 
+        IF NOT lBon AND cType EQ "K3":u AND Flag(poRequest, "kortingsregel":u) THEN DO:
+            IF cDiscountArt EQ "" OR cDiscountArt EQ ? THEN
+                UNDO, THROW NEW AppError("Geen kortingsartikel ingesteld.":u, 400).
+            DO i = 1 TO oRows:Length:
+                oRow = oRows:GetJsonObject(i).
+                IF ValueOf(oRow, "artnr":u) EQ cDiscountArt AND NOT Flag(oRow, "variante":u) THEN LEAVE.
+            END.
+            IF i GT oRows:Length THEN DO:
+                oRow = NEW JsonObject().
+                oRow:Add("artnr":u, cDiscountArt).
+                oRows:Add(oRow).
+            END.
+            iKortingsregel = i.
+        END.
+
+        EMPTY TEMP-TABLE ttGroep.
+        IF NOT lBon AND cType EQ "K4":u THEN DO i = 1 TO oRows:Length:
+            oRow = oRows:GetJsonObject(i).
+            iGroep = INTEGER(Amount(oRow, "groepnr":u)).
+            IF iGroep EQ 0 OR Flag(oRow, "subtotaal":u) OR Flag(oRow, "swStdPrijs":u)
+                OR Flag(oRow, "variante":u) OR Flag(oRow, "infolijn":u)
+                OR Flag(oRow, "kolomtitel":u) OR Flag(oRow, "titel":u) THEN NEXT.
+            FIND ttGroep WHERE ttGroep.groepnr EQ iGroep NO-ERROR.
+            IF NOT AVAILABLE ttGroep THEN DO:
+                CREATE ttGroep.
+                ttGroep.groepnr = iGroep.
+            END.
+            ASSIGN dAantal = Amount(oRow, "aantal":u)
+                   ttGroep.verkoop = ttGroep.verkoop + dAantal * Amount(oRow, "vprijs":u)
+                   ttGroep.aankoop = ttGroep.aankoop + dAantal * Amount(oRow, "aprijs":u).
+        END.
+
         DO i = 1 TO oRows:Length:
             ASSIGN oRow = oRows:GetJsonObject(i)
                    cArt = ValueOf(oRow, "artnr":u)
@@ -123,9 +165,22 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                    dPrijs = Amount(oRow, "vprijs":u)
                    dKost = Amount(oRow, "aprijs":u)
                    dKort = Amount(oRow, "korting":u)
-                   dRecupUnit = Amount(oRow, "recupel":u).
+                   dRecupUnit = Amount(oRow, "recupel":u)
+                   lSubtotaal = Flag(oRow, "subtotaal":u)
+                   lGroepLid = NOT lSubtotaal AND (Flag(oRow, "groepLid":u) OR Amount(oRow, "groepnr":u) NE 0).
 
-            IF NOT Flag(oRow, "variante":u) AND NOT Flag(oRow, "infolijn":u)
+            IF i EQ iKortingsregel THEN
+            DO:
+                ASSIGN dAantal = -1 dPrijs = dVasteKort dKost = 0 dKort = 0
+                    cCode = "3":u dRecupUnit = 0 dRecup = 0 dBedrag = -dVasteKort
+                    lHasDiscountArt = TRUE dBasis = dBasis + dBedrag.
+                IF dBedrag NE 0 THEN DO:
+                    hLine:BUFFER-CREATE().
+                    ASSIGN hLine:BUFFER-FIELD("btwKode":u):BUFFER-VALUE = cCode
+                           hLine:BUFFER-FIELD("bedrag":u):BUFFER-VALUE = dBedrag.
+                END.
+            END.
+            ELSE IF NOT Flag(oRow, "variante":u) AND NOT Flag(oRow, "infolijn":u)
                 AND NOT Flag(oRow, "kolomtitel":u) AND NOT Flag(oRow, "titel":u) THEN
             DO:
                 IF cArt NE "" AND Flag(oRow, "herprijs":u) THEN
@@ -149,12 +204,26 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                     IF cArt EQ cDiscountArt THEN lHasDiscountArt = TRUE.
                 END.
 
+                IF NOT lBon AND cType EQ "K4":u AND NOT Flag(oRow, "vastBedrag":u) THEN DO:
+                    IF lGroepLid THEN dKort = 0.
+                    ELSE IF NOT Flag(oRow, "handmatigeKorting":u) THEN
+                        dKort = IF lSubtotaal THEN dDocumentKort ELSE oPrice:BeperkKorting(cArt, dDocumentKort).
+                    IF lSubtotaal AND Amount(oRow, "groepnr":u) NE 0 THEN DO:
+                        FIND ttGroep WHERE ttGroep.groepnr EQ INTEGER(Amount(oRow, "groepnr":u)) NO-ERROR.
+                        IF AVAILABLE ttGroep THEN
+                            ASSIGN dPrijs = ttGroep.verkoop dKost = ttGroep.aankoop dRecupUnit = 0.
+                    END.
+                END.
+
                 dBedrag = IF Flag(oRow, "vastBedrag":u) THEN Amount(oRow, "bedrag":u)
+                          ELSE IF lGroepLid THEN 0
                           ELSE LineAmount(dAantal, dPrijs, Amount(oRow, "meerMin":u), dKort).
                 dRecup = IF oRow:Has("totaalRecupel":u) THEN Amount(oRow, "totaalRecupel":u)
                          ELSE ROUND(dAantal * dRecupUnit, 2).
+                IF NOT lBon AND cType EQ "K4":u AND lSubtotaal AND NOT Flag(oRow, "vastBedrag":u)
+                    AND Amount(oRow, "groepnr":u) NE 0 THEN dRecup = 0.
 
-                IF NOT Flag(oRow, "groepLid":u) THEN
+                IF NOT lGroepLid OR dRecup NE 0 OR dBedrag NE 0 THEN
                 DO:
                     IF dBedrag NE 0 OR dRecup NE 0 THEN
                     DO:
@@ -166,12 +235,15 @@ CLASS Luna.BusinessLogic.FormPricingBE:
                     ASSIGN dBasis = dBasis + dBedrag
                            dRecupTotaal = dRecupTotaal + dRecup.
                 END.
-                IF dBedrag NE 0 OR (NOT lBon AND dPrijs EQ 0 AND NOT Flag(oRow, "groepLid":u)) THEN
+                IF dBedrag NE 0 OR (NOT lBon AND dPrijs EQ 0 AND NOT lGroepLid) THEN
                     dKostTotaal = dKostTotaal + (IF lBon THEN ROUND(dAantal * dKost, 2) ELSE dAantal * dKost).
             END.
             ELSE ASSIGN dBedrag = 0 dRecup = 0.
 
             oLine = NEW JsonObject().
+            oLine:Add("artnr":u, cArt).
+            oLine:Add("aantal":u, dAantal).
+            oLine:Add("kortingsregel":u, i EQ iKortingsregel).
             oLine:Add("vprijs":u, dPrijs).
             oLine:Add("aprijs":u, dKost).
             oLine:Add("korting":u, dKort).

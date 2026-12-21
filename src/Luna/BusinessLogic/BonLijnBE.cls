@@ -249,7 +249,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         IF poBody:Has("montage":u)        THEN pbBonLijn.montage        = poBody:GetLogical("montage":u).
         IF poBody:Has("ledmontage":u)     THEN pbBonLijn.ledmontage     = poBody:GetLogical("ledmontage":u).
         IF poBody:Has("circuit":u)        THEN pbBonLijn.circuit        = poBody:GetInteger("circuit":u).
-        IF poBody:Has("recupel":u)        THEN pbBonLijn.recupel        = poBody:GetDecimal("recupel":u).
+        IF poBody:Has("recupel":u) THEN
+            ASSIGN pbBonLijn.recupel = poBody:GetDecimal("recupel":u)
+                   pbBonLijn.totaal-recupel = ROUND(pbBonLijn.aantal * pbBonLijn.recupel, 2).
         IF poBody:Has("meer_min":u)       THEN pbBonLijn.meer_min       = poBody:GetDecimal("meer_min":u).
         IF poBody:Has("off_aantal":u)     THEN pbBonLijn.off_aantal     = poBody:GetDecimal("off_aantal":u).
         IF poBody:Has("swStdPrijs":u)     THEN pbBonLijn.swStdPrijs     = poBody:GetLogical("swStdPrijs":u).

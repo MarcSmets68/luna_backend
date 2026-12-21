@@ -1,0 +1,45 @@
+meta {
+  name: FormulierK4Groep
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/web/pricing/formulier
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "document": "offerte",
+    "typeKorting": "K4",
+    "korting": 10,
+    "swRegime": false,
+    "regels": [
+      {"groepnr": 1, "aantal": 1, "vprijs": 100, "korting": 10, "btwKode": "3"},
+      {"groepnr": 1, "subtotaal": true, "aantal": 1, "vprijs": 10, "btwKode": "3"},
+      {"handmatigeKorting": true, "aantal": 1, "vprijs": 100, "korting": 20, "btwKode": "3"}
+    ]
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.regels[0].korting: eq 0
+  res.body.regels[0].bedrag: eq 0
+  res.body.regels[1].vprijs: eq 100
+  res.body.regels[1].bedrag: eq 90
+  res.body.regels[2].bedrag: eq 80
+  res.body.netto: eq 170
+  res.body.btw: eq 0
+}
+
+docs {
+  K4 discounts the subtotal instead of the group member and preserves an explicit loose-line exception.
+}
