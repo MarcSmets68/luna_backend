@@ -9,6 +9,12 @@ Voeg `-PilotsOnly` toe om de compile-stap over te slaan en uitsluitend
 de read-only pilots uit een nieuwe worktree van de form-branch te draaien.
 Gebruik in plaats daarvan `-CompileOnly` om alleen de form-branch te
 compileren (inclusief de pilot-syntaxcontrole), zonder de pilots uit te voeren.
+De runner doet eerst een korte read-only 4500-probe (15 seconden). Daarna
+zoekt hij per profiel in de 2.000 recentste nummers per documentsoort,
+met een deadline van 180 seconden voor alle profielen samen en 60 seconden
+per referentie. `candidates.csv` bevat ook de voortgang per profiel.
+Bij ontbrekende profielen kan Marc gericht verruimen met `-CandidateWindow`
+(maximaal 20.000) en indien nodig `-CandidateTimeoutSeconds`.
 
 Voor losse controles: voer de opdrachten op LH-BART
 uit vanuit de backend-workspace, met de bestaande testlogin. Houd de
@@ -21,6 +27,7 @@ $pro = Join-Path $dlc 'bin\_progres.exe'
 $db = @('-db','LunaNew','-H','lhdc01','-S','4500','-N','TCP','-U','ABNA','-cpstream','UTF-8','-cpinternal','UTF-8')
 $pilot = (Resolve-Path .\scripts\pilots).Path
 $env:PROPATH = "$pilot,$env:PROPATH"
+& $pro -b -p "$pilot\53-prijs-probe.p" @db
 & $pro -b -p "$pilot\53-prijs-kandidaten.p" @db
 # Herhaal voor elke kandidaat, met de uitgegeven nummers.
 & $pro -b -p "$pilot\53-prijs-referentie.p" -param 'offnr,versie,bonnr' @db

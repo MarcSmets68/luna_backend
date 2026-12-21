@@ -3,7 +3,11 @@ param(
     [string]$Repository = (Get-Location).Path,
     [string]$OutputRoot = (Join-Path $PSScriptRoot 'week53-output'),
     [switch]$PilotsOnly,
-    [switch]$CompileOnly
+    [switch]$CompileOnly,
+    [ValidateRange(1, 20000)]
+    [int]$CandidateWindow = 2000,
+    [ValidateRange(15, 900)]
+    [int]$CandidateTimeoutSeconds = 180
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,7 +29,7 @@ function Invoke-Git {
     if ($LASTEXITCODE -ne 0) { throw "Git failed with exit $LASTEXITCODE." }
 }
 
-function Invoke-Pilot([string]$Name, [string]$Output, [string]$Fixture) {
+function Invoke-Pilot([string]$Name, [string]$Output, [int]$TimeoutSeconds, [string]$Fixture) {
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $pro
     $start.Arguments = '-b -T "{0}" -p "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8' -f $scratch, (Join-Path $pilots $Name)
@@ -43,12 +47,16 @@ function Invoke-Pilot([string]$Name, [string]$Output, [string]$Fixture) {
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        $timedOut = -not $process.WaitForExit(300000)
+        $timedOut = -not $process.WaitForExit(1000 * $TimeoutSeconds)
         if ($timedOut) { $process.Kill() }
         $process.WaitForExit()
         [IO.File]::WriteAllText($Output, $stdout.Result, [Text.Encoding]::UTF8)
         [IO.File]::WriteAllText("$Output.stderr.txt", $stderr.Result, [Text.Encoding]::UTF8)
-        if ($timedOut) { throw "Pilot timed out: $Name $Fixture; see $Output" }
+        if ($timedOut) {
+            $lastProgress = $stdout.Result -split '\r?\n' | Where-Object { $_ -like 'WEEK53 *' } | Select-Object -Last 1
+            if (-not $lastProgress) { $lastProgress = 'no progress received' }
+            throw "Pilot timed out after ${TimeoutSeconds}s: $Name ($lastProgress); see $Output"
+        }
         if ($process.ExitCode -ne 0 -or $stderr.Result.Trim()) {
             throw "Pilot failed: $Name $Fixture (exit $($process.ExitCode)); see $Output"
         }
@@ -81,8 +89,13 @@ foreach ($name in $branchNames) {
         }
         if ($CompileOnly -or $name -ne 'form') { continue }
         $pilots = Join-Path $tree 'scripts\pilots'
+        $probe = Join-Path $run 'connectivity.txt'
+        Invoke-Pilot '53-prijs-probe.p' $probe 15
+        if (-not (Select-String -LiteralPath $probe -Pattern '^WEEK53_4500_OK$' -Quiet)) {
+            throw "LunaNew TEST 4500 probe did not succeed; see $probe"
+        }
         $candidates = Join-Path $run 'candidates.csv'
-        Invoke-Pilot '53-prijs-kandidaten.p' $candidates
+        Invoke-Pilot '53-prijs-kandidaten.p' $candidates $CandidateTimeoutSeconds ",$CandidateWindow"
         if (-not (Select-String -LiteralPath $candidates -Pattern '^WEEK53_CANDIDATES_OK$' -Quiet)) {
             throw "Candidate selection did not finish; see $candidates"
         }
@@ -91,7 +104,7 @@ foreach ($name in $branchNames) {
         foreach ($row in $rows) {
             $profile, $offnr, $versie, $bonnr = $row.Trim().Split(';')
             try {
-                Invoke-Pilot '53-prijs-referentie.p' (Join-Path $run "reference-$profile.csv") "$offnr,$versie,$bonnr,herprijs"
+                Invoke-Pilot '53-prijs-referentie.p' (Join-Path $run "reference-$profile.csv") 60 "$offnr,$versie,$bonnr,herprijs"
                 if (-not (Select-String -LiteralPath (Join-Path $run "reference-$profile.csv") -Pattern '^WEEK53_REFERENCE_OK$' -Quiet)) {
                     throw "Reference did not finish for profile $profile"
                 }
