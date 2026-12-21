@@ -10,7 +10,8 @@ de read-only pilots uit een nieuwe worktree van de form-branch te draaien.
 Gebruik in plaats daarvan `-CompileOnly` om alleen de form-branch te
 compileren (inclusief de pilot-syntaxcontrole), zonder de pilots uit te voeren.
 De runner doet eerst een korte read-only 4500-probe (15 seconden). Daarna
-classificeert hij de 2.000 recentste nummers per documentsoort in één pass,
+classificeert hij de 2.000 recentste nummers per reeks (offerte, gewone
+bon < 5.000.000, weborder > 5.000.000) in één pass per reeks,
 met een deadline van 180 seconden voor alle profielen samen en 60 seconden
 per referentie. `candidates.csv` meldt treffers en voortgang per 250
 gelezen offertes of bonnen, met verstreken tijd. Bij meerdere passende
@@ -18,6 +19,9 @@ profielen krijgt het laagste profielnummer voorrang; elk document wordt
 hoogstens eenmaal gekozen.
 Bij ontbrekende profielen kan Marc gericht verruimen met `-CandidateWindow`
 (maximaal 20.000) en indien nodig `-CandidateTimeoutSeconds` (maximaal 3.600).
+Met `-Stats` komt vóór de selectie `profile-stats.csv`: aantallen per
+documentkenmerk, met telkens één voorbeeldsleutel uit dezelfde vensters.
+De statistiekpilot krijgt afzonderlijk dezelfde tijdslimiet als de selectie.
 
 Voor losse controles: voer de opdrachten op LH-BART
 uit vanuit de backend-workspace, met de bestaande testlogin. Houd de

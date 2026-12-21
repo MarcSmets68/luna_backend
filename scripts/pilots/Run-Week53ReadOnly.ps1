@@ -4,6 +4,7 @@ param(
     [string]$OutputRoot = (Join-Path $PSScriptRoot 'week53-output'),
     [switch]$PilotsOnly,
     [switch]$CompileOnly,
+    [switch]$Stats,
     [ValidateRange(1, 20000)]
     [int]$CandidateWindow = 2000,
     [ValidateRange(15, 3600)]
@@ -94,8 +95,16 @@ foreach ($name in $branchNames) {
         if (-not (Select-String -LiteralPath $probe -Pattern '^WEEK53_4500_OK$' -Quiet)) {
             throw "LunaNew TEST 4500 probe did not succeed; see $probe"
         }
+        $window = ",$CandidateWindow"
+        if ($Stats) {
+            $statsOutput = Join-Path $run 'profile-stats.csv'
+            Invoke-Pilot '53-prijs-profielstats.p' $statsOutput $CandidateTimeoutSeconds $window
+            if (-not (Select-String -LiteralPath $statsOutput -Pattern '^WEEK53_STATS_OK$' -Quiet)) {
+                throw "Profile statistics did not finish; see $statsOutput"
+            }
+        }
         $candidates = Join-Path $run 'candidates.csv'
-        Invoke-Pilot '53-prijs-kandidaten.p' $candidates $CandidateTimeoutSeconds ",$CandidateWindow"
+        Invoke-Pilot '53-prijs-kandidaten.p' $candidates $CandidateTimeoutSeconds $window
         if (-not (Select-String -LiteralPath $candidates -Pattern '^WEEK53_CANDIDATES_OK$' -Quiet)) {
             throw "Candidate selection did not finish; see $candidates"
         }

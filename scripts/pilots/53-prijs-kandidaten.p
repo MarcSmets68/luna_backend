@@ -19,17 +19,20 @@ DEFINE TEMP-TABLE ttArtikel NO-UNDO
     FIELD artnr AS CHARACTER
     FIELD bestaat AS LOGICAL INITIAL FALSE
     FIELD groep AS CHARACTER
+    FIELD profielgroep AS CHARACTER
     FIELD voorzet AS CHARACTER
     FIELD recupel AS DECIMAL
     FIELD samengesteld AS LOGICAL
+    FIELD uitverkoop AS LOGICAL
     FIELD actie AS LOGICAL INITIAL ?
     INDEX idx IS UNIQUE artnr.
 
 DEFINE TEMP-TABLE ttKorting NO-UNDO
     FIELD klantSleutel AS CHARACTER
     FIELD artikelSleutel AS CHARACTER
+    FIELD groep AS LOGICAL
     FIELD bestaat AS LOGICAL
-    INDEX idx IS UNIQUE klantSleutel artikelSleutel.
+    INDEX idx IS UNIQUE klantSleutel artikelSleutel groep.
 
 DEFINE TEMP-TABLE ttVoorzet NO-UNDO
     FIELD voorzet AS CHARACTER
@@ -48,47 +51,28 @@ DEFINE BUFFER bArtikelCache FOR ttArtikel.
 DEFINE BUFFER bKlant FOR klant.
 DEFINE BUFFER bArtikel FOR artikel.
 DEFINE BUFFER bBtw FOR btw-regime.
-DEFINE BUFFER bOffEinde FOR offerte.
-DEFINE BUFFER bBonEinde FOR bon.
 DEFINE BUFFER bGekoppeldeBon FOR bon.
-DEFINE VARIABLE dPeil AS DATE NO-UNDO.
 DEFINE VARIABLE cKortArt AS CHARACTER NO-UNDO.
 DEFINE VARIABLE iProfiel AS INTEGER NO-UNDO.
-DEFINE VARIABLE iVenster AS INTEGER NO-UNDO INITIAL 2000.
-DEFINE VARIABLE iOffMin AS INTEGER NO-UNDO.
-DEFINE VARIABLE iOffMax AS INTEGER NO-UNDO.
-DEFINE VARIABLE iBonMin AS INTEGER NO-UNDO.
-DEFINE VARIABLE iBonMax AS INTEGER NO-UNDO.
 DEFINE VARIABLE lGevonden AS LOGICAL NO-UNDO EXTENT 10 INITIAL FALSE.
 
-FUNCTION HeeftKorting RETURNS LOGICAL (INPUT pcKlant AS CHARACTER, INPUT pcArtikel AS CHARACTER) FORWARD.
+FUNCTION HeeftKorting RETURNS LOGICAL (INPUT pcKlant AS CHARACTER, INPUT pcArtikel AS CHARACTER,
+    INPUT plGroep AS LOGICAL) FORWARD.
+FUNCTION SoortHit RETURNS INTEGER (INPUT pcKlant AS CHARACTER, INPUT pcSoort AS CHARACTER,
+    INPUT plGroep AS LOGICAL) FORWARD.
 FUNCTION HeeftMaximum RETURNS LOGICAL (INPUT pcVoorzet AS CHARACTER) FORWARD.
 FUNCTION HeeftNetto RETURNS LOGICAL (INPUT pcArtikel AS CHARACTER, INPUT pcSoort AS CHARACTER, INPUT pdAantal AS DECIMAL) FORWARD.
 
-{53-prijs-4500.i}
+{53-prijs-venster.i}
 
-dPeil = TODAY.
-IF SESSION:PARAMETER NE "" THEN DO:
-    IF ENTRY(1, SESSION:PARAMETER) NE "" THEN dPeil = DATE(ENTRY(1, SESSION:PARAMETER)).
-    IF NUM-ENTRIES(SESSION:PARAMETER) EQ 2 THEN iVenster = INTEGER(ENTRY(2, SESSION:PARAMETER)).
-    IF NUM-ENTRIES(SESSION:PARAMETER) GT 2 OR iVenster EQ ? OR iVenster LT 1 OR iVenster GT 20000 THEN
-        UNDO, THROW NEW Progress.Lang.AppError("Gebruik [peildatum][,venster 1-20000].":u).
-END.
 FIND FIRST syspara NO-LOCK.
 cKortArt = syspara.kort-artnr.
-
-PUT UNFORMATTED "WEEK53 bounds: reading latest offerte and bon keys" SKIP.
-FIND LAST bOffEinde USE-INDEX offerte-x1 NO-LOCK NO-ERROR.
-IF AVAILABLE bOffEinde THEN iOffMax = bOffEinde.offnr.
-FIND LAST bBonEinde USE-INDEX bon-x1 NO-LOCK NO-ERROR.
-IF AVAILABLE bBonEinde THEN iBonMax = bBonEinde.bonnr.
-ASSIGN iOffMin = MAXIMUM(1, iOffMax - iVenster + 1)
-       iBonMin = MAXIMUM(1, iBonMax - iVenster + 1).
 
 EXPORT DELIMITER ";" "peildatum" dPeil "berekening" syspara.berekening "recupel" syspara.swRecupel.
 EXPORT DELIMITER ";" "profiel" "offnr" "versie" "bonnr".
 RUN ZoekOffertes.
-RUN ZoekBonnen.
+RUN ZoekBonnen(iBonMin[1], iBonMax[1]).
+RUN ZoekBonnen(iBonMin[2], iBonMax[2]).
 DO iProfiel = 1 TO 10:
     FIND FIRST ttKandidaat WHERE ttKandidaat.profiel EQ iProfiel NO-ERROR.
     IF AVAILABLE ttKandidaat THEN
@@ -105,6 +89,7 @@ PROCEDURE ZoekOffertes:
     DEFINE VARIABLE iStart AS INTEGER NO-UNDO.
     DEFINE VARIABLE iType AS INTEGER NO-UNDO.
     DEFINE VARIABLE iBon AS INTEGER NO-UNDO.
+    DEFINE VARIABLE iHit AS INTEGER NO-UNDO.
     DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
     DEFINE VARIABLE cKlantnr AS CHARACTER NO-UNDO.
     DEFINE VARIABLE cBtw AS CHARACTER NO-UNDO.
@@ -122,6 +107,7 @@ PROCEDURE ZoekOffertes:
     DEFINE VARIABLE lRecup AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lNetto AS LOGICAL NO-UNDO.
     DEFINE VARIABLE lActie AS LOGICAL NO-UNDO.
+    DEFINE VARIABLE lGroepskorting AS LOGICAL NO-UNDO.
 
     iStart = ETIME.
     PUT UNFORMATTED "WEEK53 offertes start offnr " iOffMin ".." iOffMax SKIP.
@@ -136,11 +122,12 @@ PROCEDURE ZoekOffertes:
             AND lGevonden[5] AND lGevonden[6] AND (lGevonden[7] OR NOT syspara.swNettoPrijs)) THEN LEAVE.
 
         iType = LOOKUP(offerte.type-korting, "K1,K2,K3,K4,K5":u).
-        IF iType EQ ? OR iType EQ 0 THEN NEXT.
+        IF iType EQ ? THEN iType = 0.
         IF CAN-FIND(FIRST ttKandidaat WHERE ttKandidaat.offnr EQ offerte.offnr) THEN NEXT.
         IF iType GE 4 THEN iType = iType + 1.
         ASSIGN lZeven = NOT lGevonden[7] AND syspara.swNettoPrijs
-               lType = NOT lGevonden[iType].
+               lType = FALSE.
+        IF iType GT 0 THEN lType = NOT lGevonden[iType].
         CASE iType:
             WHEN 3 THEN lType = (NOT lGevonden[3] AND cKortArt NE "" AND cKortArt NE ?)
                 OR (NOT lGevonden[4] AND offerte.kort-bedrag GT 0).
@@ -177,20 +164,26 @@ PROCEDURE ZoekOffertes:
                 END.
             END CASE.
 
-            IF offlijn.artnr NE "" AND offlijn.artnr NE ? AND
+            IF offlijn.artnr NE "" AND offlijn.artnr NE ? AND NOT offlijn.subtotaal
+                AND NOT offlijn.kolomtitel AND NOT offlijn.infolijn AND
                 ((lType AND ((iType EQ 1 AND NOT (lArt AND lVoorzet AND lGroep AND lMax))
                     OR (iType EQ 2 AND NOT lKlant) OR (iType EQ 6 AND NOT lRecup)))
                 OR (lZeven AND NOT (lNetto AND lActie))) THEN DO:
                 RUN LeesArtikel(offlijn.artnr).
                 IF bArtikelCache.bestaat THEN DO:
+                    lGroepskorting = offlijn.groepnr NE 0 AND syspara.swAfzondKorting.
                     IF lType THEN CASE iType:
                         WHEN 1 THEN DO:
-                            IF HeeftKorting(cSoort, bArtikelCache.artnr) THEN lArt = TRUE.
-                            ELSE IF bArtikelCache.voorzet NE "" AND HeeftKorting(cSoort, bArtikelCache.voorzet) THEN lVoorzet = TRUE.
-                            ELSE IF bArtikelCache.groep NE "" AND HeeftKorting(cSoort, bArtikelCache.groep) THEN lGroep = TRUE.
-                            IF NOT lMax AND bArtikelCache.voorzet NE "" THEN lMax = HeeftMaximum(bArtikelCache.voorzet).
+                            IF NOT (bArtikelCache.uitverkoop AND offlijn.uitverkoop) THEN DO:
+                                iHit = SoortHit(cKlantnr, cSoort, lGroepskorting).
+                                ASSIGN lArt = lArt OR iHit EQ 1 lVoorzet = lVoorzet OR iHit EQ 2
+                                       lGroep = lGroep OR iHit EQ 3.
+                                IF iHit GT 0 AND NOT lMax AND bArtikelCache.voorzet NE "" THEN
+                                    lMax = HeeftMaximum(bArtikelCache.voorzet).
+                            END.
                         END.
-                        WHEN 2 THEN IF NOT lKlant THEN lKlant = HeeftKorting(cKlantnr, bArtikelCache.artnr).
+                        WHEN 2 THEN IF NOT lKlant AND NOT (bArtikelCache.uitverkoop AND offlijn.uitverkoop) THEN
+                            lKlant = HeeftKorting(cKlantnr, bArtikelCache.artnr, lGroepskorting).
                         WHEN 6 THEN IF bArtikelCache.recupel GT 0 THEN lRecup = TRUE.
                     END CASE.
                     IF lZeven THEN DO:
@@ -246,6 +239,8 @@ PROCEDURE ZoekOffertes:
 END PROCEDURE.
 
 PROCEDURE ZoekBonnen:
+    DEFINE INPUT PARAMETER piMin AS INTEGER NO-UNDO.
+    DEFINE INPUT PARAMETER piMax AS INTEGER NO-UNDO.
     DEFINE VARIABLE iAantal AS INTEGER NO-UNDO.
     DEFINE VARIABLE iStart AS INTEGER NO-UNDO.
     DEFINE VARIABLE cBtw AS CHARACTER NO-UNDO.
@@ -259,9 +254,9 @@ PROCEDURE ZoekBonnen:
     DEFINE VARIABLE dKost AS DECIMAL NO-UNDO.
 
     iStart = ETIME.
-    PUT UNFORMATTED "WEEK53 bons start bonnr " iBonMin ".." iBonMax SKIP.
+    PUT UNFORMATTED "WEEK53 bons start bonnr " piMin ".." piMax SKIP.
     FOR EACH bon NO-LOCK USE-INDEX bon-x1
-        WHERE bon.bonnr GE iBonMin AND bon.bonnr LE iBonMax BY bon.bonnr DESCENDING:
+        WHERE bon.bonnr GE piMin AND bon.bonnr LE piMax BY bon.bonnr DESCENDING:
         iAantal = iAantal + 1.
         IF iAantal MODULO 250 EQ 0 THEN
             PUT UNFORMATTED "WEEK53 bons scanned " iAantal " last " bon.bonnr " elapsed-ms " (ETIME - iStart) SKIP.
@@ -286,7 +281,7 @@ PROCEDURE ZoekBonnen:
             FOR EACH bonlijn NO-LOCK USE-INDEX bonlijn-x1 WHERE bonlijn.bonnr EQ bon.bonnr:
                 IF lAcht THEN DO:
                     ASSIGN lMeer = lMeer OR bonlijn.meer_min NE 0
-                           lDeel = lDeel OR (bonlijn.afgehaald NE 0 AND bonlijn.afgehaald LT bonlijn.aantal).
+                           lDeel = lDeel OR bonlijn.afgehaald NE 0.
                     IF NOT lSamen AND bonlijn.artnr NE "" AND bonlijn.artnr NE ? THEN DO:
                         RUN LeesArtikel(bonlijn.artnr).
                         IF bArtikelCache.bestaat AND bArtikelCache.samengesteld THEN lSamen = TRUE.
@@ -327,6 +322,7 @@ END PROCEDURE.
 PROCEDURE LeesArtikel:
     DEFINE INPUT PARAMETER pcArtikel AS CHARACTER NO-UNDO.
     DEFINE VARIABLE iDot AS INTEGER NO-UNDO.
+    DEFINE BUFFER bProfiel FOR art_profiel.
     FIND bArtikelCache WHERE bArtikelCache.artnr EQ pcArtikel NO-ERROR.
     IF AVAILABLE bArtikelCache THEN RETURN.
     CREATE bArtikelCache.
@@ -335,29 +331,50 @@ PROCEDURE LeesArtikel:
     IF AVAILABLE bArtikel THEN DO:
         iDot = INDEX(bArtikel.artnr, ".":u).
         ASSIGN bArtikelCache.bestaat = TRUE bArtikelCache.groep = bArtikel.groep bArtikelCache.recupel = bArtikel.recupel
-               bArtikelCache.samengesteld = bArtikel.soort
+               bArtikelCache.samengesteld = bArtikel.soort bArtikelCache.uitverkoop = bArtikel.uitverkoop
                bArtikelCache.voorzet = IF iDot GT 0 THEN SUBSTRING(bArtikel.artnr, 1, iDot) ELSE "".
+        IF syspara.swLed THEN DO:
+            FIND FIRST bProfiel WHERE bProfiel.artnr EQ pcArtikel USE-INDEX art_profiel-x1 NO-LOCK NO-ERROR.
+            IF AVAILABLE bProfiel THEN bArtikelCache.profielgroep = bProfiel.profielgroep.
+        END.
     END.
 END PROCEDURE.
 
-FUNCTION HeeftKorting RETURNS LOGICAL (INPUT pcKlant AS CHARACTER, INPUT pcArtikel AS CHARACTER):
-    FIND ttKorting WHERE ttKorting.klantSleutel EQ pcKlant AND ttKorting.artikelSleutel EQ pcArtikel NO-ERROR.
+FUNCTION HeeftKorting RETURNS LOGICAL (INPUT pcKlant AS CHARACTER, INPUT pcArtikel AS CHARACTER,
+    INPUT plGroep AS LOGICAL):
+    FIND ttKorting WHERE ttKorting.klantSleutel EQ pcKlant AND ttKorting.artikelSleutel EQ pcArtikel
+        AND ttKorting.groep EQ plGroep NO-ERROR.
     IF NOT AVAILABLE ttKorting THEN DO:
         CREATE ttKorting.
-        ASSIGN ttKorting.klantSleutel = pcKlant ttKorting.artikelSleutel = pcArtikel
+        ASSIGN ttKorting.klantSleutel = pcKlant ttKorting.artikelSleutel = pcArtikel ttKorting.groep = plGroep
                ttKorting.bestaat = CAN-FIND(FIRST korting WHERE korting.klnr EQ pcKlant
-                   AND korting.artnr EQ pcArtikel USE-INDEX korting-x1 NO-LOCK).
+                   AND korting.artnr EQ pcArtikel AND korting.swGroep EQ plGroep USE-INDEX korting-x1 NO-LOCK).
     END.
     RETURN ttKorting.bestaat.
 END FUNCTION.
 
+FUNCTION SoortHit RETURNS INTEGER (INPUT pcKlant AS CHARACTER, INPUT pcSoort AS CHARACTER,
+    INPUT plGroep AS LOGICAL):
+    IF HeeftKorting(pcKlant, bArtikelCache.artnr, plGroep)
+        OR (bArtikelCache.profielgroep NE "" AND HeeftKorting(pcKlant, bArtikelCache.profielgroep, plGroep))
+        OR HeeftKorting(pcKlant, bArtikelCache.voorzet, plGroep)
+        OR HeeftKorting(pcKlant, bArtikelCache.groep, plGroep)
+        OR HeeftKorting(pcKlant, "*":u, plGroep) THEN RETURN 0.
+    IF HeeftKorting(pcSoort, bArtikelCache.artnr, plGroep) THEN RETURN 1.
+    IF bArtikelCache.profielgroep NE "" AND HeeftKorting(pcSoort, bArtikelCache.profielgroep, plGroep) THEN RETURN 0.
+    IF HeeftKorting(pcSoort, bArtikelCache.voorzet, plGroep) THEN RETURN 2.
+    IF HeeftKorting(pcSoort, bArtikelCache.groep, plGroep) THEN RETURN 3.
+    RETURN 0.
+END FUNCTION.
+
 FUNCTION HeeftMaximum RETURNS LOGICAL (INPUT pcVoorzet AS CHARACTER):
+    DEFINE BUFFER bVoorzet FOR lever-voorzet.
     FIND ttVoorzet WHERE ttVoorzet.voorzet EQ pcVoorzet NO-ERROR.
     IF NOT AVAILABLE ttVoorzet THEN DO:
         CREATE ttVoorzet.
-        ASSIGN ttVoorzet.voorzet = pcVoorzet
-               ttVoorzet.maxKorting = CAN-FIND(FIRST lever-voorzet WHERE lever-voorzet.voorzetsel EQ pcVoorzet
-                   AND lever-voorzet.maxKorting GT 0 USE-INDEX lever-voorzet-x2 NO-LOCK).
+        ttVoorzet.voorzet = pcVoorzet.
+        FIND FIRST bVoorzet WHERE bVoorzet.voorzetsel EQ pcVoorzet USE-INDEX lever-voorzet-x2 NO-LOCK NO-ERROR.
+        IF AVAILABLE bVoorzet THEN ttVoorzet.maxKorting = bVoorzet.maxKorting GT 0.
     END.
     RETURN ttVoorzet.maxKorting.
 END FUNCTION.
