@@ -6,8 +6,10 @@ param(
     [Parameter(Mandatory)][string]$MainWorktree,
     [string]$CredentialFile = 'C:\Users\Marc\.luna-pilot-cred.xml',
     [string]$UblSchemaZip,
-    [string]$SchematronDirectory,
-    [string]$JavaPath
+    [Parameter(Mandatory)][string]$SchematronDirectory,
+    [string]$JavaPath,
+    [string]$From,
+    [string]$To
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,6 +27,12 @@ $envFile = Join-Path $workspace 'scripts\luna-env.local'
 $output = [IO.Path]::GetFullPath($EvidenceDirectory)
 $baseUri = 'http://127.0.0.1:8080/web'
 $culture = [Globalization.CultureInfo]::InvariantCulture
+if ($From -or $To) {
+    $fromDate = $toDate = [datetime]::MinValue
+    if (-not [datetime]::TryParseExact($From, 'yyyy-MM-dd', $culture, 'None', [ref]$fromDate) -or
+        -not [datetime]::TryParseExact($To, 'yyyy-MM-dd', $culture, 'None', [ref]$toDate) -or
+        $fromDate -gt $toDate) { throw 'Provide both -From and -To as an inclusive yyyy-MM-dd period.' }
+}
 if ($root -eq $workspace -or (Test-Path -LiteralPath $nextBuild) -or
     (Test-Path -LiteralPath (Join-Path $root 'scripts\luna-env.local'))) {
     throw 'Run from a fresh feature worktree without build or scripts\luna-env.local.'
@@ -114,12 +122,22 @@ DEFINE VARIABLE oRows AS JsonArray NO-UNDO.
 DEFINE VARIABLE oRow AS JsonObject NO-UNDO.
 DEFINE VARIABLE dFrom AS DATE NO-UNDO.
 DEFINE VARIABLE dTo AS DATE NO-UNDO.
+DEFINE VARIABLE cFrom AS CHARACTER NO-UNDO.
+DEFINE VARIABLE cTo AS CHARACTER NO-UNDO.
 DEFINE BUFFER bKlant FOR klant.
-FIND FIRST factuur NO-LOCK WHERE factuur.facnr EQ 2280323 AND factuur.TYPE EQ TRUE
-    AND factuur.stempel NE "O" AND factuur.stempel NE ? AND factuur.datum NE ? NO-ERROR.
-IF NOT AVAILABLE factuur THEN RETURN ERROR "Issued invoice 2280323 was not found.".
-ASSIGN dFrom = DATE(MONTH(factuur.datum), 1, YEAR(factuur.datum))
-       dTo = ADD-INTERVAL(dFrom, 1, "months") - 1.
+IF NUM-ENTRIES(SESSION:PARAMETER, "|") EQ 3 THEN DO:
+    ASSIGN cFrom = ENTRY(2, SESSION:PARAMETER, "|")
+           cTo = ENTRY(3, SESSION:PARAMETER, "|")
+           dFrom = DATE(INTEGER(SUBSTRING(cFrom, 6, 2)), INTEGER(SUBSTRING(cFrom, 9, 2)), INTEGER(SUBSTRING(cFrom, 1, 4)))
+           dTo = DATE(INTEGER(SUBSTRING(cTo, 6, 2)), INTEGER(SUBSTRING(cTo, 9, 2)), INTEGER(SUBSTRING(cTo, 1, 4))).
+END.
+ELSE DO:
+    FIND FIRST factuur NO-LOCK WHERE factuur.facnr EQ 2280323 AND factuur.TYPE EQ TRUE
+        AND factuur.stempel NE "O" AND factuur.stempel NE ? AND factuur.datum NE ? NO-ERROR.
+    IF NOT AVAILABLE factuur THEN RETURN ERROR "Issued invoice 2280323 was not found.".
+    ASSIGN dFrom = DATE(MONTH(factuur.datum), 1, YEAR(factuur.datum))
+           dTo = ADD-INTERVAL(dFrom, 1, "months") - 1.
+END.
 PUT UNFORMATTED "PERIOD=" ISO-DATE(dFrom) " " ISO-DATE(dTo) SKIP.
 oRows = NEW JsonArray().
 FOR EACH factuur NO-LOCK WHERE factuur.datum GE dFrom AND factuur.datum LE dTo
@@ -137,16 +155,19 @@ FOR EACH factuur NO-LOCK WHERE factuur.datum GE dFrom AND factuur.datum LE dTo
     oRow:Add("gross", factuur.b-bedrag).
     oRow:Add("prepaid", factuur.voorschot).
     oRow:Add("payable", factuur.totaal).
+    oRow:Add("buyerVatRegime", factuur.btw-reg).
     oRow:Add("invoiceAccounting", factuur.boekhouding).
     oRow:Add("customerAccounting", IF AVAILABLE bKlant THEN bKlant.boekhouding ELSE ?).
     oRows:Add(oRow).
 END.
-IF NOT oRows:WriteFile(SESSION:PARAMETER, FALSE) THEN RETURN ERROR "Could not write source snapshot.".
+IF NOT oRows:WriteFile(ENTRY(1, SESSION:PARAMETER, "|"), FALSE) THEN RETURN ERROR "Could not write source snapshot.".
 PUT UNFORMATTED "READ_OK" SKIP.
 '@ | Set-Content -LiteralPath $readProc -Encoding ASCII
 
 function Read-Snapshot([string]$Name) {
-    $params = '-T "{0}" -p "{1}" -param "{2}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA' -f $output, $readProc, (Join-Path $output "$Name.json")
+    $snapshot = Join-Path $output "$Name.json"
+    if ($From) { $snapshot = "$snapshot|$From|$To" }
+    $params = '-T "{0}" -p "{1}" -param "{2}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA' -f $output, $readProc, $snapshot
     $lines = @(Invoke-DocumentenAblBatch $progres $params (Join-Path $output "$Name.log"))
     $period = @($lines | Where-Object { $_ -cmatch '^PERIOD=\d{4}-\d\d-\d\d \d{4}-\d\d-\d\d$' })
     if ($period.Count -ne 1 -or $lines -cnotcontains 'READ_OK') {
@@ -214,24 +235,22 @@ function Find-SchematronJava {
     }
 }
 
-function Test-BilltoboxSchematron([string]$InputPath, [string]$ReportDirectory, [string]$JavaExe,
-        [string]$SaxonJar, [string[]]$Stylesheets) {
-    $settings = [Xml.XmlReaderSettings]::new()
-    $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
-    $reader = [Xml.XmlReader]::Create($InputPath, $settings)
-    try {
-        $ubl = [Xml.XmlDocument]::new()
-        $ubl.Load($reader)
-    } finally { $reader.Dispose() }
-    $ublNs = [Xml.XmlNamespaceManager]::new($ubl.NameTable)
-    $ublNs.AddNamespace('cac', 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2')
-    $ublNs.AddNamespace('cbc', 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2')
+function Get-BilltoboxBookkeepingReason($Doc, $Namespaces, $BuyerVatRegime) {
     $buyer = '/*/cac:AccountingCustomerParty/cac:Party'
-    $buyerVat = $ubl.SelectSingleNode("$buyer/cac:PartyTaxScheme[normalize-space(cac:TaxScheme/cbc:ID) = 'VAT']/cbc:CompanyID", $ublNs)
-    $vatNumber = ([string]$buyerVat.InnerText).Trim()
-    $noSupportedBuyerVat = -not $vatNumber -or $vatNumber -match '^(?!BE)[A-Z]{2}[A-Z0-9-]*[0-9][A-Z0-9-]*$'
-    $missingBuyerAddress = $noSupportedBuyerVat -and -not $ubl.SelectSingleNode("$buyer/cbc:EndpointID", $ublNs)
-    $buyerAddressRules = 'PEPPOL-EN16931-R010', 'PEPPOL-EN16931-R219', 'PEPPOL-EN16931-R150'
+    if ($Doc.SelectSingleNode("$buyer/cbc:EndpointID", $Namespaces)) { return }
+    if ($BuyerVatRegime -eq 5) { return 'Particuliere koper (btw-regime 5)' }
+    $country = ([string]$Doc.SelectSingleNode("$buyer/cac:PostalAddress/cac:Country/cbc:IdentificationCode", $Namespaces).InnerText).Trim()
+    if ($country -cmatch '^[A-Z]{2}$' -and $country -cnotin 'BE', 'NL') {
+        return "Geen Peppol-endpointschema in Luna voor factuurland $country"
+    }
+}
+
+function Test-BilltoboxSchematron([string]$InputPath, [string]$ReportDirectory, [string]$JavaExe,
+        [string]$SaxonJar, [string[]]$Stylesheets, [string]$BookkeepingReason) {
+    if ($BookkeepingReason) {
+        $Stylesheets = @($Stylesheets | Where-Object { [IO.Path]::GetFileName($_) -ceq 'EN16931-UBL-validation.xslt' })
+        if ($Stylesheets.Count -ne 1) { throw 'Missing official EN 16931 UBL stylesheet.' }
+    }
     foreach ($stylesheet in $Stylesheets) {
         $ruleSet = [IO.Path]::GetFileNameWithoutExtension($stylesheet)
         $document = [IO.Path]::GetFileNameWithoutExtension($InputPath)
@@ -249,9 +268,7 @@ function Test-BilltoboxSchematron([string]$InputPath, [string]$ReportDirectory, 
         foreach ($finding in $svrl.SelectNodes('/svrl:schematron-output/svrl:failed-assert', $ns)) {
             $id = $finding.GetAttribute('id')
             $detail = "$document ($ruleSet): $id $($finding.InnerText.Trim())"
-            if ($missingBuyerAddress -and $ruleSet -ceq 'PEPPOL-EN16931-UBL' -and $id -cin $buyerAddressRules) {
-                Write-Warning "Buyer has no VAT number supported for EndpointID; $detail"
-            } elseif ($finding.GetAttribute('flag') -ieq 'warning') {
+            if ($finding.GetAttribute('flag') -ieq 'warning') {
                 Write-Warning $detail
             } else { $detail }
         }
@@ -294,10 +311,11 @@ function Assert-Amounts($Doc, $Namespaces, [string]$Currency, [string]$Kind, $Ro
 function Assert-Export([string]$ZipPath, $Rows) {
     $reference = @{}
     foreach ($row in $Rows) { $reference[[string]$row.id] = $row }
-    if (-not $reference.ContainsKey('2280323')) { throw 'Invoice 2280323 is missing from the factuur snapshot.' }
+    if (-not $From -and -not $reference.ContainsKey('2280323')) { throw 'Invoice 2280323 is missing from the factuur snapshot.' }
     $archive = [IO.Compression.ZipFile]::OpenRead($ZipPath)
     $invoiceCount = 0
     $creditCount = 0
+    $bookkeepingCount = 0
     $businessRuleFailures = @()
     try {
         foreach ($entry in $archive.Entries) {
@@ -340,23 +358,35 @@ function Assert-Export([string]$ZipPath, $Rows) {
                 [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($pdf.InnerText), 0, 5) -cne '%PDF-') {
                 throw "No usable embedded PDF for $id."
             }
-            if ($JavaPath) {
-                $xmlPath = Join-Path $schematronEvidence $entry.Name
-                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $xmlPath)
-                $businessRuleFailures += @(Test-BilltoboxSchematron $xmlPath $schematronEvidence $JavaPath $saxonJar $stylesheets)
+            $xmlPath = Join-Path $schematronEvidence $entry.Name
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $xmlPath)
+            $reason = Get-BilltoboxBookkeepingReason $doc $ns $row.buyerVatRegime
+            $rules = 'EN 16931 / Peppol BIS'
+            if ($reason) {
+                $bookkeepingCount++
+                $rules = 'EN 16931'
+                Write-Host "$($entry.Name): niet Peppol-geschikt (boekhouding-only) - $reason. Peppol BIS niet getoetst."
             }
+            $findings = @(Test-BilltoboxSchematron $xmlPath $schematronEvidence $JavaPath $saxonJar $stylesheets $reason 3>&1)
+            $fatal = @($findings | Where-Object { $_ -is [string] })
+            $warnings = @($findings | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+            foreach ($warning in $warnings) { Write-Warning $warning.Message }
+            Write-Host "$($entry.Name): $($fatal.Count) fatal, $($warnings.Count) warnings ($rules)."
+            $businessRuleFailures += $fatal
             if ($row.invoice) { $invoiceCount++ } else { $creditCount++ }
         }
     } finally { $archive.Dispose() }
     if ($reference.Count -gt 0) { throw "ZIP is missing $($reference.Count) documents." }
-    Write-Host "UBL 2.1 schema, PDF and factuur totals OK: $invoiceCount invoices, $creditCount credit notes (includes 2280323)."
+    Write-Host "UBL 2.1 schema, PDF and factuur totals OK: $invoiceCount invoices, $creditCount credit notes."
+    $peppolCount = $invoiceCount + $creditCount - $bookkeepingCount
+    Write-Host "Validation scope: $peppolCount documents tested against Peppol BIS; $bookkeepingCount bookkeeping-only (UBL 2.1 / EN 16931)."
+    if ($peppolCount -eq 0) { $businessRuleFailures += 'No Peppol-eligible document was validated.' }
     return $businessRuleFailures
 }
 
 if (-not $JavaPath) { $JavaPath = Find-SchematronJava }
 if ($JavaPath) {
     $JavaPath = (Resolve-Path -LiteralPath $JavaPath).Path
-    if (-not $SchematronDirectory) { throw 'Provide -SchematronDirectory with Saxon-HE and the three compiled stylesheets.' }
     $saxonJar = (Resolve-Path -LiteralPath (Join-Path $SchematronDirectory 'Saxon-HE-10.9.jar')).Path
     $stylesheets = @('EN16931-UBL-validation.xslt', 'CEN-EN16931-UBL.xsl', 'PEPPOL-EN16931-UBL.xsl' | ForEach-Object {
         (Resolve-Path -LiteralPath (Join-Path $SchematronDirectory $_)).Path
@@ -364,7 +394,7 @@ if ($JavaPath) {
     $schematronEvidence = Join-Path $output 'schematron'
     $null = New-Item -ItemType Directory -Path $schematronEvidence
 } else {
-    Write-Warning 'EN 16931 / Peppol BIS Schematron validation skipped: no Java runtime found. This is not a Schematron pass.'
+    throw 'Java is required for EN 16931 / Peppol BIS validation. Use -JavaPath if it is not on PATH.'
 }
 
 $period = Read-Snapshot 'before'
@@ -409,7 +439,7 @@ try {
     if ($businessRuleFailures.Count) {
         throw ("EN 16931 / Peppol BIS Schematron failures:`n" + ($businessRuleFailures -join "`n"))
     }
-    if ($JavaPath) { Write-Host "EN 16931 / Peppol BIS Schematron: no fatal assertions (SVRL: $schematronEvidence)." }
+    Write-Host "EN 16931: no fatal assertions for all documents; Peppol BIS: no fatal assertions for eligible documents (SVRL: $schematronEvidence)."
 } catch {
     Write-PilotFailure $_
     throw

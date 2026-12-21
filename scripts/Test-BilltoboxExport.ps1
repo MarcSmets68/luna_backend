@@ -2,7 +2,10 @@
 param(
     [Parameter(Mandatory)][string]$UblSchemaRoot,
     [string]$SchematronDirectory,
-    [string]$JavaPath = 'java'
+    [string]$JavaPath = 'java',
+    [string]$ZipPath,
+    [string]$EvidenceDirectory,
+    [string]$SnapshotPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,13 +22,17 @@ if ($first -lt 0 -or $last -lt $first) { throw 'Pilot schema loader not found.' 
 . ([scriptblock]::Create($schema[$first..$last] -join "`n"))
 foreach ($function in $ast.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
-        $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Test-BilltoboxSchematron'
+        $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Get-BilltoboxBookkeepingReason', 'Test-BilltoboxSchematron'
 }) {
     . ([scriptblock]::Create($function.Extent.Text))
 }
 
-function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$ExtraAddress, [string]$Country = 'BE') {
-    $endpoint = if ($Number -and $Country -eq 'BE') { '<cbc:EndpointID schemeID="0208">' + $Number + '</cbc:EndpointID>' }
+function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$ExtraAddress,
+        [string]$Country = 'BE', [switch]$NoEndpoint) {
+    $endpoint = if ($Number -and -not $NoEndpoint) {
+        if ($Country -eq 'BE') { '<cbc:EndpointID schemeID="0208">' + $Number + '</cbc:EndpointID>' }
+        elseif ($Country -eq 'NL') { '<cbc:EndpointID schemeID="9944">NL' + $Number + '</cbc:EndpointID>' }
+    }
     $vat = if ($Number) {
         "<cac:PartyTaxScheme><cbc:CompanyID>$Country$Number</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>"
     }
@@ -42,16 +49,19 @@ function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$Extra
 }
 
 function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat, [string]$ExtraAddress,
-        [switch]$DutchBuyer, [switch]$NoBuyerReference) {
+        [switch]$DutchBuyer, [switch]$NoBuyerReference, [switch]$PrivateBuyerWithVat, [switch]$InvalidBuyerKbo,
+        [switch]$InvalidDutchVat, [switch]$UnmappedForeignBuyer) {
     $id = if ($Kind -eq 'Invoice') { '2280323' } else { '2280324' }
     $type = if ($Kind -eq 'Invoice') { '380' } else { '381' }
     $due = if ($Kind -eq 'Invoice') { '<cbc:DueDate>2026-12-31</cbc:DueDate>' }
     $quantity = if ($Kind -eq 'Invoice') { 'InvoicedQuantity' } else { 'CreditedQuantity' }
     $file = if ($Kind -eq 'Invoice') { "factuur-$id.pdf" } else { "creditnota-$id.pdf" }
     $seller = New-Party 'Supplier' 'Winkel &amp; Co.' '0123456749'
-    $number = if (-not $NoBuyerVat) { '0765432146' }
-    $buyer = if ($DutchBuyer) { New-Party 'Customer' 'Klant' '123456789B01' $ExtraAddress 'NL' }
-             else { New-Party 'Customer' 'Klant' $number $ExtraAddress }
+    $number = if ($InvalidBuyerKbo) { '0765432147' } elseif (-not $NoBuyerVat) { '0765432146' }
+    $buyer = if ($InvalidDutchVat) { New-Party 'Customer' 'Klant' '123456789A01' $ExtraAddress 'NL' -NoEndpoint }
+             elseif ($DutchBuyer) { New-Party 'Customer' 'Klant' '123456789B01' $ExtraAddress 'NL' }
+             elseif ($UnmappedForeignBuyer) { New-Party 'Customer' 'Klant' '123456789' $ExtraAddress 'DE' }
+             else { New-Party 'Customer' 'Klant' $number $ExtraAddress -NoEndpoint:($PrivateBuyerWithVat -or $InvalidBuyerKbo) }
     $buyerReference = if ($NoBuyerReference) { '12345' } else { 'PO-38' }
     $taxCategory = if ($ReverseCharge) { 'AE' } else { 'S' }
     $rate = if ($ReverseCharge) { '0' } else { '21' }
@@ -92,6 +102,79 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
 "@
 }
 
+$settings = [Xml.XmlReaderSettings]::new()
+$settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
+$settings.ValidationType = [Xml.ValidationType]::Schema
+$settings.Schemas = $schemaSet
+
+if ($SchematronDirectory) {
+    $saxon = (Resolve-Path -LiteralPath (Join-Path $SchematronDirectory 'Saxon-HE-10.9.jar')).Path
+    $stylesheets = @('EN16931-UBL-validation.xslt', 'CEN-EN16931-UBL.xsl', 'PEPPOL-EN16931-UBL.xsl' |
+        ForEach-Object { (Resolve-Path -LiteralPath (Join-Path $SchematronDirectory $_)).Path })
+}
+if ($ZipPath) {
+    if (-not $SchematronDirectory -or -not $EvidenceDirectory) {
+        throw 'Provide -SchematronDirectory and a new -EvidenceDirectory for ZIP validation.'
+    }
+    if (Test-Path -LiteralPath $EvidenceDirectory) { throw 'Choose a new evidence folder.' }
+    $evidence = (New-Item -ItemType Directory -Path $EvidenceDirectory).FullName
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $ZipPath).Path)
+    $fatalCount = $warningCount = $documentCount = $bookkeepingCount = $peppolCount = 0
+    try {
+        $source = @{}
+        if ($SnapshotPath) {
+            foreach ($row in (Get-Content -LiteralPath $SnapshotPath -Raw | ConvertFrom-Json)) {
+                $source.Add([string]$row.id, $row)
+            }
+        }
+        foreach ($entry in $archive.Entries) {
+            if ($entry.FullName -cnotmatch '^(factuur|creditnota)-([0-9]+)\.xml$') { throw 'Unexpected ZIP entry.' }
+            $kind = if ($Matches[1] -ceq 'factuur') { 'Invoice' } else { 'CreditNote' }
+            $id = $Matches[2]
+            $documentCount++
+            $xmlPath = Join-Path $evidence $entry.Name
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $xmlPath)
+            $doc = [Xml.XmlDocument]::new()
+            try {
+                $reader = [Xml.XmlReader]::Create($xmlPath, $settings)
+                try { $doc.Load($reader) } finally { $reader.Dispose() }
+                if ($doc.DocumentElement.LocalName -cne $kind -or
+                    $doc.DocumentElement.NamespaceURI -cne "urn:oasis:names:specification:ubl:schema:xsd:$kind-2") {
+                    throw 'Wrong UBL root for the ZIP entry.'
+                }
+            } catch {
+                Write-Output "$($entry.Name): 1 fatal, 0 warnings (UBL 2.1: $($_.Exception.Message); Schematron not run)."
+                $fatalCount++
+                continue
+            }
+            $ns = [Xml.XmlNamespaceManager]::new($doc.NameTable)
+            $ns.AddNamespace('cac', 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2')
+            $ns.AddNamespace('cbc', 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2')
+            if ($doc.SelectSingleNode('/*/cbc:ID', $ns).InnerText -cne $id) { throw "Wrong document ID for $($entry.Name)." }
+            $reason = Get-BilltoboxBookkeepingReason $doc $ns $source[$id].buyerVatRegime
+            $rules = 'EN 16931 / Peppol BIS'
+            if ($reason) {
+                $bookkeepingCount++
+                $rules = 'EN 16931'
+                Write-Output "$($entry.Name): niet Peppol-geschikt (boekhouding-only) - $reason. Peppol BIS niet getoetst."
+            } else { $peppolCount++ }
+            $findings = @(Test-BilltoboxSchematron $xmlPath $evidence $JavaPath $saxon $stylesheets $reason 3>&1)
+            $fatal = @($findings | Where-Object { $_ -is [string] })
+            $warnings = @($findings | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+            Write-Output "$($entry.Name): UBL 2.1 OK; $($fatal.Count) fatal, $($warnings.Count) warnings ($rules)."
+            $findings | ForEach-Object { Write-Output "  $_" }
+            $fatalCount += $fatal.Count
+            $warningCount += $warnings.Count
+        }
+    } finally { $archive.Dispose() }
+    if (-not $documentCount) { throw 'No documents in the ZIP.' }
+    Write-Output "Validation scope: $peppolCount documents submitted to Peppol BIS checks; $bookkeepingCount bookkeeping-only (UBL 2.1 / EN 16931)."
+    Write-Output "ZIP validation: $documentCount documents, $fatalCount fatal, $warningCount warnings."
+    if ($fatalCount) { throw 'ZIP failed validation.' }
+    return
+}
+
 $fixtures = [ordered]@{
     'normal' = (New-Fixture 'Invoice')
     'naam1' = (New-Fixture 'Invoice' -ExtraAddress 'Afdeling &amp; Co.')
@@ -99,12 +182,14 @@ $fixtures = [ordered]@{
     'reverse-charge-credit' = (New-Fixture 'CreditNote' -ReverseCharge)
     'private-invoice' = (New-Fixture 'Invoice' -NoBuyerVat)
     'private-credit' = (New-Fixture 'CreditNote' -NoBuyerVat)
+    'private-with-vat' = (New-Fixture 'Invoice' -PrivateBuyerWithVat)
+    'invalid-buyer-kbo' = (New-Fixture 'Invoice' -InvalidBuyerKbo)
     'dutch-buyer' = (New-Fixture 'Invoice' -DutchBuyer)
+    'invalid-dutch-vat' = (New-Fixture 'Invoice' -InvalidDutchVat)
+    'unmapped-foreign-buyer' = (New-Fixture 'Invoice' -UnmappedForeignBuyer)
     'buyer-reference-fallback' = (New-Fixture 'Invoice' -NoBuyerReference)
 }
-$settings = [Xml.XmlReaderSettings]::new()
-$settings.ValidationType = [Xml.ValidationType]::Schema
-$settings.Schemas = $schemaSet
+$bookkeepingReasons = @{}
 foreach ($name in $fixtures.Keys) {
     $reader = [Xml.XmlReader]::Create([IO.StringReader]::new($fixtures[$name]), $settings)
     $doc = [Xml.XmlDocument]::new()
@@ -112,6 +197,12 @@ foreach ($name in $fixtures.Keys) {
     $ns = [Xml.XmlNamespaceManager]::new($doc.NameTable)
     $ns.AddNamespace('cac', 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2')
     $ns.AddNamespace('cbc', 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2')
+    $buyerVatRegime = if ($name -like 'private-*') { 5 }
+    $reason = Get-BilltoboxBookkeepingReason $doc $ns $buyerVatRegime
+    if ([bool]$reason -ne ($name -like 'private-*' -or $name -eq 'unmapped-foreign-buyer')) {
+        throw "Unexpected bookkeeping-only classification for ${name}: $reason"
+    }
+    $bookkeepingReasons[$name] = $reason
     $row = @{ id = $name; net = 100; recupel = 0; vat = 21; gross = 121; prepaid = 0; payable = 121 }
     if ($name -like 'reverse-charge-*') { $row.vat = 0; $row.gross = 100; $row.payable = 100 }
     $kind = $doc.DocumentElement.LocalName
@@ -123,9 +214,9 @@ foreach ($name in $fixtures.Keys) {
     }
     if ($name -eq 'dutch-buyer') {
         $party = '/*/cac:AccountingCustomerParty/cac:Party'
-        if ($doc.SelectSingleNode("$party/cbc:EndpointID", $ns) -or
+        if ($doc.SelectSingleNode("$party/cbc:EndpointID[@schemeID='9944']", $ns).InnerText -cne 'NL123456789B01' -or
             $doc.SelectSingleNode("$party/cac:PartyTaxScheme/cbc:CompanyID", $ns).InnerText -cne 'NL123456789B01') {
-            throw 'A Dutch VAT number must be retained as VAT and not used as a Belgian endpoint.'
+            throw 'A well-formed Dutch VAT number must be retained as VAT and used with its Dutch endpoint scheme.'
         }
     }
     if ($name -eq 'naam1') {
@@ -146,30 +237,38 @@ foreach ($name in $fixtures.Keys) {
 Write-Output "PASS: $($fixtures.Count) PASOE-shaped fixtures validate as UBL 2.1; amounts reconcile and a shifted line is rejected."
 
 if ($SchematronDirectory) {
-    $saxon = Join-Path $SchematronDirectory 'Saxon-HE-10.9.jar'
-    $stylesheets = @('EN16931-UBL-validation.xslt', 'CEN-EN16931-UBL.xsl', 'PEPPOL-EN16931-UBL.xsl' |
-        ForEach-Object { Join-Path $SchematronDirectory $_ })
     $evidence = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
     $null = New-Item -ItemType Directory -Path $evidence
     try {
         $fixtures['buyer-endpoint-regression'] = $fixtures['normal'].Replace('<cbc:EndpointID schemeID="0208">0765432146</cbc:EndpointID>', '')
         $fixtures['buyer-reference-regression'] = $fixtures['buyer-reference-fallback'].Replace('<cbc:BuyerReference>12345</cbc:BuyerReference>', '')
+        $fixtures['unclassified-private'] = $fixtures['private-invoice']
+        $fixtures['bookkeeping-en16931-regression'] = $fixtures['private-invoice'].Replace('currencyID="EUR">121.00</cbc:PayableAmount>', 'currencyID="EUR">122.00</cbc:PayableAmount>')
+        $bookkeepingReasons['bookkeeping-en16931-regression'] = $bookkeepingReasons['private-invoice']
         foreach ($name in $fixtures.Keys) {
             $fixturePath = Join-Path $evidence "$name.xml"
             [IO.File]::WriteAllText($fixturePath, $fixtures[$name])
-            $findings = @(Test-BilltoboxSchematron $fixturePath $evidence $JavaPath $saxon $stylesheets 3>&1)
+            $reason = $bookkeepingReasons[$name]
+            $rules = 'EN 16931 and both Peppol rule sets'
+            if ($reason) {
+                $rules = 'EN 16931'
+                Write-Output "${name}: niet Peppol-geschikt (boekhouding-only) - $reason. Peppol BIS niet getoetst."
+            }
+            $findings = @(Test-BilltoboxSchematron $fixturePath $evidence $JavaPath $saxon $stylesheets $reason 3>&1)
             $fatal = @($findings | Where-Object { $_ -is [string] })
             $warnings = @($findings | Where-Object { $_ -is [Management.Automation.WarningRecord] })
-            $expected = if ($name -in 'private-invoice', 'dutch-buyer') { 'R010', 'R219' }
-                        elseif ($name -eq 'private-credit') { 'R010', 'R150' }
-            $expectedFatal = if ($name -eq 'buyer-endpoint-regression') { 'R010', 'R219' }
+            $expected = if ($name -eq 'invalid-buyer-kbo') { 'R062' }
+            $expectedFatal = if ($name -in 'unclassified-private', 'invalid-buyer-kbo',
+                                            'buyer-endpoint-regression') { 'R010', 'R219' }
+                             elseif ($name -eq 'invalid-dutch-vat') { 'R010', 'R056-2', 'R219' }
+                             elseif ($name -eq 'bookkeeping-en16931-regression') { 'BR-CO-16' }
                              elseif ($name -eq 'buyer-reference-regression') { 'R003' }
             if ($warnings.Count -ne @($expected | Where-Object { $_ }).Count -or
                 $fatal.Count -ne @($expectedFatal | Where-Object { $_ }).Count) { throw "Unexpected findings for ${name}: $findings" }
             foreach ($rule in $expected) { if (-not ($warnings -match "$rule ")) { throw "Missing warning $rule." } }
             foreach ($rule in $expectedFatal) { if (-not ($fatal -match "$rule ")) { throw "Missing fatal $rule." } }
-            $ids = @($findings | ForEach-Object { [regex]::Match($_.ToString(), 'PEPPOL-EN16931-R[0-9]+').Value })
-            Write-Output "${name}: EN 16931 and both Peppol rule sets ran; $($fatal.Count) fatal, $($warnings.Count) warnings $($ids -join ', ')."
+            $ids = @($findings | ForEach-Object { [regex]::Match($_.ToString(), 'PEPPOL-(?:EN16931|COMMON)-R[0-9]+(?:-[0-9]+)?|BR-CO-[0-9]+').Value })
+            Write-Output "${name}: $rules ran; $($fatal.Count) fatal, $($warnings.Count) warnings $($ids -join ', ')."
         }
     } finally {
         Remove-Item -LiteralPath $evidence -Recurse -Force

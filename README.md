@@ -1165,13 +1165,22 @@ Controleer eerst dat [automatische verzending van XML uitstaat](https://support.
 als de documenten alleen voor de boekhouding bestemd zijn. Luna verstuurt niets
 naar Billtobox, klanten of Peppol.
 
-De XML gebruikt de Peppol BIS Billing 3.0-profielkenmerken en neemt de
-Belgische ondernemingsnummers op als elektronische adressen (schema `0208`).
-Bij een klant zonder btw-nummer of met een buitenlands btw-nummer blijft
-het elektronische adres weg; dit is geen volledig Peppol-conform document.
-Een buitenlands btw-nummer blijft wel opgenomen in de btw-gegevens. De tweede
-klantnaam staat in het adres. Als de klantreferentie ontbreekt, wordt het
-klantnummer als `BuyerReference` gebruikt.
+De XML gebruikt de Peppol BIS Billing 3.0-profielkenmerken. Een Belgische
+onderneming krijgt schema `0208` als het genormaliseerde BE-btw-nummer een
+geldig ondernemingsnummer bevat. Voor kopers moeten ook het factuurland BE
+en het btw-regime anders dan particulier (5) zijn. Voor Nederlandse
+niet-particuliere kopers gebruikt de export schema `9944` als het btw-nummer
+aan het gepubliceerde Peppol-formaat voldoet (`NL`, negen cijfers, `B`, twee
+cijfers) en het factuurland NL is. Dat bevestigt geen netwerkregistratie.
+Andere buitenlandse, particuliere en niet betrouwbaar identificeerbare kopers
+krijgen geen elektronisch adres.
+Hun documenten blijven in de boekhoud-ZIP, maar zijn zonder adres niet
+Peppol-conform. Een buitenlands btw-nummer blijft wel opgenomen in de
+btw-gegevens. De tweede klantnaam staat in het adres. Als de klantreferentie
+ontbreekt, wordt het klantnummer als `BuyerReference` gebruikt.
+
+De export raadt geen gestructureerde mededeling uit het factuurnummer of
+originele factuurreferentie uit een vrije tekst of naburig nummer.
 
 Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
 een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,
@@ -1188,12 +1197,28 @@ en `CEN-EN16931-UBL.xsl` en `PEPPOL-EN16931-UBL.xsl`. Compileer die laatste
 twee uit de gelijknamige `.sch`-bestanden van
 [Peppol BIS Billing 3.0 (2026-Q4)](https://docs.peppol.eu/poacc/billing/3.0/2026-Q4/)
 met de SchXslt 2.0-pipeline `pipeline-for-svrl.xsl`.
-De pilot zoekt Java op LH-BART (of gebruik `-JavaPath`), bewaart de SVRL-rapporten
-en meldt waarschuwingen apart. Fatale regels doen de pilot falen, behalve de
-Peppol-regels voor het ontbrekende elektronische adres van een klant zonder
-btw-nummer of met een buitenlands btw-nummer (`R010`, `R219`, `R150`): die
-worden als waarschuwing getoond.
-Zonder Java wordt deze controle overgeslagen, niet als geslaagd gemeld.
+De pilot vereist Java op LH-BART (of gebruik `-JavaPath`), bewaart de
+SVRL-rapporten en meldt fatale fouten en waarschuwingen apart per bestand.
+Documenten zonder elektronisch adres voor een particuliere koper (btw-regime
+5) of een factuurland zonder ondersteund schema worden met nummer en reden
+gemeld als **niet Peppol-geschikt (boekhouding-only)**. Ze moeten nog steeds
+foutloos door UBL 2.1 en EN 16931; daarop wordt geen Peppol BIS toegepast.
+Andere ontbrekende elektronische adressen blijven fatale Peppol-fouten.
+De MarcTest-pilot vereist minstens één op Peppol BIS getoetst document.
+Geef zo nodig een expliciete inclusieve testperiode met
+`-From yyyy-MM-dd -To yyyy-MM-dd` op; zonder die parameters gebruikt de pilot
+de maand van factuur 2280323.
+
+Een bestaande download kan offline met dezelfde regels worden gevalideerd:
+
+```powershell
+./scripts/Test-BilltoboxExport.ps1 -UblSchemaRoot <uitgepakte-UBL-2.1> `
+    -SchematronDirectory <regelbestanden> -ZipPath <export.zip> -EvidenceDirectory <nieuwe-map>
+```
+
+Gebruik indien beschikbaar `-SnapshotPath <before.json>` met de bronsnapshot
+van dezelfde pilot om particuliere kopers te herkennen. Zonder snapshot wordt
+een ontbrekend adres bij een BE- of NL-koper niet als particulier beschouwd.
 
 ### Factuur uit pakbon (3B)
 
