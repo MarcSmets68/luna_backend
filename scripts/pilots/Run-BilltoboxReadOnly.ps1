@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][switch]$MarcTestSlotGranted,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
+    [Parameter(Mandatory)][string]$MainWorktree,
     [string]$CredentialFile = 'C:\Users\Marc\.luna-pilot-cred.xml',
     [string]$UblSchemaZip
 )
@@ -17,7 +18,7 @@ $instance = 'C:\OpenEdge\MarcOepas'
 $properties = Join-Path $instance 'conf\openedge.properties'
 $liveBuild = Join-Path $workspace 'build'
 $nextBuild = Join-Path $root 'build'
-$restart = Join-Path $workspace 'scripts\RestartMarcDev.ps1'
+$restart = Join-Path $MainWorktree 'scripts\RestartMarcDev.ps1'
 $envFile = Join-Path $workspace 'scripts\luna-env.local'
 $output = [IO.Path]::GetFullPath($EvidenceDirectory)
 $baseUri = 'http://127.0.0.1:8080/web'
@@ -31,9 +32,10 @@ if ($output -notlike 'C:\Users\Marc\*' -or $output -like "$root\*" -or (Test-Pat
 }
 if (-not (Test-Path -LiteralPath (Join-Path $liveBuild 'Luna\Web\TestHandler.r') -PathType Leaf) -or
     -not (Test-Path -LiteralPath $envFile -PathType Leaf)) { throw 'MarcTest build or environment file not found.' }
-if ((& git -C $workspace branch --show-current) -cne 'main' -or
-    (& git -C $workspace status --porcelain -- scripts) -or $LASTEXITCODE -ne 0) {
-    throw 'RestartMarcDev.ps1 must come from an unmodified main workspace.'
+$mainHead = & git -C $MainWorktree rev-parse HEAD
+$originMain = & git -C $MainWorktree rev-parse origin/main
+if ($LASTEXITCODE -ne 0 -or $mainHead -cne $originMain -or (& git -C $MainWorktree status --porcelain)) {
+    throw 'RestartMarcDev.ps1 must come from a clean worktree at origin/main.'
 }
 
 function Read-IniValue([string]$Content, [string]$Section, [string]$Key) {
