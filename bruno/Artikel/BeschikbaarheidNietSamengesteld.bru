@@ -5,7 +5,7 @@ meta {
 }
 
 get {
-  url: {{baseUrl}}/web/artikel/#CEILINGBOX or ROSETTE/beschikbaarheid
+  url: {{baseUrl}}/web/artikel?mode=beschikbaarheid&artnr=%23CEILINGBOX%20or%20ROSETTE
   body: none
   auth: none
 }
@@ -23,7 +23,7 @@ assert {
 }
 
 docs {
-  Randgeval (requirements-doc): een bestaand artikel zonder artlijn-rijen
-  (niet samengesteld) geeft een geldige 200-lege-staat - geen 404, geen
+  Een bestaand artikel dat noch samengesteld noch een Sikta Spot is
+  geeft een geldige 200-lege-staat - geen 404, geen
   "0 bouwbaar". `bouwbareEenheden` is expliciet `null` in dat geval.
 }
