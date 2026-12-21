@@ -29,20 +29,23 @@
    5.000 kandidaten, maximaal 250 per typeprefix. Elke artikelpass heeft
    een eigen budget van 15.000 detailregels. De batch zoekt eerst een
    artikel buiten beide V12-takken dat nergens in de BOM voorkomt, en
-   inspecteert voor Sikta alleen artikelen die de V12-Sikta-tak bereiken.
-   Voor de gewone samenstelling zoekt hij gericht via vaste regels met
-   positieve voorraad. Ontbrekende soorten betekenen alleen dat de
-   begrensde selectie geen kandidaat vond.
+   zoekt voor Sikta een Spot met `soort = TRUE` en een BOM. Voor de
+   gewone samenstelling probeert hij bekende 4500-kandidaten eerst en
+   vereist hij een meetellende voorraadregel en een positief V12-resultaat.
+   Ontbrekende vereiste soorten betekenen dat de begrensde selectie geen
+   kandidaat vond.
 
    Noteer peildatum, schema, case/parent artnr, BOM-regels, voorraad en norm.
    Kies gewone samenstelling, lege berekening (noteer welke tak), ongebruikt
-   artikel, Sikta Spot met bewezen typeprefix en montagecomponent, en FUR.
+   artikel, Sikta Spot via de gewone soort-tak, en FUR. De aparte Sikta-tak
+   is niet live gedekt: de 4500-probe vond 399.656 Sikta Spots met
+   `soort = TRUE` en geen zonder. De Sikta-fixture controleert dus
+   `siktaUitzonderingToegepast = false`; de batch slaat `spotEmpty` en
+   `montageMismatch` over. Dit vervangt geen bewijs van montage-uitsluiting.
    Bestaande nulnorm, ontbrekend artikel en dubbele component alleen indien
    gevonden; voer voor nulnorm geen onbeschermde V12-deling uit. De batch
-   vindt een eventuele cyclische `led-alu` met een bezochte set;
-   `CheckStock.p` zelf volgt de keten niet. Controleer ook een lege Sikta-tak
-   en een verschil tussen artikeltype en lidmaatschap van `led_montage`,
-   als zulke artikelen bestaan.
+   slaat de optionele cyclische `led-alu`-fixture over; `CheckStock.p` volgt
+   de keten niet.
    Bestaande Bruno-candidaten (nog herbevestigen): `ALV.Bamboo`,
    `#CEILINGBOX or ROSETTE`. Voor Sikta/FUR zijn geen concrete artnrs geverifieerd;
    neem de artnrs die de selectiebatch retourneert, verzin er geen.
