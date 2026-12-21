@@ -1,0 +1,20 @@
+meta {
+  name: Recupel aangifte ongeldige periode
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/recupel-aangifte?datumVan=2026-12-08&datumTot=2026-12-07
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}

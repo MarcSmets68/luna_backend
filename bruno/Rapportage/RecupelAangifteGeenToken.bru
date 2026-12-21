@@ -1,0 +1,16 @@
+meta {
+  name: Recupel aangifte zonder token
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/recupel-aangifte?datumVan=2026-12-01&datumTot=2026-12-07
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 401
+  res.body.error.code: eq 401
+}
