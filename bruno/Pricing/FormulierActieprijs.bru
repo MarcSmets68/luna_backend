@@ -1,0 +1,39 @@
+meta {
+  name: FormulierActieprijs
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/web/pricing/formulier
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "document": "offerte",
+    "typeKorting": "K1",
+    "swRegime": false,
+    "regels": [
+      {"artnr": "{{actieArtNr}}", "aantal": 1, "vprijs": 0, "korting": 15, "herprijs": true}
+    ]
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.regels[0].vprijs: eq {{actiePrijs}}
+  res.body.regels[0].korting: eq 0
+}
+
+docs {
+  Requires an isolated TEST article with a non-zero actie.vprijs and
+  actie.vdatum <= today <= actie.tdatum. Set actieArtNr and actiePrijs
+  from that fixture. This request does not create or modify the action.
+}

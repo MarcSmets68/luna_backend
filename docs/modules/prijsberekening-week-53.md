@@ -16,6 +16,16 @@ met een deadline van 180 seconden voor alle profielen samen en 60 seconden
 per referentie. `candidates.csv` meldt treffers en voortgang per 250
 gelezen offertes of bonnen, met verstreken tijd. Dezelfde offerte of bon
 mag meerdere profielen bewijzen als die aan elk van de criteria voldoet.
+Na elke referentie vergelijkt `53-prijs-pariteit.p` de CSV met
+`FormPricingBE:Calculate` uit de opgehaalde branch, ook in `-PilotsOnly`.
+Elke vergelijking heeft 60 seconden. De pilot gebruikt herprijsinvoer
+op basis van de documentregels (niet de berekende referentieprijzen) en
+draait de berekening in een teruggedraaide transactie op TEST 4500.
+`parity-<n>.csv` rapporteert per veld beide waarden, inclusief ontbrekende
+regels of BTW-groepen, met exacte numerieke gelijkheid (tolerantie 0,00)
+en afsluitend `PARITY <n> OK 0` of `PARITY <n> DIFF <aantal>`.
+Verschillen worden ook in `failures.txt` gemeld; latere profielen lopen door.
+De afzonderlijke actieprijscheck schrijft `parity-11.csv`.
 Bij ontbrekende profielen kan Marc gericht verruimen met `-CandidateWindow`
 (maximaal 20.000) en indien nodig `-CandidateTimeoutSeconds` (maximaal 3.600).
 Met `-Stats` komt vóór de selectie `profile-stats.csv`: aantallen per
@@ -44,12 +54,13 @@ kandidaten voor profiel 8; hij verandert de instelling niet.
 - **4:** K3 met een positief vast kortingsbedrag zonder kortingsartikel.
   Twee BTW-codes hebben voorrang; bij één code meldt de pilot dat in de
   doorzochte 4500-data geen passende kandidaat met twee codes is gevonden.
-- **7:** een exacte nettostaffel en een actieprijs geldig op de datum
-  van de offerte of bon. V12 gebruikt in `ActiePrijs.p` juist `TODAY`
-  bij het prijzen vanuit `Offerte.w` en `Bon.w`. De documentdatum is
-  hier een historische zoekdatum, geen wijziging van V12-herprijsbeleid.
-  Een offerte met gekoppelde bon heeft voorrang; zonder treffer meldt
-  de pilot dit expliciet.
+- **7:** een exacte nettostaffel zonder actieve actie op de betreffende
+  regel. Een offerte met gekoppelde bon heeft voorrang. Actieprijs wordt
+  apart getoetst: de pilot zoekt een bestaand artikel met een niet-nul
+  actieprijs die vandaag geldt, zoals V12 `ActiePrijs.p` met `TODAY`.
+  Zonder zo'n actie meldt de runner een gat; gebruik dan
+  `bruno/Pricing/FormulierActieprijs.bru` met een apart voorbereide
+  TEST-fixture. Geen van beide checks maakt een actie aan.
 - **9:** vreemde munt of geen BTW, met een bestaande klant en een
   niet-nul potentiële `klant.besteld`-mutatie, berekend vóór kopkorting
   met de `Bprijs.p`-afronding. Open status en kopkorting geven elk
@@ -77,12 +88,16 @@ $env:PROPATH = "$pilot,$env:PROPATH"
 & $pro -b -p "$pilot\53-prijs-referentie.p" -param 'offnr,versie,bonnr' @db
 # Voor een offerte met opnieuw op te zoeken artikelprijzen:
 & $pro -b -p "$pilot\53-prijs-referentie.p" -param 'offnr,versie,bonnr,herprijs' @db
+# Vergelijk dezelfde herprijsreferentie via de branchbron, niet via MarcTest.
+$env:PROPATH = "$pilot,$(Resolve-Path .\src),$dlc\tty"
+$env:WEEK53_REFERENCE = 'C:\pad\naar\reference-1.csv'
+& $pro -b -p "$pilot\53-prijs-pariteit.p" -param '1,offnr,versie,bonnr' @db
 ```
 
 Gebruik `0` voor een ontbrekende offerte of bon. De selectie geeft één
 kandidaat per profiel en meldt ontbrekende profielen expliciet.
 Controleer koppeling, isolatie, werkelijke kortingslookup en de actieve
-actie op de documentdatum voordat je een kandidaat als bewijs telt. De
+actie op de uitvoerdatum voordat je een kandidaat als bewijs telt. De
 referentie berekent regelbedragen en totalen opnieuw. Voor bonnen zoekt ze
 standaard de actuele artikelprijzen en regelkortingen op en berekent ze
 de groepssubtotalen. Voor offertes behoudt de standaardstand handmatige

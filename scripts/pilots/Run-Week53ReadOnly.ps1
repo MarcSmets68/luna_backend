@@ -32,13 +32,14 @@ function Invoke-Git {
     if ($LASTEXITCODE -ne 0) { throw "Git failed with exit $LASTEXITCODE." }
 }
 
-function Invoke-Pilot([string]$Name, [string]$Output, [int]$TimeoutSeconds, [string]$Fixture) {
+function Invoke-Pilot([string]$Name, [string]$Output, [int]$TimeoutSeconds, [string]$Fixture, [string]$Reference) {
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $pro
     $start.Arguments = '-b -T "{0}" -p "{1}" -db LunaNew -H lhdc01 -S 4500 -N TCP -U ABNA -cpinternal UTF-8 -cpstream UTF-8' -f $scratch, (Join-Path $pilots $Name)
     if ($Fixture) { $start.Arguments += ' -param "{0}"' -f $Fixture }
     $start.EnvironmentVariables['DLC'] = $dlc
-    $start.EnvironmentVariables['PROPATH'] = $pilots
+    $start.EnvironmentVariables['PROPATH'] = "$pilots,$(Join-Path $tree 'src'),$(Join-Path $dlc 'tty')"
+    if ($Reference) { $start.EnvironmentVariables['WEEK53_REFERENCE'] = $Reference }
     $start.WorkingDirectory = $pilots
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
@@ -119,13 +120,32 @@ foreach ($name in $branchNames) {
         if (-not $rows.Count) { throw "No fixture rows found; see $candidates" }
         foreach ($row in $rows) {
             $profile, $offnr, $versie, $bonnr = $row.Trim().Split(';')
+            $reference = Join-Path $run "reference-$profile.csv"
             try {
-                Invoke-Pilot '53-prijs-referentie.p' (Join-Path $run "reference-$profile.csv") 60 "$offnr,$versie,$bonnr,herprijs"
-                if (-not (Select-String -LiteralPath (Join-Path $run "reference-$profile.csv") -Pattern '^WEEK53_REFERENCE_OK$' -Quiet)) {
+                Invoke-Pilot '53-prijs-referentie.p' $reference 60 "$offnr,$versie,$bonnr,herprijs"
+                if (-not (Select-String -LiteralPath $reference -Pattern '^WEEK53_REFERENCE_OK$' -Quiet)) {
                     throw "Reference did not finish for profile $profile"
                 }
+            } catch { $failures += $_.Exception.Message; continue }
+            try {
+                $parity = Join-Path $run "parity-$profile.csv"
+                Invoke-Pilot '53-prijs-pariteit.p' $parity 60 "$profile,$offnr,$versie,$bonnr" $reference
+                $summary = Select-String -LiteralPath $parity -Pattern "^PARITY $profile (OK 0|DIFF [1-9][0-9]*)$"
+                if (-not $summary) { throw "Parity did not finish for profile $profile; see $parity" }
+                Write-Host $summary.Line
+                if ($summary.Line -like '* DIFF *') { $failures += "$($summary.Line); see $parity" }
             } catch { $failures += $_.Exception.Message }
         }
+        try {
+            $action = Join-Path $run 'parity-11.csv'
+            Invoke-Pilot '53-prijs-pariteit.p' $action 60 '11,0,0,0'
+            $summary = Select-String -LiteralPath $action -Pattern '^(PARITY 11 (OK 0|DIFF [1-9][0-9]*)|WEEK53_ACTION_GAP)$'
+            if (-not $summary) { throw "Action check did not finish; see $action" }
+            Write-Host $summary.Line
+            if ($summary.Line -eq 'WEEK53_ACTION_GAP') {
+                $failures += 'No active action in TEST; use bruno/Pricing/FormulierActieprijs.bru with a seeded action fixture.'
+            } elseif ($summary.Line -like '* DIFF *') { $failures += "$($summary.Line); see $action" }
+        } catch { $failures += $_.Exception.Message }
         $missing = @(1..10 | Where-Object { $_ -notin ($rows | ForEach-Object { [int]($_.Trim().Split(';')[0]) }) })
         if ($missing.Count) { $failures += "Missing fixture profiles $($missing -join ', '); see $candidates" }
     } catch { $failures += "$($name): $($_.Exception.Message)" }
