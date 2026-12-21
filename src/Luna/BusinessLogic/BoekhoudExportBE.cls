@@ -36,18 +36,28 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
             INPUT pcStreet AS CHARACTER, INPUT pcPostcode AS CHARACTER, INPUT pcCity AS CHARACTER,
             INPUT pcCountry AS CHARACTER, INPUT pcVat AS CHARACTER):
         DEFINE VARIABLE cVat AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cEndpoint AS CHARACTER NO-UNDO.
         hXml:START-ELEMENT(pcTag).
         hXml:START-ELEMENT("cac:Party":u).
+        IF pcVat NE ? AND TRIM(pcVat) NE "" THEN DO:
+            cEndpoint = CAPS(REPLACE(REPLACE(TRIM(pcVat), " ":u, "":u), ".":u, "":u)).
+            cVat = cEndpoint.
+            IF cEndpoint BEGINS "BE":u THEN cEndpoint = SUBSTRING(cEndpoint, 3).
+            IF cEndpoint NE "" THEN DO:
+                hXml:START-ELEMENT("cbc:EndpointID":u).
+                hXml:INSERT-ATTRIBUTE("schemeID":u, "0208":u).
+                hXml:WRITE-CHARACTERS(cEndpoint).
+                hXml:END-ELEMENT("cbc:EndpointID":u).
+            END.
+            IF LENGTH(pcCountry) EQ 2 AND TRIM(SUBSTRING(cVat, 1, 1), "0123456789":u) EQ "" THEN
+                cVat = CAPS(pcCountry) + cVat.
+        END.
         hXml:START-ELEMENT("cac:PartyName":u).
         TextValue("cbc:Name":u, pcName).
         hXml:END-ELEMENT("cac:PartyName":u).
-        IF pcName1 NE ? AND TRIM(pcName1) NE "" THEN DO:
-            hXml:START-ELEMENT("cac:PartyName":u).
-            TextValue("cbc:Name":u, pcName1).
-            hXml:END-ELEMENT("cac:PartyName":u).
-        END.
         hXml:START-ELEMENT("cac:PostalAddress":u).
         TextValue("cbc:StreetName":u, pcStreet).
+        TextValue("cbc:AdditionalStreetName":u, TRIM(pcName1)).
         TextValue("cbc:CityName":u, pcCity).
         TextValue("cbc:PostalZone":u, pcPostcode).
         IF pcCountry NE ? AND TRIM(pcCountry) NE "" THEN DO:
@@ -57,9 +67,6 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         END.
         hXml:END-ELEMENT("cac:PostalAddress":u).
         IF pcVat NE ? AND TRIM(pcVat) NE "" THEN DO:
-            cVat = CAPS(REPLACE(REPLACE(TRIM(pcVat), " ":u, "":u), ".":u, "":u)).
-            IF LENGTH(pcCountry) EQ 2 AND TRIM(SUBSTRING(cVat, 1, 1), "0123456789":u) EQ "" THEN
-                cVat = CAPS(pcCountry) + cVat.
             hXml:START-ELEMENT("cac:PartyTaxScheme":u).
             TextValue("cbc:CompanyID":u, cVat).
             VatScheme().
@@ -91,7 +98,9 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:START-ELEMENT(pcTag).
         TextValue("cbc:ID":u, cCategory).
         TextValue("cbc:Percent":u, NumberText(pdRate)).
-        TextValue("cbc:TaxExemptionReason":u, pcReason).
+        IF pcTag EQ "cac:TaxCategory":u AND cCategory EQ "AE":u THEN
+            TextValue("cbc:TaxExemptionReasonCode":u, "VATEX-EU-AE":u).
+        ELSE TextValue("cbc:TaxExemptionReason":u, pcReason).
         VatScheme().
         hXml:END-ELEMENT(pcTag).
     END METHOD.
@@ -132,6 +141,36 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:END-ELEMENT(cLine).
     END METHOD.
 
+    METHOD PRIVATE VOID CheckVatBases(INPUT pdFrom AS DATE, INPUT pdTo AS DATE):
+        DEFINE BUFFER bFac FOR factuur.
+        DEFINE BUFFER bRegime FOR btw-regime.
+        DEFINE VARIABLE i AS INTEGER NO-UNDO.
+        DEFINE VARIABLE iCount AS INTEGER NO-UNDO.
+        DEFINE VARIABLE dBase AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dNet AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE cConflicts AS CHARACTER NO-UNDO.
+
+        FOR EACH bFac NO-LOCK WHERE bFac.datum GE pdFrom AND bFac.datum LE pdTo
+            AND bFac.stempel NE "O":u AND bFac.stempel NE ? AND bFac.TYPE NE ?
+            BY bFac.datum BY bFac.facnr:
+            iCount = iCount + 1.
+            IF iCount GT 1000 THEN
+                UNDO, THROW NEW AppError("De export is te groot. Kies een kortere periode.":u, 400).
+            FIND FIRST bRegime NO-LOCK WHERE bRegime.kode EQ bFac.btw-reg NO-ERROR.
+            IF NOT AVAILABLE bRegime OR NOT bRegime.sw1 THEN NEXT.
+            ASSIGN dBase = 0
+                   dNet = ROUND(bFac.n-bedrag + (IF bFac.recupel-bedrag EQ ? THEN 0 ELSE bFac.recupel-bedrag), 2).
+            DO i = 1 TO 2:
+                IF bFac.btwkode[i] NE "" AND bFac.btwkode[i] NE ? THEN dBase = dBase + bFac.btwbasis[i].
+            END.
+            IF dNet NE ? AND dBase NE ? AND dBase NE dNet THEN
+                cConflicts = cConflicts + (IF cConflicts EQ "" THEN "" ELSE ", ":u) + STRING(bFac.facnr).
+        END.
+        IF cConflicts NE "" THEN
+            UNDO, THROW NEW AppError("BTW-bases stemmen niet overeen met het nettototaal voor facturen/creditnota's: ":u
+                + cConflicts, 409).
+    END METHOD.
+
     METHOD PRIVATE VOID Render(BUFFER bFac FOR factuur, INPUT pcSellerName AS CHARACTER,
             INPUT pcSellerStreet AS CHARACTER, INPUT pcSellerPostcode AS CHARACTER,
             INPUT pcSellerCity AS CHARACTER, INPUT pcSellerVat AS CHARACTER,
@@ -145,7 +184,6 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         DEFINE VARIABLE iCount AS INTEGER NO-UNDO.
         DEFINE VARIABLE dNet AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dLineTotal AS DECIMAL NO-UNDO.
-        DEFINE VARIABLE dRounding AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dPrepaid AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dBase AS DECIMAL EXTENT 2 NO-UNDO.
@@ -182,9 +220,8 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         ELSE cReason = bRegime.omschr.
         IF NOT bRegime.sw1 OR (iCount EQ 0 AND dNet EQ 0 AND bFac.tot-btw EQ 0) THEN
             ASSIGN iCount = 1 dBase[1] = dNet.
-        ASSIGN dLineTotal = dBase[1] + dBase[2]
-               dRounding = dNet - dLineTotal.
-        IF iCount EQ 0 OR ABSOLUTE(dRounding) GT 0.01
+        dLineTotal = dBase[1] + dBase[2].
+        IF iCount EQ 0 OR dLineTotal NE dNet
             OR dTax[1] + dTax[2] NE bFac.tot-btw THEN
             UNDO, THROW NEW AppError(SUBSTITUTE("Factuur/creditnota &1: BTW-bases stemmen niet overeen met de totalen.":u, cNumber), 409).
 
@@ -197,6 +234,8 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:DECLARE-NAMESPACE("urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2":u, "cac":u).
         hXml:DECLARE-NAMESPACE("urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2":u, "cbc":u).
         TextValue("cbc:UBLVersionID":u, "2.1":u).
+        TextValue("cbc:CustomizationID":u, "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0":u).
+        TextValue("cbc:ProfileID":u, "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0":u).
         TextValue("cbc:ID":u, cNumber).
         TextValue("cbc:IssueDate":u, ISO-DATE(bFac.datum)).
         IF bFac.TYPE AND bFac.vervaldat NE ? THEN TextValue("cbc:DueDate":u, ISO-DATE(bFac.vervaldat)).
@@ -210,13 +249,6 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         Attachment((IF bFac.TYPE THEN "factuur-":u ELSE "creditnota-":u) + cNumber + ".pdf":u, lcPdf).
         Party("cac:AccountingSupplierParty":u, pcSellerName, "", pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat).
         Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.naam1, bFac.adres, bFac.postnr, bFac.stad, bFac.land, bFac.btw-nr).
-        IF dRounding NE 0 THEN DO:
-            hXml:START-ELEMENT("cac:AllowanceCharge":u).
-            TextValue("cbc:ChargeIndicator":u, IF dRounding GT 0 THEN "true":u ELSE "false":u).
-            TextValue("cbc:AllowanceChargeReason":u, "Afronding btw-basis":u).
-            Amount("cbc:Amount":u, ABSOLUTE(dRounding)).
-            hXml:END-ELEMENT("cac:AllowanceCharge":u).
-        END.
         hXml:START-ELEMENT("cac:TaxTotal":u).
         Amount("cbc:TaxAmount":u, bFac.tot-btw).
         DO i = 1 TO iCount:
@@ -231,8 +263,6 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         Amount("cbc:LineExtensionAmount":u, dLineTotal).
         Amount("cbc:TaxExclusiveAmount":u, dNet).
         Amount("cbc:TaxInclusiveAmount":u, bFac.b-bedrag).
-        IF dRounding LT 0 THEN Amount("cbc:AllowanceTotalAmount":u, - dRounding).
-        IF dRounding GT 0 THEN Amount("cbc:ChargeTotalAmount":u, dRounding).
         IF dPrepaid NE 0 THEN Amount("cbc:PrepaidAmount":u, dPrepaid).
         Amount("cbc:PayableAmount":u, bFac.totaal).
         hXml:END-ELEMENT("cac:LegalMonetaryTotal":u).
@@ -263,6 +293,7 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
 
         IF pdFrom EQ ? OR pdTo EQ ? OR pdFrom GT pdTo THEN
             UNDO, THROW NEW AppError("Kies een geldige begin- en einddatum.":u, 400).
+        CheckVatBases(pdFrom, pdTo).
         ASSIGN oZip = NEW BoekhoudZip() oDocuments = NEW DocumentenBE() oRenderer = NEW DocumentenPdf().
         FOR EACH bFac NO-LOCK WHERE bFac.datum GE pdFrom AND bFac.datum LE pdTo
             AND bFac.stempel NE "O":u AND bFac.stempel NE ? AND bFac.TYPE NE ?

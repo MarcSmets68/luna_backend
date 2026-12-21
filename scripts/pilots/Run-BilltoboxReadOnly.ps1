@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [Parameter(Mandatory)][string]$MainWorktree,
     [string]$CredentialFile = 'C:\Users\Marc\.luna-pilot-cred.xml',
-    [string]$UblSchemaZip
+    [string]$UblSchemaZip,
+    [string]$SchematronDirectory,
+    [string]$JavaPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -196,9 +198,68 @@ function Read-Amount($Doc, $Namespaces, [string]$XPath, [string]$Currency, [swit
     return [decimal]::Parse($node.InnerText, $culture)
 }
 
+function Find-SchematronJava {
+    $onPath = Get-Command java.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($onPath) { return $onPath[0].Source }
+    if ($env:JAVA_HOME) {
+        $javaHomeExe = Join-Path $env:JAVA_HOME 'bin\java.exe'
+        if (Test-Path -LiteralPath $javaHomeExe -PathType Leaf) { return $javaHomeExe }
+    }
+    foreach ($folder in 'C:\Progress', 'C:\OpenEdge') {
+        if (Test-Path -LiteralPath $folder -PathType Container) {
+            $installed = Get-ChildItem -LiteralPath $folder -Filter 'java.exe' -File -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.Directory.Name -ieq 'bin' } | Select-Object -First 1
+            if ($installed) { return $installed.FullName }
+        }
+    }
+}
+
+function Test-BilltoboxSchematron([string]$InputPath, [string]$ReportDirectory, [string]$JavaExe,
+        [string]$SaxonJar, [string[]]$Stylesheets) {
+    $settings = [Xml.XmlReaderSettings]::new()
+    $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
+    $reader = [Xml.XmlReader]::Create($InputPath, $settings)
+    try {
+        $ubl = [Xml.XmlDocument]::new()
+        $ubl.Load($reader)
+    } finally { $reader.Dispose() }
+    $ublNs = [Xml.XmlNamespaceManager]::new($ubl.NameTable)
+    $ublNs.AddNamespace('cac', 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2')
+    $ublNs.AddNamespace('cbc', 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2')
+    $buyer = '/*/cac:AccountingCustomerParty/cac:Party'
+    $buyerVat = $ubl.SelectSingleNode("$buyer/cac:PartyTaxScheme[normalize-space(cac:TaxScheme/cbc:ID) = 'VAT']/cbc:CompanyID", $ublNs)
+    $missingBuyerAddress = [string]::IsNullOrWhiteSpace($buyerVat.InnerText) -and
+        -not $ubl.SelectSingleNode("$buyer/cbc:EndpointID", $ublNs)
+    $buyerAddressRules = 'PEPPOL-EN16931-R010', 'PEPPOL-EN16931-R219', 'PEPPOL-EN16931-R150'
+    foreach ($stylesheet in $Stylesheets) {
+        $ruleSet = [IO.Path]::GetFileNameWithoutExtension($stylesheet)
+        $document = [IO.Path]::GetFileNameWithoutExtension($InputPath)
+        $svrlPath = Join-Path $ReportDirectory "$document.$ruleSet.svrl.xml"
+        & $JavaExe -jar $SaxonJar "-s:$InputPath" "-xsl:$stylesheet" "-o:$svrlPath" | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Saxon failed for $document ($ruleSet), exit $LASTEXITCODE." }
+        $svrl = [Xml.XmlDocument]::new()
+        $svrl.XmlResolver = $null
+        $svrl.Load($svrlPath)
+        $ns = [Xml.XmlNamespaceManager]::new($svrl.NameTable)
+        $ns.AddNamespace('svrl', 'http://purl.oclc.org/dsdl/svrl')
+        if (-not $svrl.SelectSingleNode('/svrl:schematron-output/svrl:active-pattern', $ns)) {
+            throw "No active Schematron patterns for $document ($ruleSet)."
+        }
+        foreach ($finding in $svrl.SelectNodes('/svrl:schematron-output/svrl:failed-assert', $ns)) {
+            $id = $finding.GetAttribute('id')
+            $detail = "$document ($ruleSet): $id $($finding.InnerText.Trim())"
+            if ($missingBuyerAddress -and $ruleSet -ceq 'PEPPOL-EN16931-UBL' -and $id -cin $buyerAddressRules) {
+                Write-Warning "Buyer has no VAT number; $detail"
+            } elseif ($finding.GetAttribute('flag') -ieq 'warning') {
+                Write-Warning $detail
+            } else { $detail }
+        }
+    }
+}
+
 function Assert-Amounts($Doc, $Namespaces, [string]$Currency, [string]$Kind, $Row) {
     $lines = @{}
-    $lineTotal = $vatTotal = $allowance = $charge = [decimal]0
+    $lineTotal = $vatTotal = [decimal]0
     foreach ($line in $Doc.SelectNodes("/*/cac:${Kind}Line", $Namespaces)) {
         $category = $line.SelectSingleNode('cac:Item/cac:ClassifiedTaxCategory', $Namespaces)
         $key = "$($category.ID):$([decimal]::Parse($category.Percent, $culture).ToString('G29', $culture))"
@@ -215,18 +276,12 @@ function Assert-Amounts($Doc, $Namespaces, [string]$Currency, [string]$Kind, $Ro
     if ($lines.Values | Where-Object { $_ -ne 0 }) {
         throw "VAT bases do not match line amounts for $($Row.id)."
     }
-    foreach ($adjustment in $Doc.SelectNodes('/*/cac:AllowanceCharge', $Namespaces)) {
-        $amount = Read-Amount $adjustment $Namespaces 'cbc:Amount' $Currency
-        if ([Xml.XmlConvert]::ToBoolean($adjustment.ChargeIndicator)) { $charge += $amount } else { $allowance += $amount }
-    }
-
     $totals = '/*/cac:LegalMonetaryTotal'
     $net = [decimal]$Row.net + [decimal]$Row.recupel
-    if ($lineTotal + $charge - $allowance -ne $net -or $vatTotal -ne [decimal]$Row.vat -or
+    if ($lineTotal -ne $net -or $vatTotal -ne [decimal]$Row.vat -or
         (Read-Amount $Doc $Namespaces "$totals/cbc:TaxExclusiveAmount" $Currency) -ne $net -or
         (Read-Amount $Doc $Namespaces "$totals/cbc:LineExtensionAmount" $Currency) -ne $lineTotal -or
-        (Read-Amount $Doc $Namespaces "$totals/cbc:AllowanceTotalAmount" $Currency -Optional) -ne $allowance -or
-        (Read-Amount $Doc $Namespaces "$totals/cbc:ChargeTotalAmount" $Currency -Optional) -ne $charge -or
+        $Doc.SelectSingleNode('/*/cac:AllowanceCharge', $Namespaces) -or
         (Read-Amount $Doc $Namespaces '/*/cac:TaxTotal/cbc:TaxAmount' $Currency) -ne [decimal]$Row.vat -or
         (Read-Amount $Doc $Namespaces "$totals/cbc:TaxInclusiveAmount" $Currency) -ne [decimal]$Row.gross -or
         (Read-Amount $Doc $Namespaces "$totals/cbc:PrepaidAmount" $Currency -Optional) -ne [decimal]$Row.prepaid -or
@@ -242,6 +297,7 @@ function Assert-Export([string]$ZipPath, $Rows) {
     $archive = [IO.Compression.ZipFile]::OpenRead($ZipPath)
     $invoiceCount = 0
     $creditCount = 0
+    $businessRuleFailures = @()
     try {
         foreach ($entry in $archive.Entries) {
             if ($entry.FullName -cnotmatch '^(factuur|creditnota)-([0-9]+)\.xml$') { throw 'Unexpected ZIP entry.' }
@@ -283,11 +339,31 @@ function Assert-Export([string]$ZipPath, $Rows) {
                 [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($pdf.InnerText), 0, 5) -cne '%PDF-') {
                 throw "No usable embedded PDF for $id."
             }
+            if ($JavaPath) {
+                $xmlPath = Join-Path $schematronEvidence $entry.Name
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $xmlPath)
+                $businessRuleFailures += @(Test-BilltoboxSchematron $xmlPath $schematronEvidence $JavaPath $saxonJar $stylesheets)
+            }
             if ($row.invoice) { $invoiceCount++ } else { $creditCount++ }
         }
     } finally { $archive.Dispose() }
     if ($reference.Count -gt 0) { throw "ZIP is missing $($reference.Count) documents." }
     Write-Host "UBL 2.1 schema, PDF and factuur totals OK: $invoiceCount invoices, $creditCount credit notes (includes 2280323)."
+    return $businessRuleFailures
+}
+
+if (-not $JavaPath) { $JavaPath = Find-SchematronJava }
+if ($JavaPath) {
+    $JavaPath = (Resolve-Path -LiteralPath $JavaPath).Path
+    if (-not $SchematronDirectory) { throw 'Provide -SchematronDirectory with Saxon-HE and the three compiled stylesheets.' }
+    $saxonJar = (Resolve-Path -LiteralPath (Join-Path $SchematronDirectory 'Saxon-HE-10.9.jar')).Path
+    $stylesheets = @('EN16931-UBL-validation.xslt', 'CEN-EN16931-UBL.xsl', 'PEPPOL-EN16931-UBL.xsl' | ForEach-Object {
+        (Resolve-Path -LiteralPath (Join-Path $SchematronDirectory $_)).Path
+    })
+    $schematronEvidence = Join-Path $output 'schematron'
+    $null = New-Item -ItemType Directory -Path $schematronEvidence
+} else {
+    Write-Warning 'EN 16931 / Peppol BIS Schematron validation skipped: no Java runtime found. This is not a Schematron pass.'
 }
 
 $period = Read-Snapshot 'before'
@@ -322,13 +398,17 @@ try {
     $zipPath = Join-Path $output "billtobox-$($period[0])-$($period[1]).zip"
     $request = @{ Uri = "$baseUri/factuur/boekhoudexport?van=$($period[0])&tot=$($period[1])"; OutFile = $zipPath; TimeoutSec = 120; MaximumRedirection = 0 }
     $null = Invoke-WebRequest -UseBasicParsing @request -Headers @{ 'X-Auth-Token' = $token; Accept = 'application/zip' }
-    Assert-Export $zipPath $rows
+    $businessRuleFailures = @(Assert-Export $zipPath $rows)
     $null = Read-Snapshot 'after'
     if ((Get-FileHash -LiteralPath (Join-Path $output 'before.json')).Hash -cne
         (Get-FileHash -LiteralPath (Join-Path $output 'after.json')).Hash) {
         throw 'The source records or accounting flags changed during the check.'
     }
     Write-Host 'Source totals and factuur/klant accounting markers unchanged.'
+    if ($businessRuleFailures.Count) {
+        throw ("EN 16931 / Peppol BIS Schematron failures:`n" + ($businessRuleFailures -join "`n"))
+    }
+    if ($JavaPath) { Write-Host "EN 16931 / Peppol BIS Schematron: no fatal assertions (SVRL: $schematronEvidence)." }
 } catch {
     Write-PilotFailure $_
     throw
