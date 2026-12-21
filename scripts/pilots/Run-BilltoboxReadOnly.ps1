@@ -170,6 +170,25 @@ function Manifest([string]$Path) {
     }
 }
 
+function Write-PilotFailure([Management.Automation.ErrorRecord]$Failure) {
+    $details = $Failure.ErrorDetails.Message
+    $response = $Failure.Exception.Response
+    if ([string]::IsNullOrWhiteSpace($details) -and $response -is [Net.HttpWebResponse]) {
+        try {
+            $stream = $response.GetResponseStream()
+            if ($stream) {
+                $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+                try { $details = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            }
+        } catch {
+            $details = 'The HTTP response body could not be read.'
+        }
+    }
+    $message = "MarcTest Billtobox check failed: $($Failure.Exception.Message)"
+    if (-not [string]::IsNullOrWhiteSpace($details)) { $message += "`r`n$details" }
+    $message | Tee-Object -FilePath (Join-Path $output 'pilot-error.log')
+}
+
 function Read-Amount($Doc, $Namespaces, [string]$XPath, [string]$Currency, [switch]$Optional) {
     $node = $Doc.SelectSingleNode($XPath, $Namespaces)
     if (-not $node -and $Optional) { return [decimal]0 }
@@ -280,6 +299,9 @@ try {
         throw 'The source records or accounting flags changed during the check.'
     }
     Write-Host 'Source totals and factuur/klant accounting markers unchanged.'
+} catch {
+    Write-PilotFailure $_
+    throw
 } finally {
     try {
         if ($token) {

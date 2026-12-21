@@ -127,7 +127,9 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:END-ELEMENT(cLine).
     END METHOD.
 
-    METHOD PRIVATE VOID Render(BUFFER bFac FOR factuur, BUFFER bCompany FOR syspara,
+    METHOD PRIVATE VOID Render(BUFFER bFac FOR factuur, INPUT pcSellerName AS CHARACTER,
+            INPUT pcSellerStreet AS CHARACTER, INPUT pcSellerPostcode AS CHARACTER,
+            INPUT pcSellerCity AS CHARACTER, INPUT pcSellerVat AS CHARACTER,
             INPUT poPdf AS JsonObject, OUTPUT pmXml AS MEMPTR):
         DEFINE BUFFER bRegime FOR btw-regime.
         DEFINE BUFFER bTax FOR btw-kode.
@@ -198,7 +200,7 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         TextValue("cbc:BuyerReference":u, bFac.u-ref).
         lcPdf = poPdf:GetLongchar("base64":u).
         Attachment((IF bFac.TYPE THEN "factuur-":u ELSE "creditnota-":u) + cNumber + ".pdf":u, lcPdf).
-        Party("cac:AccountingSupplierParty":u, bCompany.naam, bCompany.adres, bCompany.postnr, bCompany.stad, "BE":u, bCompany.btw).
+        Party("cac:AccountingSupplierParty":u, pcSellerName, pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat).
         Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.adres, bFac.postnr, bFac.stad, bFac.land, bFac.btw-nr).
         hXml:START-ELEMENT("cac:TaxTotal":u).
         Amount("cbc:TaxAmount":u, bFac.tot-btw).
@@ -236,6 +238,11 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         DEFINE VARIABLE oPdf AS JsonObject NO-UNDO.
         DEFINE VARIABLE mXml AS MEMPTR NO-UNDO.
         DEFINE VARIABLE iCount AS INTEGER NO-UNDO.
+        DEFINE VARIABLE cSellerName AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cSellerStreet AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cSellerPostcode AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cSellerCity AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cSellerVat AS CHARACTER NO-UNDO.
 
         IF pdFrom EQ ? OR pdTo EQ ? OR pdFrom GT pdTo THEN
             UNDO, THROW NEW AppError("Kies een geldige begin- en einddatum.":u, 400).
@@ -245,12 +252,20 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
             BY bFac.datum BY bFac.facnr:
             IF iCount EQ 0 THEN DO:
                 FIND FIRST bCompany NO-LOCK NO-ERROR.
-                IF NOT AVAILABLE bCompany OR bCompany.naam EQ ? OR TRIM(bCompany.naam) EQ ""
+                IF NOT AVAILABLE bCompany THEN
+                    UNDO, THROW NEW AppError("De bedrijfsgegevens ontbreken.":u, 409).
+                IF bCompany.naam EQ ? OR TRIM(bCompany.naam) EQ ""
                     OR bCompany.btw EQ ? OR TRIM(bCompany.btw) EQ "" THEN
                     UNDO, THROW NEW AppError("De bedrijfsnaam of het BTW-nummer ontbreekt.":u, 409).
+                ASSIGN cSellerName = bCompany.naam
+                       cSellerStreet = bCompany.adres
+                       cSellerPostcode = bCompany.postnr
+                       cSellerCity = bCompany.stad
+                       cSellerVat = bCompany.btw.
             END.
             oPdf = oRenderer:Render(oDocuments:Preview("factuur":u, bFac.facnr, 0, "", "", "", "", ?)).
-            Render(BUFFER bFac, BUFFER bCompany, oPdf, OUTPUT mXml).
+            Render(BUFFER bFac, cSellerName, cSellerStreet, cSellerPostcode, cSellerCity, cSellerVat,
+                   oPdf, OUTPUT mXml).
             oZip:Add((IF bFac.TYPE THEN "factuur-":u ELSE "creditnota-":u) + STRING(bFac.facnr) + ".xml":u, mXml).
             SET-SIZE(mXml) = 0.
             iCount = iCount + 1.
