@@ -108,7 +108,9 @@ CLASS Luna.BusinessLogic.KantoorplanningBE:
             FOR EACH bOrdLijn NO-LOCK
                 WHERE bOrdLijn.bonnr   EQ bBon.bonnr
                   AND bOrdLijn.stempel NE "D":u:
-                IF bOrdLijn.lev-dat NE ? AND bOrdLijn.lev-dat LT TODAY THEN
+                IF bOrdLijn.te-leveren GT 0
+                   AND bOrdLijn.lev-dat NE ?
+                   AND bOrdLijn.lev-dat LT TODAY THEN
                     iOvertijdInkoop = iOvertijdInkoop + 1.
             END.
 
