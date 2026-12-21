@@ -1587,11 +1587,10 @@ art_profiel record exist", and the `kortingLocked` simplification).
   "documentKorting": 0
 }
 ```
-`typeKorting` must be one of `K1`-`K5`. `documentKorting` is only relevant
-for `K3`/`K4`/`K5` (K3 ignores it - see `BepaalKorting`; K4/K5 pass it
-straight through). The architect design doc's optional `context` field
-adds nothing to the calculation and is deliberately not read by this
-handler.
+`typeKorting` must be one of `K1`-`K5`. K1 defaults to `klant.soort`,
+K2 to `klant.soort2`, and both prioritize customer-specific discounts.
+Only K4 uses `documentKorting` as a line percentage. K3 and K5 return
+zero line discount; the document discount is calculated separately.
 
 **Response 200:**
 ```json
@@ -1613,11 +1612,7 @@ handlers):
 - `500` - fallback for anything unexpected (no ABL stack trace ever
   reaches the client).
 
-Confirmed live against `MarcTest` 2026-09-20: K1 discount-lookup happy
-path, K3 (always 0, documentKorting ignored), K4/K5 (documentKorting
-passthrough), unknown `typeKorting` (400), unknown `artnr` (404), and
-missing/non-numeric `klnr`/`aantal` (400) - see `Backend/bruno/Pricing/`
-for the exact requests/assertions.
+See `bruno/Pricing/` for the request examples and assertions.
 
 ## BTW/VAT engine (Iteratie B) (`/web/btw/bereken`)
 Pure read-only VAT calculation service - the only DB access is a
