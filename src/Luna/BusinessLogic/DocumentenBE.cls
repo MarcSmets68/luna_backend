@@ -211,7 +211,7 @@ CLASS Luna.BusinessLogic.DocumentenBE:
                     cStempel = offerte.stempel
                     dDatum = offerte.datum
                     cMunt = offerte.munt
-                    dNetto = offerte.n-bedrag - offerte.tot-korting
+                    dNetto = offerte.n-bedrag
                     dTotaal = offerte.b-bedrag
                     dBtw = offerte.tot-btw.
                 Address(oAdres, offerte.naam, offerte.naam1, offerte.adres, offerte.postnr, offerte.stad, offerte.land).

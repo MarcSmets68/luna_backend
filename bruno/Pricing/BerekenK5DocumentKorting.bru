@@ -28,10 +28,9 @@ body:json {
 
 assert {
   res.status: eq 200
-  res.body.korting: eq 7.25
+  res.body.korting: eq 0
 }
 
 docs {
-  K5 passes pdDocumentKorting straight through unchanged, same as K4 (see
-  PricingEngineBE:BepaalKorting).
+  K5 applies only to document totals; the article price has no line discount.
 }

@@ -1,0 +1,31 @@
+DEFINE BUFFER bOffEinde FOR offerte.
+DEFINE BUFFER bBonEinde FOR bon.
+DEFINE VARIABLE dPeil AS DATE NO-UNDO.
+DEFINE VARIABLE iVenster AS INTEGER NO-UNDO INITIAL 2000.
+DEFINE VARIABLE iOuder AS INTEGER NO-UNDO.
+DEFINE VARIABLE iOffMin AS INTEGER NO-UNDO.
+DEFINE VARIABLE iOffMax AS INTEGER NO-UNDO.
+DEFINE VARIABLE iBonMin AS INTEGER EXTENT 2 NO-UNDO.
+DEFINE VARIABLE iBonMax AS INTEGER EXTENT 2 NO-UNDO.
+
+{53-prijs-4500.i}
+
+dPeil = TODAY.
+IF SESSION:PARAMETER NE "" THEN DO:
+    IF ENTRY(1, SESSION:PARAMETER) NE "" THEN dPeil = DATE(ENTRY(1, SESSION:PARAMETER)).
+    IF NUM-ENTRIES(SESSION:PARAMETER) GE 2 THEN iVenster = INTEGER(ENTRY(2, SESSION:PARAMETER)).
+    IF NUM-ENTRIES(SESSION:PARAMETER) EQ 3 THEN iOuder = INTEGER(ENTRY(3, SESSION:PARAMETER)).
+    IF NUM-ENTRIES(SESSION:PARAMETER) GT 3 OR iVenster EQ ? OR iVenster LT 1 OR iVenster GT 20000
+        OR iOuder EQ ? OR iOuder LT 0 OR iOuder GT 5 THEN
+        UNDO, THROW NEW Progress.Lang.AppError("Gebruik [peildatum][,venster 1-20000[,oudere vensters 0-5]].":u).
+END.
+PUT UNFORMATTED "WEEK53 bounds: reading latest offerte, regular bon and weborder keys" SKIP.
+FIND LAST bOffEinde USE-INDEX offerte-x1 NO-LOCK NO-ERROR.
+IF AVAILABLE bOffEinde THEN iOffMax = bOffEinde.offnr.
+FIND LAST bBonEinde WHERE bBonEinde.bonnr LT 5000000 USE-INDEX bon-x1 NO-LOCK NO-ERROR.
+IF AVAILABLE bBonEinde THEN iBonMax[1] = bBonEinde.bonnr.
+FIND LAST bBonEinde WHERE bBonEinde.bonnr GT 5000000 USE-INDEX bon-x1 NO-LOCK NO-ERROR.
+IF AVAILABLE bBonEinde THEN iBonMax[2] = bBonEinde.bonnr.
+ASSIGN iOffMin = MAXIMUM(1, iOffMax - iVenster + 1)
+       iBonMin[1] = MAXIMUM(1, iBonMax[1] - iVenster + 1)
+       iBonMin[2] = MAXIMUM(5000001, iBonMax[2] - iVenster + 1).

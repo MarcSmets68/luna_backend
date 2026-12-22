@@ -19,23 +19,6 @@
          uitverkoop-override/early-return, exactly as if the legacy caller
          had always passed sw-uitverkoop = TRUE. No caller of this service
          needs to opt out of uitverkoop pricing in this iteration.
-      2. iplGroep (legacy CprijsI "Ticket 471a" parameter, swGroep on the
-         korting lookup) is always FALSE here - no caller passes a
-         groepconfiguratie context in this iteration. A later iteration
-         (LED-config context) may need to pass TRUE.
-      3. sw-LedConfig (legacy global that gates the profielgroep-based
-         korting-lookup steps) is not read here - instead, exactly as
-         confirmed in the architect analysis, the presence/absence of an
-         art_profiel record for the artikel (which supplies profielgroep)
-         is what gates those steps, matching CprijsI's own
-         `profgroep <> ""` guard.
-      4. PasPromotieToe's plLocked output does not try to preserve a
-         "some other rule already locked this" state from BepaalKorting -
-         BepaalKorting always returns plLocked = FALSE for every
-         typeKorting (K1-K5 - see BepaalKorting), so the simplest
-         consistent behaviour is: kortingLocked in the final result is
-         TRUE iff the promotie is actief. Documented again at
-         PasPromotieToe itself.
 
     Syntax      : Called from Luna.Web.PricingHandler (POST
                   /web/pricing/bereken).
@@ -101,6 +84,20 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
         INPUT pcTypeKorting     AS CHARACTER,
         INPUT pdDocumentKorting AS DECIMAL ):
 
+        RETURN BerekenPrijs(pcArtnr, piKlnr, pdAantal, pcTypeKorting, pdDocumentKorting, "", FALSE, TRUE).
+    END METHOD.
+
+    METHOD PUBLIC HANDLE BerekenPrijs(
+        INPUT pcArtnr AS CHARACTER, INPUT piKlnr AS INTEGER, INPUT pdAantal AS DECIMAL,
+        INPUT pcTypeKorting AS CHARACTER, INPUT pdDocumentKorting AS DECIMAL,
+        INPUT pcSoort AS CHARACTER, INPUT plGroep AS LOGICAL, INPUT plUitverkoop AS LOGICAL ):
+
+        DEFINE BUFFER bKlant FOR klant.
+        DEFINE BUFFER bSyspara FOR syspara.
+        DEFINE VARIABLE cSoort               AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cKlantSoort          AS CHARACTER NO-UNDO INITIAL "*":u.
+        DEFINE VARIABLE lGroep               AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lProfiel             AS LOGICAL NO-UNDO.
         DEFINE VARIABLE dKorting             AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dVerkoopprijs        AS DECIMAL NO-UNDO.
         DEFINE VARIABLE dAankoopprijs        AS DECIMAL NO-UNDO.
@@ -117,9 +114,25 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
         IF NOT CAN-FIND(FIRST artikel WHERE artikel.artnr EQ pcArtnr) THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 not found":u, pcArtnr), 404).
 
-        dKorting      = BepaalKorting(pcArtnr, piKlnr, pdAantal, pcTypeKorting, pdDocumentKorting, OUTPUT lKortingLocked).
-        dVerkoopprijs = BepaalVerkoopprijs(pcArtnr, piKlnr, pdAantal, OUTPUT lNettoPrijsToegepast, OUTPUT lUitverkoopToegepast).
+        FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ piKlnr NO-ERROR.
+        IF AVAILABLE bKlant THEN
+            cKlantSoort = IF pcTypeKorting EQ "K2":u THEN bKlant.soort2 ELSE bKlant.soort.
+        cSoort = IF pcSoort EQ "" OR pcSoort EQ ? THEN cKlantSoort ELSE pcSoort.
+
+        FIND FIRST bSyspara NO-LOCK NO-ERROR.
+        IF AVAILABLE bSyspara THEN
+            ASSIGN lGroep = plGroep AND bSyspara.swAfzondKorting
+                   lProfiel = bSyspara.swLed.
+
+        dKorting = BepaalKorting(pcArtnr, piKlnr, cKlantSoort, pcTypeKorting, pdDocumentKorting,
+            lGroep, lProfiel, plUitverkoop).
+        dVerkoopprijs = BepaalVerkoopprijs(pcArtnr, (IF lGroep THEN "" ELSE cSoort), pdAantal,
+            plUitverkoop, OUTPUT lNettoPrijsToegepast, OUTPUT lUitverkoopToegepast).
         dAankoopprijs = BepaalAankoopprijs(pcArtnr, pdAantal, dVerkoopprijs).
+
+        IF lNettoPrijsToegepast AND NOT lUitverkoopToegepast THEN
+            ASSIGN dKorting = 0
+                   lKortingLocked = TRUE.
 
         PasPromotieToe(pcArtnr, INPUT-OUTPUT dVerkoopprijs, INPUT-OUTPUT dKorting,
             OUTPUT lPromotieActief, OUTPUT lPromoLocked).
@@ -133,11 +146,6 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
             ttPricingResult.vprijs              = dVerkoopprijs
             ttPricingResult.aprijs              = dAankoopprijs
             ttPricingResult.korting             = dKorting
-            /* BepaalKorting always returns plLocked = FALSE for every
-               typeKorting - see its header comment - so the lock state of
-               the final result is entirely driven by the promotie
-               override. Kept as an OR so a future BepaalKorting change
-               that does start locking doesn't silently get lost here. */
             ttPricingResult.kortingLocked       = lKortingLocked OR lPromoLocked
             ttPricingResult.promotieActief      = lPromotieActief
             ttPricingResult.nettoPrijsToegepast = lNettoPrijsToegepast
@@ -151,26 +159,18 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
     /*------------------------------------------------------------------------------
         Purpose: 1:1 port of legacy CprijsI (Include/Prijs.i). K3 returns 0
                  (the fixed document-level amount itself is out of scope -
-                 a later iteration's concern). K4/K5 pass pdDocumentKorting
-                 straight through unchanged. K1/K2 both run the identical
+                 a later iteration's concern), as does K5. K4 caps the
+                 input percentage by prefix. K1/K2 both run the identical
                  15-step klnr/artnr hierarchy lookup against `korting`,
                  capped by lever-voorzet.maxKorting.
-        Notes  : plLocked is always FALSE from this method - none of
-                 K1-K5's own discount-lookup rules lock the result; only
-                 PasPromotieToe can lock it (see BerekenPrijs).
-                 sw-uitverkoop is assumed TRUE (see class header note 1).
-                 iplGroep is assumed FALSE (see class header note 2).
-                 sw-LedConfig is replaced by "does an art_profiel record
-                 exist for this artikel" (see class header note 3).
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE DECIMAL BepaalKorting(
-        INPUT pcArtnr AS CHARACTER, INPUT piKlnr AS INTEGER, INPUT pdAantal AS DECIMAL,
+        INPUT pcArtnr AS CHARACTER, INPUT piKlnr AS INTEGER, INPUT pcSoort AS CHARACTER,
         INPUT pcTypeKorting AS CHARACTER, INPUT pdDocumentKorting AS DECIMAL,
-        OUTPUT plLocked AS LOGICAL ):
+        INPUT plGroep AS LOGICAL, INPUT plProfiel AS LOGICAL, INPUT plUitverkoop AS LOGICAL ):
 
         DEFINE BUFFER bArtikel FOR artikel.
 
-        DEFINE VARIABLE dHoev        AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE cKlkode      AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cKlstr       AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cArtstr      AS CHARACTER NO-UNDO.
@@ -179,18 +179,13 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
         DEFINE VARIABLE dMaxKorting  AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE dKorting     AS DECIMAL   NO-UNDO.
 
-        plLocked = FALSE.
-
-        IF pcTypeKorting EQ "K3":u THEN
+        IF pcTypeKorting EQ "K3":u OR pcTypeKorting EQ "K5":u THEN
             RETURN 0.
 
-        IF pcTypeKorting EQ "K4":u OR pcTypeKorting EQ "K5":u THEN
-            RETURN pdDocumentKorting.
+        IF pcTypeKorting EQ "K4":u THEN
+            RETURN BeperkKorting(pcArtnr, pdDocumentKorting).
 
         /* K1/K2 - identical 15-step hierarchy lookup. */
-        dHoev = pdAantal.
-        IF dHoev LT 1 THEN dHoev = 1.
-
         cKlkode = STRING(piKlnr).
 
         FIND FIRST bArtikel NO-LOCK WHERE bArtikel.artnr EQ pcArtnr NO-ERROR.
@@ -201,11 +196,11 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
                 cVoorzetsel = Voorzetsel(pcArtnr)
                 .
 
-            IF bArtikel.uitverkoop THEN
+            IF bArtikel.uitverkoop AND plUitverkoop THEN
                 RETURN bArtikel.korting.
 
             FIND FIRST art_profiel NO-LOCK WHERE art_profiel.artnr EQ bArtikel.artnr NO-ERROR.
-            IF AVAILABLE art_profiel THEN
+            IF plProfiel AND AVAILABLE art_profiel THEN
                 cProfgroep = art_profiel.profielgroep.
             ELSE
                 cProfgroep = "":u.
@@ -217,13 +212,7 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
                 cProfgroep  = "":u
                 .
 
-        FIND FIRST klant NO-LOCK WHERE klant.klnr EQ piKlnr NO-ERROR.
-        IF AVAILABLE klant THEN
-            cKlstr = klant.soort.
-        ELSE
-            cKlstr = "*":u.
-        IF cKlstr EQ "":u THEN
-            cKlstr = "*":u.
+        cKlstr = IF pcSoort EQ "" OR pcSoort EQ ? THEN "*":u ELSE pcSoort.
 
         FIND FIRST lever-voorzet NO-LOCK WHERE lever-voorzet.voorzetsel EQ cVoorzetsel NO-ERROR.
         IF AVAILABLE lever-voorzet THEN
@@ -232,63 +221,63 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
             dMaxKorting = 0.
 
         FIND FIRST korting NO-LOCK
-            WHERE korting.klnr EQ cKlkode AND korting.artnr EQ pcArtnr AND korting.swGroep EQ FALSE NO-ERROR.
+            WHERE korting.klnr EQ cKlkode AND korting.artnr EQ pcArtnr AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting AND cProfgroep NE "":u THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlkode AND korting.artnr EQ cProfgroep AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlkode AND korting.artnr EQ cProfgroep AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlkode AND korting.artnr EQ cVoorzetsel AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlkode AND korting.artnr EQ cVoorzetsel AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlkode AND korting.artnr EQ cArtstr AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlkode AND korting.artnr EQ cArtstr AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlkode AND korting.artnr EQ "*":u AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlkode AND korting.artnr EQ "*":u AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ pcArtnr AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ pcArtnr AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting AND cProfgroep NE "":u THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ cProfgroep AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ cProfgroep AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ cVoorzetsel AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ cVoorzetsel AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ cArtstr AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ cArtstr AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ "*":u AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ cKlstr AND korting.artnr EQ "*":u AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ "*":u AND korting.artnr EQ pcArtnr AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ "*":u AND korting.artnr EQ pcArtnr AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting AND cProfgroep NE "":u THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ "*":u AND korting.artnr EQ cProfgroep AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ "*":u AND korting.artnr EQ cProfgroep AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ "*":u AND korting.artnr EQ cVoorzetsel AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ "*":u AND korting.artnr EQ cVoorzetsel AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ "*":u AND korting.artnr EQ cArtstr AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ "*":u AND korting.artnr EQ cArtstr AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF NOT AVAILABLE korting THEN
             FIND FIRST korting NO-LOCK
-                WHERE korting.klnr EQ "*":u AND korting.artnr EQ "*":u AND korting.swGroep EQ FALSE NO-ERROR.
+                WHERE korting.klnr EQ "*":u AND korting.artnr EQ "*":u AND korting.swGroep EQ plGroep NO-ERROR.
 
         IF AVAILABLE korting THEN
         DO:
@@ -303,25 +292,36 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
 
     END METHOD.
 
+    METHOD PUBLIC DECIMAL BeperkKorting(INPUT pcArtnr AS CHARACTER, INPUT pdKorting AS DECIMAL):
+        DEFINE BUFFER bVoorzet FOR lever-voorzet.
+
+        IF pcArtnr NE "" THEN
+            FIND FIRST bVoorzet NO-LOCK WHERE pcArtnr BEGINS bVoorzet.voorzetsel NO-ERROR.
+        IF AVAILABLE bVoorzet AND bVoorzet.maxKorting NE 0 THEN
+            RETURN MINIMUM(pdKorting, bVoorzet.maxKorting).
+        RETURN pdKorting.
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: 1:1 port of legacy GprijsI (Include/Prijs.i): base
                  verkoopprijs, composite-BOM recomputation, exact-match
                  art_netto override, uitverkoop override.
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE DECIMAL BepaalVerkoopprijs(
-        INPUT pcArtnr AS CHARACTER, INPUT piKlnr AS INTEGER, INPUT pdAantal AS DECIMAL,
+        INPUT pcArtnr AS CHARACTER, INPUT pcSoort AS CHARACTER, INPUT pdAantal AS DECIMAL,
+        INPUT plUitverkoop AS LOGICAL,
         OUTPUT plNettoPrijsToegepast AS LOGICAL,
         OUTPUT plUitverkoopToegepast AS LOGICAL ):
 
         DEFINE BUFFER bArtikel    FOR artikel.
         DEFINE BUFFER bAltArtikel FOR artikel.
+        DEFINE BUFFER bSyspara    FOR syspara.
 
         DEFINE VARIABLE dVprijs        AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE dWPrijs        AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE dHoev          AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE dDeHoev        AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE cArtnrMontage  AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE cKlantSoort    AS CHARACTER NO-UNDO.
 
         plNettoPrijsToegepast = FALSE.
         plUitverkoopToegepast = FALSE.
@@ -332,18 +332,11 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
 
         dVprijs = bArtikel.vprijs.
 
-        IF bArtikel.soort THEN
+        FIND FIRST bSyspara NO-LOCK NO-ERROR.
+        IF AVAILABLE bSyspara AND bSyspara.swPrijsSamengesteld AND bArtikel.soort THEN
         DO:
-            /* Composite (BOM) article - avoid divide-by-zero, analogous to
-               the korting-lookup clamp (see BepaalKorting). */
-            dHoev = pdAantal.
-            IF dHoev LT 1 THEN dHoev = 1.
-
-            FIND FIRST syspara NO-LOCK NO-ERROR.
-            IF AVAILABLE syspara THEN
-                cArtnrMontage = syspara.artnr-WBmontage.
-            ELSE
-                cArtnrMontage = "":u.
+            dHoev = IF pdAantal EQ 0 THEN 1 ELSE pdAantal.
+            cArtnrMontage = bSyspara.artnr-WBmontage.
 
             dWPrijs = 0.
             FOR EACH artlijn OF bArtikel NO-LOCK
@@ -366,17 +359,11 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
             dVprijs = dWPrijs / dHoev.
         END.
 
-        FIND FIRST klant NO-LOCK WHERE klant.klnr EQ piKlnr NO-ERROR.
-        IF AVAILABLE klant THEN
-            cKlantSoort = klant.soort.
-        ELSE
-            cKlantSoort = "":u.
-
-        IF cKlantSoort NE "":u THEN
+        IF AVAILABLE bSyspara AND bSyspara.swNettoPrijs AND pcSoort NE "" AND pcSoort NE ? THEN
         DO:
             FIND FIRST art_netto NO-LOCK
                 WHERE art_netto.artnr EQ pcArtnr
-                AND   art_netto.soort EQ cKlantSoort
+                AND   art_netto.soort EQ pcSoort
                 AND   art_netto.aantal EQ pdAantal NO-ERROR.
             IF AVAILABLE art_netto THEN
                 ASSIGN
@@ -385,7 +372,7 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
                     .
         END.
 
-        IF bArtikel.uitverkoop AND bArtikel.uit-prijs NE 0 THEN
+        IF plUitverkoop AND bArtikel.uitverkoop AND bArtikel.uit-prijs NE 0 THEN
             ASSIGN
                 dVprijs               = bArtikel.uit-prijs / 1.21
                 plUitverkoopToegepast = TRUE
@@ -405,38 +392,33 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
 
         DEFINE BUFFER bArtikel    FOR artikel.
         DEFINE BUFFER bAltArtikel FOR artikel.
+        DEFINE BUFFER bSyspara    FOR syspara.
 
         DEFINE VARIABLE dAprijs       AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE dWPrijs       AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE dHoev         AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE dDeHoev       AS DECIMAL   NO-UNDO.
-        DEFINE VARIABLE cArtnrMontage AS CHARACTER NO-UNDO.
         DEFINE VARIABLE dBasis        AS DECIMAL   NO-UNDO.
 
         FIND FIRST bArtikel NO-LOCK WHERE bArtikel.artnr EQ pcArtnr NO-ERROR.
         IF NOT AVAILABLE bArtikel THEN
             RETURN 0.
 
-        dHoev = pdAantal.
-        IF dHoev LT 1 THEN dHoev = 1.
+        dHoev = IF pdAantal EQ 0 THEN 1 ELSE pdAantal.
 
-        FIND LAST art_prijs NO-LOCK
-            WHERE art_prijs.artnr EQ pcArtnr AND art_prijs.aantal LE dHoev NO-ERROR.
-        IF AVAILABLE art_prijs THEN
-            dAprijs = art_prijs.aprijs.
-        ELSE
-            dAprijs = 0.
+        FIND FIRST bSyspara NO-LOCK NO-ERROR.
+        IF AVAILABLE bSyspara AND bSyspara.swStaffel THEN
+        DO:
+            FIND LAST art_prijs NO-LOCK
+                WHERE art_prijs.artnr EQ pcArtnr AND art_prijs.aantal LE pdAantal NO-ERROR.
+            IF AVAILABLE art_prijs THEN
+                dAprijs = art_prijs.aprijs.
+        END.
 
         IF dAprijs EQ 0 THEN
         DO:
             IF bArtikel.soort THEN
             DO:
-                FIND FIRST syspara NO-LOCK NO-ERROR.
-                IF AVAILABLE syspara THEN
-                    cArtnrMontage = syspara.artnr-WBmontage.
-                ELSE
-                    cArtnrMontage = "":u.
-
                 dWPrijs = 0.
                 FOR EACH artlijn OF bArtikel NO-LOCK
                     WHERE NOT CAN-FIND(FIRST artikel WHERE artikel.artnr EQ artlijn.l-artnr AND artikel.swZoekblok EQ TRUE):
@@ -444,12 +426,7 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
                     FIND FIRST bAltArtikel NO-LOCK WHERE bAltArtikel.artnr EQ artlijn.l-artnr NO-ERROR.
                     IF AVAILABLE bAltArtikel THEN
                     DO:
-                        IF artlijn.swVast AND bAltArtikel.artnr NE cArtnrMontage THEN
-                            dDeHoev = 1.
-                        ELSE IF artlijn.swVast AND bAltArtikel.artnr EQ cArtnrMontage THEN
-                            dDeHoev = MAXIMUM(1, dHoev).
-                        ELSE
-                            dDeHoev = dHoev.
+                        dDeHoev = IF artlijn.swVast THEN 1 ELSE dHoev.
 
                         dWPrijs = dWPrijs + (dDeHoev * (artlijn.aantal * bAltArtikel.aprijs)).
                     END.

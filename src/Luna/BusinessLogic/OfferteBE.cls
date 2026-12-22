@@ -75,6 +75,11 @@ CLASS Luna.BusinessLogic.OfferteBE:
         FIELD soort         AS CHARACTER SERIALIZE-NAME "soort":u
         FIELD stempel       AS CHARACTER SERIALIZE-NAME "stempel":u
         FIELD typeKorting   AS CHARACTER SERIALIZE-NAME "typeKorting":u
+        FIELD korting       AS DECIMAL   SERIALIZE-NAME "korting":u
+        FIELD kortBedrag    AS DECIMAL   SERIALIZE-NAME "kortBedrag":u
+        FIELD kortKont      AS DECIMAL   SERIALIZE-NAME "kortKont":u
+        FIELD btwReg        AS INTEGER   SERIALIZE-NAME "btwReg":u
+        FIELD creatieDatum  AS DATE      SERIALIZE-NAME "creatieDatum":u
         FIELD passief       AS LOGICAL   SERIALIZE-NAME "passief":u
         FIELD verloren      AS LOGICAL   SERIALIZE-NAME "verloren":u
         FIELD verkocht      AS LOGICAL   SERIALIZE-NAME "verkocht":u
@@ -107,6 +112,11 @@ CLASS Luna.BusinessLogic.OfferteBE:
             pbTt.soort         = pbOfferte.soort
             pbTt.stempel       = pbOfferte.stempel
             pbTt.typeKorting   = pbOfferte.type-korting
+            pbTt.korting       = pbOfferte.korting
+            pbTt.kortBedrag    = pbOfferte.kort-bedrag
+            pbTt.kortKont      = pbOfferte.kort-kont
+            pbTt.btwReg        = pbOfferte.btw-reg
+            pbTt.creatieDatum  = pbOfferte.creatie-datum
             pbTt.passief       = pbOfferte.passief
             pbTt.verloren      = pbOfferte.verloren
             pbTt.verkocht      = pbOfferte.verkocht
@@ -139,6 +149,14 @@ CLASS Luna.BusinessLogic.OfferteBE:
         IF poBody:Has("btw":u)           THEN pbOfferte.tot-btw       = poBody:GetDecimal("btw":u).
         IF poBody:Has("offgroep":u)      THEN pbOfferte.offgroep      = poBody:GetCharacter("offgroep":u).
         IF poBody:Has("soort":u)         THEN pbOfferte.soort         = poBody:GetCharacter("soort":u).
+        IF poBody:Has("typeKorting":u) THEN
+        DO:
+            IF LOOKUP(poBody:GetCharacter("typeKorting":u), "K1,K2,K3,K4,K5":u) EQ 0 THEN
+                UNDO, THROW NEW Progress.Lang.AppError("Ongeldig kortingstype.":u, 400).
+            pbOfferte.type-korting = poBody:GetCharacter("typeKorting":u).
+        END.
+        IF poBody:Has("korting":u) THEN pbOfferte.korting = poBody:GetDecimal("korting":u).
+        IF poBody:Has("kortBedrag":u) THEN pbOfferte.kort-bedrag = poBody:GetDecimal("kortBedrag":u).
         IF poBody:Has("passief":u)       THEN pbOfferte.passief       = poBody:GetLogical("passief":u).
         IF poBody:Has("verloren":u)      THEN pbOfferte.verloren      = poBody:GetLogical("verloren":u).
         IF poBody:Has("verkocht":u)      THEN pbOfferte.verkocht      = poBody:GetLogical("verkocht":u).
@@ -151,8 +169,12 @@ CLASS Luna.BusinessLogic.OfferteBE:
     END METHOD.
 
     METHOD PRIVATE VOID ApplyCreateFields( INPUT poBody AS JsonObject, BUFFER pbOfferte FOR offerte ):
+        DEFINE BUFFER bKlant FOR klant.
 
         ApplyFields( INPUT poBody, BUFFER pbOfferte ).
+        FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ pbOfferte.klnr NO-ERROR.
+        IF AVAILABLE bKlant THEN
+            ASSIGN pbOfferte.btw-reg = bKlant.btw-reg pbOfferte.kort-kont = bKlant.kort-kont.
 
         IF TRIM(pbOfferte.type-korting) EQ "":u THEN
             pbOfferte.type-korting = "K1":u.
@@ -362,7 +384,9 @@ CLASS Luna.BusinessLogic.OfferteBE:
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateOfferte( INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER, INPUT poBody AS JsonObject ):
 
+        DEFINE BUFFER bKlant FOR klant.
         DEFINE VARIABLE lWasVerloren AS LOGICAL   NO-UNDO.
+        DEFINE VARIABLE iOldKlnr AS INTEGER NO-UNDO.
         DEFINE VARIABLE cBodyNames   AS CHARACTER EXTENT NO-UNDO.
 
         EMPTY TEMP-TABLE ttOfferte.
@@ -378,8 +402,16 @@ CLASS Luna.BusinessLogic.OfferteBE:
                     SUBSTITUTE("Offerte &1/&2 not found":u, piOffnr, piVersie), 404).
 
             lWasVerloren = offerte.verloren.
+            iOldKlnr = offerte.klnr.
 
             ApplyFields( INPUT poBody, BUFFER offerte ).
+            IF offerte.klnr NE iOldKlnr THEN DO:
+                FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ offerte.klnr NO-ERROR.
+                IF AVAILABLE bKlant THEN
+                    ASSIGN offerte.btw-reg = bKlant.btw-reg offerte.kort-kont = bKlant.kort-kont.
+            END.
+            IF AVAILABLE bKlant OR poBody:Has("typeKorting":u) OR poBody:Has("korting":u) OR poBody:Has("kortBedrag":u) THEN
+                Luna.BusinessLogic.FormPricingBE:RefreshOfferte(BUFFER offerte).
 
             cBodyNames = poBody:GetNames().
 

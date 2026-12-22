@@ -47,6 +47,7 @@
 USING Progress.Lang.*.
 USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.FormPricingBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -72,6 +73,10 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         FIELD korting             AS DECIMAL   SERIALIZE-NAME "korting":u
         FIELD btwKode             AS CHARACTER SERIALIZE-NAME "btwKode":u
         FIELD bedrag              AS DECIMAL   SERIALIZE-NAME "bedrag":u
+        FIELD recupel AS DECIMAL SERIALIZE-NAME "recupel":u
+        FIELD totaalRecupel AS DECIMAL SERIALIZE-NAME "totaalRecupel":u
+        FIELD meerMin AS DECIMAL SERIALIZE-NAME "meerMin":u
+        FIELD variante AS LOGICAL SERIALIZE-NAME "variante":u
         FIELD bruto               AS DECIMAL   SERIALIZE-NAME "bruto":u
         FIELD aankoopprijs        AS DECIMAL   SERIALIZE-NAME "aankoopprijs":u
         FIELD opm                 AS CHARACTER SERIALIZE-NAME "opm":u
@@ -100,6 +105,12 @@ CLASS Luna.BusinessLogic.OfflijnBE:
 
     END METHOD.
 
+    METHOD PRIVATE VOID LockPricingOfferte(INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER, BUFFER pbOfferte FOR offerte):
+        FIND FIRST pbOfferte EXCLUSIVE-LOCK WHERE pbOfferte.offnr EQ piOffnr AND pbOfferte.versie EQ piVersie NO-WAIT NO-ERROR.
+        IF LOCKED pbOfferte THEN UNDO, THROW NEW AppError("offerte is in gebruik. Probeer opnieuw.":u, 409).
+        IF NOT AVAILABLE pbOfferte THEN UNDO, THROW NEW AppError("Offerte niet gevonden.":u, 404).
+    END METHOD.
+
     /*------------------------------------------------------------------------------
         Purpose: Copies the core subset of fields from an `offlijn` buffer
                  into a ttOfflijn row, for use by every read/write method
@@ -123,6 +134,10 @@ CLASS Luna.BusinessLogic.OfflijnBE:
             pbTt.korting             = pbOfflijn.korting
             pbTt.btwKode             = pbOfflijn.btw-kode
             pbTt.bedrag              = pbOfflijn.bedrag
+            pbTt.recupel = pbOfflijn.recupel
+            pbTt.totaalRecupel = pbOfflijn.totaal-recupel
+            pbTt.meerMin = pbOfflijn.meer_min
+            pbTt.variante = pbOfflijn.variante
             pbTt.bruto               = pbOfflijn.bruto
             pbTt.aankoopprijs        = pbOfflijn.aprijs
             pbTt.opm                 = pbOfflijn.opm
@@ -185,6 +200,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         IF poBody:Has("btwKode":u)              THEN pbOfflijn.btw-kode   = poBody:GetCharacter("btwKode":u).
         ELSE IF pbOfflijn.artnr NE cOldArtnr    THEN pbOfflijn.btw-kode   = "":u.
         IF poBody:Has("bedrag":u)               THEN pbOfflijn.bedrag     = poBody:GetDecimal("bedrag":u).
+        IF poBody:Has("recupel":u)              THEN pbOfflijn.recupel    = poBody:GetDecimal("recupel":u).
+        IF poBody:Has("totaalRecupel":u)        THEN pbOfflijn.totaal-recupel = poBody:GetDecimal("totaalRecupel":u).
+        IF poBody:Has("meerMin":u)              THEN pbOfflijn.meer_min   = poBody:GetDecimal("meerMin":u).
         IF poBody:Has("bruto":u)                THEN pbOfflijn.bruto      = poBody:GetDecimal("bruto":u).
         IF poBody:Has("aankoopprijs":u)         THEN pbOfflijn.aprijs     = poBody:GetDecimal("aankoopprijs":u).
         IF poBody:Has("opm":u)                  THEN pbOfflijn.opm        = poBody:GetCharacter("opm":u).
@@ -296,6 +314,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         DEFINE VARIABLE lSubtotaal   AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lKolomtitel  AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lInfolijn    AS LOGICAL NO-UNDO.
+        DEFINE BUFFER bPricingOfferte FOR offerte.
 
         EnsureOfferteExists( piOffnr, piVersie ).
 
@@ -319,6 +338,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 "A line can be at most one of subtotaal/kolomtitel/infolijn":u, 400).
 
         DO TRANSACTION:
+            LockPricingOfferte(piOffnr, piVersie, BUFFER bPricingOfferte).
             IF lHasLijnnr THEN
             DO:
                 FIND FIRST offlijn EXCLUSIVE-LOCK
@@ -363,6 +383,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 .
 
             ApplyFields( INPUT poBody, BUFFER offlijn ).
+            FormPricingBE:RefreshOfferte(BUFFER bPricingOfferte).
 
             CREATE ttOfflijn.
             CopyToTt( BUFFER offlijn, BUFFER ttOfflijn ).
@@ -396,11 +417,13 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         INPUT piLijnnr AS INTEGER,
         INPUT poBody   AS JsonObject ):
 
+        DEFINE BUFFER bPricingOfferte FOR offerte.
         EnsureOfferteExists( piOffnr, piVersie ).
 
         EMPTY TEMP-TABLE ttOfflijn.
 
         DO TRANSACTION:
+            LockPricingOfferte(piOffnr, piVersie, BUFFER bPricingOfferte).
             FIND FIRST offlijn EXCLUSIVE-LOCK
                 WHERE offlijn.offnr EQ piOffnr
                   AND offlijn.versie EQ piVersie
@@ -417,6 +440,15 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     "A line can be at most one of subtotaal/kolomtitel/infolijn":u, 400).
 
+            IF poBody:Has("aantal":u) AND NOT offlijn.kolomtitel AND NOT offlijn.infolijn THEN DO:
+                IF NOT poBody:Has("bedrag":u) AND (offlijn.groepnr EQ 0 OR offlijn.subtotaal) THEN
+                    offlijn.bedrag = FormPricingBE:LineAmount(offlijn.aantal, offlijn.vprijs,
+                        offlijn.meer_min, offlijn.korting).
+                IF NOT poBody:Has("totaalRecupel":u) THEN
+                    offlijn.totaal-recupel = ROUND(offlijn.aantal * offlijn.recupel, 2).
+            END.
+
+            FormPricingBE:RefreshOfferte(BUFFER bPricingOfferte).
             CREATE ttOfflijn.
             CopyToTt( BUFFER offlijn, BUFFER ttOfflijn ).
         END.
@@ -538,9 +570,11 @@ CLASS Luna.BusinessLogic.OfflijnBE:
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC VOID DeleteOfflijn( INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER, INPUT piLijnnr AS INTEGER ):
 
+        DEFINE BUFFER bPricingOfferte FOR offerte.
         EnsureOfferteExists( piOffnr, piVersie ).
 
         DO TRANSACTION:
+            LockPricingOfferte(piOffnr, piVersie, BUFFER bPricingOfferte).
             FIND FIRST offlijn EXCLUSIVE-LOCK
                 WHERE offlijn.offnr EQ piOffnr
                   AND offlijn.versie EQ piVersie
@@ -552,6 +586,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                     SUBSTITUTE("Offlijn &1/&2/&3 not found":u, piOffnr, piVersie, piLijnnr), 404).
 
             DELETE offlijn.
+            FormPricingBE:RefreshOfferte(BUFFER bPricingOfferte).
         END.
 
     END METHOD.

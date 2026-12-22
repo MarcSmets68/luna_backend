@@ -192,7 +192,8 @@ required.
   needed no `openedge.properties` change - it's routed to the same
   `Luna.Web.LakproductieHandler` mapping already in place for
   `GET /web/lakproduktie`, via that mount point's implicit trailing
-  wildcard (same approach as handler5/handler7 above).
+  wildcard (same approach as handler5/handler7 above). The read-only
+  [GET /web/lakproduktie/export](docs/modules/lakexport.md) uses the same mapping.
 - `handler15=Luna.Web.RapportageHandler: /rapportage` — maps
   `/web/rapportage` (and, via the implicit trailing wildcard,
   `/web/rapportage/{report}`) to the Rapportage WebHandler. Reports include
@@ -210,7 +211,7 @@ required.
   ahead of this README being updated for them - not documented here, see
   the live file at `C:\OpenEdge\MarcOepas\conf` for the current full list.
   `handler26=Luna.Web.PricingHandler: /pricing` —
-  maps `POST /web/pricing/bereken` to the pricing-engine WebHandler (see
+  maps `POST /web/pricing/bereken` and `POST /web/pricing/formulier` to the pricing-engine WebHandler (see
   "Pricing engine (Iteratie A, K1-K5)" section below). Added to the actual
   `openedge.properties` at `C:\OpenEdge\MarcOepas\conf` (outside this
   workspace) and the PASOE instance has been restarted to pick it up.
@@ -1577,13 +1578,13 @@ confirmed against 4 independent legacy call sites. See
 `Luna.BusinessLogic.PricingEngineBE`'s class header for the full
 orchestration, the exact legacy source verified against
 (`\<legacy share>\LunaV12\Include\Prijs.i`), and the documented,
-deliberate simplifications vs. the legacy procedures (sw-uitverkoop
-always TRUE, iplGroep always FALSE, sw-LedConfig replaced by "does an
-art_profiel record exist", and the `kortingLocked` simplification).
+feature flags controlling V12 price lookup. The single-article endpoint
+defaults to non-group lookup and allows clearance prices.
 
 | Method | Path                     | Purpose |
 |--------|--------------------------|---------|
 | POST   | `/web/pricing/bereken`   | Body `{"artnr", "klnr", "aantal", "typeKorting", "documentKorting"}` - computes vprijs/aprijs/korting/promotie for one artnr/klnr/aantal/typeKorting combination. |
+| POST   | `/web/pricing/formulier` | Authenticated, read-only calculation for `document: "offerte"` or `"bon"`. Takes `klnr`, discount and optional VAT context, plus `regels`; returns priced lines, VAT per code, totals and margin. See `bruno/Pricing/Formulier*.bru`. |
 
 **Request body:**
 ```json
@@ -1595,11 +1596,10 @@ art_profiel record exist", and the `kortingLocked` simplification).
   "documentKorting": 0
 }
 ```
-`typeKorting` must be one of `K1`-`K5`. `documentKorting` is only relevant
-for `K3`/`K4`/`K5` (K3 ignores it - see `BepaalKorting`; K4/K5 pass it
-straight through). The architect design doc's optional `context` field
-adds nothing to the calculation and is deliberately not read by this
-handler.
+`typeKorting` must be one of `K1`-`K5`. K1 defaults to `klant.soort`,
+K2 to `klant.soort2`, and both prioritize customer-specific discounts.
+Only K4 uses `documentKorting` as a line percentage. K3 and K5 return
+zero line discount; the document discount is calculated separately.
 
 **Response 200:**
 ```json
@@ -1621,11 +1621,7 @@ handlers):
 - `500` - fallback for anything unexpected (no ABL stack trace ever
   reaches the client).
 
-Confirmed live against `MarcTest` 2026-09-20: K1 discount-lookup happy
-path, K3 (always 0, documentKorting ignored), K4/K5 (documentKorting
-passthrough), unknown `typeKorting` (400), unknown `artnr` (404), and
-missing/non-numeric `klnr`/`aantal` (400) - see `Backend/bruno/Pricing/`
-for the exact requests/assertions.
+See `bruno/Pricing/` for the request examples and assertions.
 
 ## BTW/VAT engine (Iteratie B) (`/web/btw/bereken`)
 Pure read-only VAT calculation service - the only DB access is a
@@ -1652,21 +1648,21 @@ header for the full algorithm.
 }
 ```
 `typeKorting` is optional, one of `""` (no discount, default), `"K3"`
-(fixed `documentKortingBedrag`, distributed pro-rata over each group's raw
-basis share) or `"K5"` (uniform `documentKortingPercentage"` applied per
-group - already pro-rata by construction). When `swRegime` is `false`,
+(fixed `documentKortingBedrag` deducted from each group when no discount
+article is used) or `"K5"` (uniform `documentKortingPercentage` applied
+per group before Recupel). When `swRegime` is `false`,
 the btw-kode grouping/lookup is skipped entirely: the discount is applied
-to the flat sum of all `regels[].bedrag` (recupel is **not** included in
-that path), `groepen` comes back empty, and `totBtw` is always `0`.
+to the flat sum of all `regels[].bedrag`, followed by enabled Recupel.
+`groepen` comes back empty and `totBtw` is always `0`.
 
 **Response 200** (matches the worked example above - 100 @ 21% + 55
-(50 + 5 recupel) @ 6% raw basis, 10% K5 discount distributed pro-rata):
+(50 + 5 recupel) @ 6% raw basis, 10% K5 discount before Recupel):
 ```json
 {
-  "totaal": { "regimeToegepast": true, "totaalBasis": 139.50, "totBtw": 21.87, "totaalInclBtw": 161.37 },
+  "totaal": { "regimeToegepast": true, "totaalBasis": 140.00, "totBtw": 21.90, "totaalInclBtw": 161.90 },
   "groepen": [
     { "btwKode": "21", "percentage": 21, "basis": 90.00, "btwBedrag": 18.90 },
-    { "btwKode": "6", "percentage": 6, "basis": 49.50, "btwBedrag": 2.97 }
+    { "btwKode": "6", "percentage": 6, "basis": 50.00, "btwBedrag": 3.00 }
   ]
 }
 ```
