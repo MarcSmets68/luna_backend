@@ -36,7 +36,9 @@ USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
+USING Progress.Json.JsonError.
 USING Luna.BusinessLogic.PricingEngineBE.
+USING Luna.BusinessLogic.FormPricingBE.
 USING Luna.BusinessLogic.AuthGuard.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -243,14 +245,23 @@ CLASS Luna.Web.PricingHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE cTypeKorting     AS CHARACTER    NO-UNDO.
         DEFINE VARIABLE dDocumentKorting AS DECIMAL      NO-UNDO.
         DEFINE VARIABLE oService         AS PricingEngineBE NO-UNDO.
+        DEFINE VARIABLE oFormPricing     AS FormPricingBE NO-UNDO.
         DEFINE VARIABLE hResult          AS HANDLE       NO-UNDO.
         DEFINE VARIABLE oBody            AS JsonObject   NO-UNDO.
         DEFINE VARIABLE oItems           AS JsonArray    NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
-            RETURN 0.
-
         cRemainder = GetPathRemainder(poRequest).
+
+        IF cRemainder EQ "formulier":u THEN
+        DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+            oFormPricing = NEW FormPricingBE().
+            oBody = oFormPricing:Calculate(GetJsonBody(poRequest)).
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+            RETURN 0.
+        END.
+
+        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
 
         IF cRemainder NE "bereken":u THEN
         DO:
@@ -290,6 +301,10 @@ CLASS Luna.Web.PricingHandler INHERITS Luna.Web.LunaWebHandler:
 
         CATCH oAppError AS Progress.Lang.AppError:
             HandleAppError(oAppError).
+            RETURN 0.
+        END CATCH.
+        CATCH oJsonError AS JsonError:
+            WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest), "Ongeldige prijsinvoer.":u).
             RETURN 0.
         END CATCH.
 

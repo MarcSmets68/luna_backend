@@ -1,0 +1,34 @@
+meta {
+  name: FormulierK5
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/web/pricing/formulier
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {"document":"offerte","swRegime":true,"typeKorting":"K5","korting":10,"regels":[{"aantal":1,"vprijs":100,"btwKode":"3"},{"aantal":2,"vprijs":24.5,"meerMin":1,"recupel":2.5,"btwKode":"1"}]}
+}
+
+assert {
+  res.status: eq 200
+  res.body.regels[1].bedrag: eq 50
+  res.body.kortingBedrag: eq 15
+  res.body.netto: eq 135
+  res.body.recupel: eq 5
+  res.body.btw: eq 21.9
+  res.body.inclBtw: eq 161.9
+}
+
+docs {
+  K5 and Recupel across two VAT codes using form line inputs.
+}

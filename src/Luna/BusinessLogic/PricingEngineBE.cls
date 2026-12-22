@@ -95,6 +95,7 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
         DEFINE BUFFER bKlant FOR klant.
         DEFINE BUFFER bSyspara FOR syspara.
         DEFINE VARIABLE cSoort               AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cKlantSoort          AS CHARACTER NO-UNDO INITIAL "*":u.
         DEFINE VARIABLE lGroep               AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lProfiel             AS LOGICAL NO-UNDO.
         DEFINE VARIABLE dKorting             AS DECIMAL NO-UNDO.
@@ -113,22 +114,17 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
         IF NOT CAN-FIND(FIRST artikel WHERE artikel.artnr EQ pcArtnr) THEN
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 not found":u, pcArtnr), 404).
 
-        cSoort = pcSoort.
-        IF cSoort EQ "" OR cSoort EQ ? THEN
-        DO:
-            FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ piKlnr NO-ERROR.
-            IF AVAILABLE bKlant THEN
-                cSoort = IF pcTypeKorting EQ "K2":u THEN bKlant.soort2 ELSE bKlant.soort.
-            ELSE
-                cSoort = "*":u.
-        END.
+        FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ piKlnr NO-ERROR.
+        IF AVAILABLE bKlant THEN
+            cKlantSoort = IF pcTypeKorting EQ "K2":u THEN bKlant.soort2 ELSE bKlant.soort.
+        cSoort = IF pcSoort EQ "" OR pcSoort EQ ? THEN cKlantSoort ELSE pcSoort.
 
         FIND FIRST bSyspara NO-LOCK NO-ERROR.
         IF AVAILABLE bSyspara THEN
             ASSIGN lGroep = plGroep AND bSyspara.swAfzondKorting
                    lProfiel = bSyspara.swLed.
 
-        dKorting = BepaalKorting(pcArtnr, piKlnr, cSoort, pcTypeKorting, pdDocumentKorting,
+        dKorting = BepaalKorting(pcArtnr, piKlnr, cKlantSoort, pcTypeKorting, pdDocumentKorting,
             lGroep, lProfiel, plUitverkoop).
         dVerkoopprijs = BepaalVerkoopprijs(pcArtnr, (IF lGroep THEN "" ELSE cSoort), pdAantal,
             plUitverkoop, OUTPUT lNettoPrijsToegepast, OUTPUT lUitverkoopToegepast).
@@ -163,8 +159,8 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
     /*------------------------------------------------------------------------------
         Purpose: 1:1 port of legacy CprijsI (Include/Prijs.i). K3 returns 0
                  (the fixed document-level amount itself is out of scope -
-                 a later iteration's concern), as does K5. K4 passes pdDocumentKorting
-                 straight through unchanged. K1/K2 both run the identical
+                 a later iteration's concern), as does K5. K4 caps the
+                 input percentage by prefix. K1/K2 both run the identical
                  15-step klnr/artnr hierarchy lookup against `korting`,
                  capped by lever-voorzet.maxKorting.
     ------------------------------------------------------------------------------*/
@@ -187,7 +183,7 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
             RETURN 0.
 
         IF pcTypeKorting EQ "K4":u THEN
-            RETURN pdDocumentKorting.
+            RETURN BeperkKorting(pcArtnr, pdDocumentKorting).
 
         /* K1/K2 - identical 15-step hierarchy lookup. */
         cKlkode = STRING(piKlnr).
@@ -294,6 +290,16 @@ CLASS Luna.BusinessLogic.PricingEngineBE:
 
         RETURN dKorting.
 
+    END METHOD.
+
+    METHOD PUBLIC DECIMAL BeperkKorting(INPUT pcArtnr AS CHARACTER, INPUT pdKorting AS DECIMAL):
+        DEFINE BUFFER bVoorzet FOR lever-voorzet.
+
+        IF pcArtnr NE "" THEN
+            FIND FIRST bVoorzet NO-LOCK WHERE pcArtnr BEGINS bVoorzet.voorzetsel NO-ERROR.
+        IF AVAILABLE bVoorzet AND bVoorzet.maxKorting NE 0 THEN
+            RETURN MINIMUM(pdKorting, bVoorzet.maxKorting).
+        RETURN pdKorting.
     END METHOD.
 
     /*------------------------------------------------------------------------------

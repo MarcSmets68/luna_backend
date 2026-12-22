@@ -1,0 +1,38 @@
+meta {
+  name: FormulierK4GroepNetto
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{baseUrl}}/web/pricing/formulier
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "document": "offerte",
+    "typeKorting": "K4",
+    "korting": 10,
+    "swRegime": false,
+    "regels": [
+      {"groepnr": 1, "aantal": 2, "vprijs": 121, "prijsInclusiefBtw": true, "btwKode": "3"},
+      {"groepnr": 1, "subtotaal": true, "aantal": 1, "vprijs": 10, "btwKode": "3"}
+    ]
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.regels[0].vprijs: eq 100
+  res.body.regels[0].bedrag: eq 0
+  res.body.regels[1].vprijs: eq 200
+  res.body.regels[1].bedrag: eq 180
+  res.body.netto: eq 180
+}

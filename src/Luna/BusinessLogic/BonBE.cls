@@ -89,6 +89,9 @@ CLASS Luna.BusinessLogic.BonBE:
         FIELD verzonden   AS LOGICAL   SERIALIZE-NAME "verzonden":u 
         FIELD opm         AS CHARACTER SERIALIZE-NAME "opm":u 
         FIELD recupelBedrag AS DECIMAL   SERIALIZE-NAME "recupelBedrag":u
+        FIELD korting       AS DECIMAL   SERIALIZE-NAME "korting":u
+        FIELD kortKont      AS DECIMAL   SERIALIZE-NAME "kortKont":u
+        FIELD btwReg        AS INTEGER   SERIALIZE-NAME "btwReg":u
         FIELD aBedrag       AS DECIMAL   SERIALIZE-NAME "aBedrag":u
         FIELD klnr2         AS INTEGER   SERIALIZE-NAME "klnr2":u
         FIELD klnr3         AS INTEGER   SERIALIZE-NAME "klnr3":u
@@ -125,6 +128,9 @@ CLASS Luna.BusinessLogic.BonBE:
             pbTt.verzonden   = pbBon.verzonden 
             pbTt.opm         = pbBon.opm 
             pbTt.recupelBedrag = pbBon.recupel-bedrag
+            pbTt.korting       = pbBon.korting
+            pbTt.kortKont      = pbBon.kort-kont
+            pbTt.btwReg        = pbBon.btw-reg
             pbTt.aBedrag       = pbBon.a-bedrag
             pbTt.klnr2         = pbBon.klnr2
             pbTt.klnr3         = pbBon.klnr3
@@ -246,6 +252,7 @@ CLASS Luna.BusinessLogic.BonBE:
         IF poBody:Has("verzonden":u)   THEN pbBon.verzonden    = poBody:GetLogical("verzonden":u).
         IF poBody:Has("opm":u)         THEN pbBon.opm          = poBody:GetCharacter("opm":u).
         IF poBody:Has("recupelBedrag":u) THEN pbBon.recupel-bedrag = poBody:GetDecimal("recupelBedrag":u).
+        IF poBody:Has("korting":u) THEN pbBon.korting = poBody:GetDecimal("korting":u).
         IF poBody:Has("aBedrag":u)       THEN pbBon.a-bedrag       = poBody:GetDecimal("aBedrag":u).
         IF poBody:Has("klnr2":u)         THEN pbBon.klnr2          = poBody:GetInteger("klnr2":u).
         IF poBody:Has("klnr3":u)         THEN pbBon.klnr3          = poBody:GetInteger("klnr3":u).
@@ -373,8 +380,9 @@ CLASS Luna.BusinessLogic.BonBE:
                     SUBSTITUTE("Maak de orderbevestiging definitief via POST /web/documenten/orderbevestiging/&1/definitief.":u,
                         piBonnr), 409).
 
-            IF cOldStempel EQ "O":u AND bon.type EQ "ORDERBEVESTIGING":u AND bon.klnr NE iOldKlnr THEN DO:
-                CopyCustomerVatRegime(BUFFER bon).
+            IF cOldStempel EQ "O":u AND bon.type EQ "ORDERBEVESTIGING":u
+                AND (bon.klnr NE iOldKlnr OR poBody:Has("korting":u)) THEN DO:
+                IF bon.klnr NE iOldKlnr THEN CopyCustomerVatRegime(BUFFER bon).
                 OrderbevestigingPrintTotals:RefreshStoredOpenBon(BUFFER bon, BUFFER bUnchangedLine, FALSE).
             END.
 
@@ -483,13 +491,7 @@ CLASS Luna.BusinessLogic.BonBE:
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC STATIC DECIMAL ConvertToOrderCurrency( INPUT pdBedrag AS DECIMAL, INPUT pcMunt AS CHARACTER ):
 
-        DEFINE BUFFER bMunt FOR munt.
-
-        FIND FIRST bMunt NO-LOCK WHERE bMunt.kode EQ pcMunt NO-ERROR.
-        IF NOT AVAILABLE bMunt THEN
-            RETURN 0.
-
-        RETURN ROUND(pdBedrag * bMunt.koers, bMunt.afrond).
+        RETURN Luna.BusinessLogic.FormPricingBE:ToBaseCurrency(pdBedrag, pcMunt).
 
     END METHOD.
 

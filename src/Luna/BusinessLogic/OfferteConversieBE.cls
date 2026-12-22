@@ -118,6 +118,7 @@ USING Luna.BusinessLogic.BonBE.
 USING Luna.BusinessLogic.BonLijnBE.
 USING Luna.BusinessLogic.PricingEngineBE.
 USING Luna.BusinessLogic.BtwBerekeningBE.
+USING Luna.BusinessLogic.FormPricingBE.
 USING Luna.BusinessLogic.OfflijnBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -171,6 +172,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
     DEFINE PRIVATE VARIABLE iAantalLedLijnenOvergenomen  AS INTEGER   NO-UNDO.
     DEFINE PRIVATE VARIABLE lSwRecupel                   AS LOGICAL   NO-UNDO.
     DEFINE PRIVATE VARIABLE cTypeKortingOfferte           AS CHARACTER NO-UNDO.
+    DEFINE PRIVATE VARIABLE lHerprijs                    AS LOGICAL NO-UNDO.
     DEFINE PRIVATE VARIABLE dResultTotBtw                AS DECIMAL   NO-UNDO.
     DEFINE PRIVATE VARIABLE dResultTotaalBasis            AS DECIMAL   NO-UNDO.
     DEFINE PRIVATE VARIABLE dResultTotaalInclBtw          AS DECIMAL   NO-UNDO.
@@ -229,7 +231,8 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                  Propagates any AppError raised by PricingEngineBE/
                  BtwBerekeningBE/BonLijnBE:CreateBonLijnInternal as-is.
     ------------------------------------------------------------------------------*/
-    METHOD PUBLIC HANDLE OmzettenNaarOrder( INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER ):
+    METHOD PUBLIC HANDLE OmzettenNaarOrder( INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER,
+        INPUT plHerprijs AS LOGICAL ):
 
         DEFINE BUFFER bOfflijnCheck FOR offlijn.
         DEFINE VARIABLE lHeeftOverdraagbareLijn AS LOGICAL NO-UNDO.
@@ -285,6 +288,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                         piOffnr, piVersie, offerte.stempel), 409).
 
             cTypeKortingOfferte = offerte.type-korting.
+            lHerprijs = plHerprijs AND offerte.creatie-datum NE ? AND offerte.creatie-datum LE DATE(9, 15, 2021).
 
             BuildGroepMapping( BUFFER offerte ).
 
@@ -429,7 +433,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
             bon.u-ref            = pbOfferte.u-ref
             bon.btw-nr           = pbOfferte.btw-nr
             bon.kort-kont        = pbOfferte.kort-kont
-            bon.korting          = pbOfferte.korting
+            bon.korting          = IF pbOfferte.type-korting EQ "K5":u THEN pbOfferte.korting ELSE 0
             bon.taal             = pbOfferte.taal
             bon.munt             = pbOfferte.munt
             bon.btw-reg          = pbOfferte.btw-reg
@@ -471,14 +475,19 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                             ELSE 0)
             .
 
-        IF pbOfferte.type-korting BEGINS "K4":u THEN
-            bon.korting = 0.
-
         FIND FIRST bKlant NO-LOCK WHERE bKlant.klnr EQ bon.klnr NO-ERROR.
         bon.opm = (IF AVAILABLE bKlant THEN bKlant.opm ELSE "":u).
 
         lSwRecupel = (bon.land EQ "BE":u).
 
+    END METHOD.
+
+    METHOD PRIVATE VOID ApplyPromotion(INPUT pcArtnr AS CHARACTER,
+        INPUT-OUTPUT pdPrijs AS DECIMAL, INPUT-OUTPUT pdKorting AS DECIMAL):
+        FIND FIRST actie NO-LOCK WHERE actie.artnr EQ pcArtnr
+            AND actie.vdatum LE TODAY AND actie.tdatum GE TODAY NO-ERROR.
+        IF AVAILABLE actie AND actie.vprijs NE 0 THEN
+            ASSIGN pdPrijs = actie.vprijs pdKorting = 0.
     END METHOD.
 
     /*------------------------------------------------------------------------------
@@ -727,18 +736,23 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         DEFINE VARIABLE oBody   AS JsonObject NO-UNDO.
         DEFINE VARIABLE hResult AS HANDLE     NO-UNDO.
         DEFINE VARIABLE cBtwKode AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE dAantal AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dBedrag AS DECIMAL NO-UNDO.
 
         cBtwKode = OfflijnBE:ResolveBtwKode(pbSubtotaalLijn.artnr, pbSubtotaalLijn.btw-kode).
+        ASSIGN dAantal = IF plSplitsen AND pdSubAantal GT 1 THEN 1 ELSE pbSubtotaalLijn.aantal
+               dBedrag = FormPricingBE:LineAmount(dAantal, pbSubtotaalLijn.vprijs,
+                   pbSubtotaalLijn.meer_min, pbSubtotaalLijn.korting).
         oBody = NEW JsonObject().
         oBody:Add("artnr":u, pbSubtotaalLijn.artnr).
         oBody:Add("omschrijving":u, pbSubtotaalLijn.omschr).
-        oBody:Add("aantal":u, pbSubtotaalLijn.aantal).
-        oBody:Add("teLeveren":u, pbSubtotaalLijn.te-leveren).
+        oBody:Add("aantal":u, dAantal).
+        oBody:Add("teLeveren":u, IF plSplitsen AND pdSubAantal GT 1 THEN 1 ELSE pbSubtotaalLijn.te-leveren).
         oBody:Add("vprijs":u, pbSubtotaalLijn.vprijs).
         oBody:Add("aprijs":u, pbSubtotaalLijn.aprijs).
         oBody:Add("korting":u, pbSubtotaalLijn.korting).
         oBody:Add("btwKode":u, cBtwKode).
-        oBody:Add("bedrag":u, 0.0).
+        oBody:Add("bedrag":u, dBedrag).
         oBody:Add("klnr":u, bon.klnr).
         oBody:Add("groepnr":u, piNieuwGroep).
         oBody:Add("subgroepnr":u, NieuwSubgroepnr(pbSubtotaalLijn.subgroepnr)).
@@ -756,7 +770,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("montage":u, pbSubtotaalLijn.montage).
         oBody:Add("ledmontage":u, pbSubtotaalLijn.ledmontage).
         oBody:Add("circuit":u, pbSubtotaalLijn.circuit).
-        oBody:Add("recupel":u, pbSubtotaalLijn.recupel).
+        oBody:Add("recupel":u, 0).
         oBody:Add("meer_min":u, pbSubtotaalLijn.meer_min).
         oBody:Add("off_aantal":u, (IF pdSubAantal GT 1 AND NOT plSplitsen THEN pdSubAantal ELSE 1)).
         oBody:Add("swStdPrijs":u, pbSubtotaalLijn.swStdPrijs).
@@ -776,7 +790,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                 .
         END.
 
-        VoegBtwInvoerlijnToe(cBtwKode, 0.0, 0.0).
+        VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0).
 
     END METHOD.
 
@@ -822,7 +836,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
             dKorting = pbOfflijn.korting
             .
 
-        IF lIsItemLijn THEN
+        IF lIsItemLijn AND lHerprijs AND CAN-FIND(FIRST artikel WHERE artikel.artnr EQ pbOfflijn.artnr) THEN
         DO:
             cTypeKortingPricing = BepaalTypeKortingVoorPricing().
 
@@ -831,7 +845,8 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                declaration comment for why. */
             oPricingService = NEW PricingEngineBE().
             hPricingTable   = oPricingService:BerekenPrijs(
-                pbOfflijn.artnr, bon.klnr, pbOfflijn.aantal, cTypeKortingPricing, pbOfferte.korting).
+                pbOfflijn.artnr, bon.klnr, pbOfflijn.aantal, cTypeKortingPricing, pbOfferte.korting,
+                pbOfferte.soort, TRUE, pbOfflijn.uitverkoop).
             hPricingBuffer = hPricingTable:DEFAULT-BUFFER-HANDLE.
             hPricingBuffer:FIND-FIRST().
             ASSIGN
@@ -840,6 +855,8 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                 dKorting = hPricingBuffer:BUFFER-FIELD("korting":u):BUFFER-VALUE
                 .
         END.
+        ELSE IF lIsItemLijn THEN
+            ApplyPromotion(pbOfflijn.artnr, INPUT-OUTPUT dVprijs, INPUT-OUTPUT dKorting).
 
         dOffAantal = (IF pdSubAantal GT 1 AND NOT plSplitsen THEN pdSubAantal ELSE 1).
 
@@ -848,9 +865,6 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
             dBedrag          = 0
             iNewLijnnr       = VolgendeLijnnr()
             .
-
-        IF lIsItemLijn THEN
-            dBedrag = ROUND(dAantalOpBonlijn * dVprijs * (1 - dKorting / 100), 2).
 
         cBtwKode = OfflijnBE:ResolveBtwKode(pbOfflijn.artnr, pbOfflijn.btw-kode).
         oBody = NEW JsonObject().
@@ -883,7 +897,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("montage":u, pbOfflijn.montage).
         oBody:Add("ledmontage":u, pbOfflijn.ledmontage).
         oBody:Add("circuit":u, pbOfflijn.circuit).
-        oBody:Add("recupel":u, pbOfflijn.recupel).
+        oBody:Add("recupel":u, IF lSwRecupel THEN pbOfflijn.recupel ELSE 0).
         oBody:Add("meer_min":u, pbOfflijn.meer_min).
         oBody:Add("off_aantal":u, dOffAantal).
         oBody:Add("swStdPrijs":u, pbOfflijn.swStdPrijs).
@@ -907,7 +921,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         END.
 
         IF lIsItemLijn THEN
-            VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0.0).
+            VoegBtwInvoerlijnToe(cBtwKode, dBedrag, ROUND(dAantalOpBonlijn * pbOfflijn.recupel, 2)).
 
     END METHOD.
 
@@ -941,13 +955,14 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
             dKorting = pbOfflijn.korting
             .
 
-        IF lIsItemLijn THEN
+        IF lIsItemLijn AND lHerprijs AND CAN-FIND(FIRST artikel WHERE artikel.artnr EQ pbOfflijn.artnr) THEN
         DO:
             cTypeKortingPricing = BepaalTypeKortingVoorPricing().
 
             oPricingService = NEW PricingEngineBE().
             hPricingTable   = oPricingService:BerekenPrijs(
-                pbOfflijn.artnr, bon.klnr, pbOfflijn.aantal, cTypeKortingPricing, pbOfferte.korting).
+                pbOfflijn.artnr, bon.klnr, pbOfflijn.aantal, cTypeKortingPricing, pbOfferte.korting,
+                pbOfferte.soort, FALSE, pbOfflijn.uitverkoop).
             hPricingBuffer = hPricingTable:DEFAULT-BUFFER-HANDLE.
             hPricingBuffer:FIND-FIRST().
             ASSIGN
@@ -956,12 +971,14 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                 dKorting = hPricingBuffer:BUFFER-FIELD("korting":u):BUFFER-VALUE
                 .
         END.
+        ELSE IF lIsItemLijn THEN
+            ApplyPromotion(pbOfflijn.artnr, INPUT-OUTPUT dVprijs, INPUT-OUTPUT dKorting).
 
         iNewLijnnr = VolgendeLijnnr().
 
         dBedrag = 0.
         IF lIsItemLijn THEN
-            dBedrag = ROUND(pbOfflijn.aantal * dVprijs * (1 - dKorting / 100), 2).
+            dBedrag = FormPricingBE:LineAmount(pbOfflijn.aantal, dVprijs, pbOfflijn.meer_min, dKorting).
 
         cBtwKode = OfflijnBE:ResolveBtwKode(pbOfflijn.artnr, pbOfflijn.btw-kode).
         oBody = NEW JsonObject().
@@ -994,7 +1011,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("montage":u, pbOfflijn.montage).
         oBody:Add("ledmontage":u, pbOfflijn.ledmontage).
         oBody:Add("circuit":u, pbOfflijn.circuit).
-        oBody:Add("recupel":u, pbOfflijn.recupel).
+        oBody:Add("recupel":u, IF lSwRecupel THEN pbOfflijn.recupel ELSE 0).
         oBody:Add("meer_min":u, pbOfflijn.meer_min).
         oBody:Add("off_aantal":u, 1).
         oBody:Add("swStdPrijs":u, pbOfflijn.swStdPrijs).
@@ -1014,7 +1031,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
             .
 
         IF lIsItemLijn THEN
-            VoegBtwInvoerlijnToe(cBtwKode, dBedrag, 0.0).
+            VoegBtwInvoerlijnToe(cBtwKode, dBedrag, ROUND(pbOfflijn.aantal * pbOfflijn.recupel, 2)).
 
     END METHOD.
 
@@ -1204,6 +1221,10 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         DEFINE VARIABLE dDocKortingPercentage AS DECIMAL   NO-UNDO.
         DEFINE VARIABLE hResultaatDataset     AS HANDLE    NO-UNDO.
         DEFINE VARIABLE hTotaalBuffer         AS HANDLE    NO-UNDO.
+        DEFINE BUFFER bTotalLine FOR bonlijn.
+        DEFINE VARIABLE dNettoRuw AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dRecupel AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAankoop AS DECIMAL NO-UNDO.
 
         FIND FIRST bBtwRegime NO-LOCK WHERE bBtwRegime.kode EQ bon.btw-reg NO-ERROR.
         lSwRegime = (IF AVAILABLE bBtwRegime THEN bBtwRegime.sw1 ELSE TRUE).
@@ -1211,18 +1232,8 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         FIND FIRST bSyspara NO-LOCK NO-ERROR.
         lSwPrijsRecup = (IF AVAILABLE bSyspara THEN bSyspara.swRecupel ELSE FALSE) AND lSwRecupel.
 
-        IF cTypeKortingOfferte BEGINS "K3":u THEN
-            ASSIGN
-                cTypeKortingBtw   = "K3":u
-                dDocKortingBedrag = pbOfferte.korting
-                .
-        ELSE IF cTypeKortingOfferte BEGINS "K5":u THEN
-            ASSIGN
-                cTypeKortingBtw       = "K5":u
-                dDocKortingPercentage = pbOfferte.korting
-                .
-        ELSE
-            cTypeKortingBtw = "":u.
+        ASSIGN cTypeKortingBtw = "K5":u
+               dDocKortingPercentage = bon.korting.
 
         /* Reuses oBtwService (the same instance that owns hBtwInvoerLijnen)
            rather than a fresh NEW BtwBerekeningBE() - see the field's
@@ -1234,12 +1245,24 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         hTotaalBuffer = hResultaatDataset:GET-BUFFER-HANDLE("ttBtwTotaal":u).
         hTotaalBuffer:FIND-FIRST().
 
+        FOR EACH bTotalLine OF bon NO-LOCK:
+            dNettoRuw = dNettoRuw + bTotalLine.bedrag.
+            IF lSwPrijsRecup THEN dRecupel = dRecupel + bTotalLine.totaal-recupel.
+            IF bTotalLine.bedrag NE 0 THEN
+                dAankoop = dAankoop + ROUND(bTotalLine.aantal * bTotalLine.aprijs, 2).
+        END.
+
         ASSIGN
             dResultTotBtw        = hTotaalBuffer:BUFFER-FIELD("totBtw":u):BUFFER-VALUE
             dResultTotaalBasis   = hTotaalBuffer:BUFFER-FIELD("totaalBasis":u):BUFFER-VALUE
             dResultTotaalInclBtw = hTotaalBuffer:BUFFER-FIELD("totaalInclBtw":u):BUFFER-VALUE
             bon.tot-btw          = dResultTotBtw
-            bon.b-bedrag         = dResultTotaalBasis
+            bon.b-bedrag         = dResultTotaalInclBtw
+            bon.n-bedrag         = dResultTotaalBasis - dRecupel
+            bon.recupel-bedrag   = dRecupel
+            bon.a-bedrag         = dAankoop
+            bon.kvk-bedrag       = ROUND(dNettoRuw * bon.kort-kont / 100, 2)
+            bon.kort-bedrag      = bon.n-bedrag - dNettoRuw
             .
 
     END METHOD.
