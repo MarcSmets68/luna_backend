@@ -1,5 +1,5 @@
 # Seeds gebruiker.niveau on a small, named list of test users only
-# (ABNA -> 5, MS -> 9, JS -> 9 - see SeedTestNiveaus.p header for why).
+# (ABNA -> 5, MS -> 1, JS -> 2 - see SeedTestNiveaus.p header for why).
 # Auth-MVP / login testing only - NEVER run this against a real/production
 # database. Runs SeedTestNiveaus.p as a standalone ABL batch client (same
 # _progres -b pattern as compile.ps1/RefreshLakproductieCache.ps1/

@@ -13,14 +13,12 @@
                   task - this is a one-off, manually-run operational
                   script, never part of an automated pipeline.
 
-    Assignments (per docs/database-analysis.md, gebruiker.niveau is a
-    single-digit INTEGER, default 0; AuthBE:GetEffectiveNiveau() hardcodes
-    9 as the "iedereen admin" override value, so 9 is the practical max):
+    Assignments (LunaV12 levels 1 and 2 grant admin rights):
       - ABNA -> 5  (the documented login test account - kept at a mid
                     "gewone gebruiker" level, not 1 and not admin, so it
                     stays useful as an ordinary-user test case)
-      - MS   -> 9  (Marc Smets - simulates an admin-level user)
-      - JS   -> 9  (Jo Sannen - second admin-level user, non-passief)
+      - MS   -> 1  (Marc Smets - simulates an admin-level user)
+      - JS   -> 2  (Jo Sannen - second admin-level user, non-passief)
     Every other gebruiker row is left untouched.
 
     Usage       : _progres -b -p SeedTestNiveaus.p -param CONFIRM
@@ -41,7 +39,7 @@ DEFINE VARIABLE iCount   AS INTEGER   NO-UNDO INITIAL 0.
    short and explicit - add pairs here if more test users are ever needed,
    never switch this to a bulk/looping/random assignment. */
 DEFINE VARIABLE cKodes   AS CHARACTER EXTENT 3 NO-UNDO INITIAL ["ABNA", "MS", "JS"].
-DEFINE VARIABLE iNiveaus AS INTEGER   EXTENT 3 NO-UNDO INITIAL [5, 9, 9].
+DEFINE VARIABLE iNiveaus AS INTEGER   EXTENT 3 NO-UNDO INITIAL [5, 1, 2].
 DEFINE VARIABLE i        AS INTEGER   NO-UNDO.
 
 cConfirm = SESSION:PARAMETER.

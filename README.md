@@ -67,7 +67,7 @@ Backend/
 │   ├── Luna-RefreshLakproductieCache-task.xml  Scheduled Task definition for the above (import manually - see below)
 │   ├── SeedTestPasswords.p    Batch entry point - sets gebruiker.Password to a shared test password on every row (see "Auth-MVP (login/logout)" section below)
 │   ├── SeedTestPasswords.ps1  Wrapper - requires an explicit -Confirm switch, never run automatically
-│   ├── SeedTestNiveaus.p      Batch entry point - sets gebruiker.niveau on a small NAMED list of test users only (ABNA -> 5, MS -> 9, JS -> 9; see "Auth-MVP (login/logout)" section below) - not a bulk/random reassignment
+│   ├── SeedTestNiveaus.p      Batch entry point - sets gebruiker.niveau on a small NAMED list of test users only (ABNA -> 5, MS -> 1, JS -> 2; see "Auth-MVP (login/logout)" section below) - not a bulk/random reassignment
 │   └── SeedTestNiveaus.ps1    Wrapper - requires an explicit -Confirm switch, never run automatically
 └── bruno/                Bruno collection - import this folder directly in Bruno
 ```
@@ -812,7 +812,7 @@ voor voorbeelden. Stel in Bruno per type `<soort>Nummer` en voor offertes
 
 MarcTest-mapping onder `[MarcTest.ROOT.WEB]` (laat `handler36` voor `/herstel` staan):
 `handler37=Luna.Web.LeveranciersprijslijstHandler: /leveranciersprijslijst`.
-Alle routes vereisen een geldige sessie. Bevestigen vereist niveau 9 en
+Alle routes vereisen een geldige sessie. Bevestigen vereist niveau 1 of 2 en
 `LEVERANCIERSPRIJSLIJST_WRITES_ENABLED=true`; standaard staat schrijven uit.
 
 | Route onder `/web/leveranciersprijslijst` | Doel |
@@ -1402,20 +1402,18 @@ cryptographic random source. The client sends the session token in
 | POST   | `/web/login`  | Body `{"kode": "...", "password": "..."}`. 200 with `{token, kode, naam, niveau, everyoneAdminActive, expiresAt}` on success. 400 (empty field), 401 (unknown kode/wrong password, identical generic message), 403 (passief account, after the password check). |
 | POST   | `/web/logout` | Requires `X-Auth-Token: <token>` header (not `Authorization` - see deviation note above). 200 `{"message": "Uitgelogd"}` on success, 401 if the token is missing/unknown/expired, 409 if a valid token is locked. Deletes the `authenticationToken` row on success. |
 
+- **Admin levels**: only `gebruiker.niveau` 1 or 2 grants admin capabilities
+  in inventory and supplier price-list import, following the LunaV12 scale.
 - **`AUTH_EVERYONE_ADMIN` feature flag**: an OS-environment variable read
   fresh (no caching) via `OS-GETENV()` on every `AuthBE:GetEffectiveNiveau()`
   call (used by both `Login()` and `ValidateToken()`), so a flag change
   applies to already-open sessions immediately - no re-login needed. Only
   the exact value `true` (case-insensitive) activates it; anything else,
   including unset, is treated as `false` (fail-closed). When active, every
-  login/session gets the hardcoded highest niveau (`9`) regardless of the
+  login/session gets the hardcoded highest niveau (`1`) regardless of the
   user's actual `gebruiker.niveau`. Must be set in the environment the
   PASOE `MarcTest` agent process itself runs in (e.g. exported before
   `tcman start`) - a PASOE restart is required to pick up a change.
-  Verified live: with the flag set to `true` before `tcman start`, `POST
-  /web/login` for a niveau-1 user returned `niveau: 9,
-  everyoneAdminActive: true`; without it, the same login returned the
-  user's real `niveau: 1, everyoneAdminActive: false`.
 - **Session duration**: fixed 8 hours from login (`expiryDate = NOW + 8
   hours`), no sliding/rolling expiry. `AuthBE:ValidateToken()` (reusable by
   future Business Entities that need an auth check) deletes an expired
@@ -1438,8 +1436,7 @@ cryptographic random source. The client sends the session token in
 - **Seed script (`scripts/SeedTestNiveaus.p`/`.ps1`)**: sets
   `gebruiker.niveau` on a small, explicit, NAMED list of test users only —
   `ABNA -> 5` (kept a "gewone gebruiker" test account, not admin),
-  `MS -> 9` and `JS -> 9` (simulate admin-level users, per
-  `AuthBE:GetEffectiveNiveau()`'s hardcoded max of 9) — so per-user
+  `MS -> 1` and `JS -> 2` (simulate the two V12 admin levels) — so per-user
   differences (dashboard/rechten) can be exercised through login. Every
   other `gebruiker` row is left untouched; this is a predictable,
   documentable data fix, **not** a bulk/random reassignment. Same two

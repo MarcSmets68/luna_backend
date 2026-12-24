@@ -3,6 +3,7 @@ USING Progress.Lang.SysError.
 USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
+USING Luna.BusinessLogic.AuthBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -26,7 +27,7 @@ CLASS Luna.BusinessLogic.InventarisBE:
     METHOD PUBLIC JsonObject Config(INPUT piNiveau AS INTEGER):
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE lAdmin AS LOGICAL NO-UNDO.
-        lAdmin = piNiveau NE ? AND piNiveau GE 9.
+        lAdmin = AuthBE:IsAdminNiveau(piNiveau).
         oResult = NEW JsonObject().
         oResult:Add("writesEnabled":u, IsWritesEnabled()).
         oResult:Add("canTellen":u, piNiveau NE ? AND piNiveau GE 0).
