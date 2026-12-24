@@ -252,21 +252,21 @@ CLASS Luna.Web.PricingHandler INHERITS Luna.Web.LunaWebHandler:
 
         cRemainder = GetPathRemainder(poRequest).
 
-        IF cRemainder EQ "formulier":u THEN
+        IF cRemainder NE "bereken":u AND cRemainder NE "formulier":u THEN
         DO:
-            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
-            oFormPricing = NEW FormPricingBE().
-            oBody = oFormPricing:Calculate(GetJsonBody(poRequest)).
-            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
+            IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
+            WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
+                SUBSTITUTE("Expected /pricing/bereken, got &1":u, cRemainder)).
             RETURN 0.
         END.
 
-        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
+        IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
 
-        IF cRemainder NE "bereken":u THEN
+        IF cRemainder EQ "formulier":u THEN
         DO:
-            WriteErrorResponse(INTEGER(StatusCodeEnum:BadRequest),
-                SUBSTITUTE("Expected /pricing/bereken, got &1":u, cRemainder)).
+            oFormPricing = NEW FormPricingBE().
+            oBody = oFormPricing:Calculate(GetJsonBody(poRequest)).
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
             RETURN 0.
         END.
 

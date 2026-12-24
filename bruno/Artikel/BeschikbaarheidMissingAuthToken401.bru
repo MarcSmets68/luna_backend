@@ -1,0 +1,26 @@
+meta {
+  name: BeschikbaarheidMissingAuthToken401
+  type: http
+  seq: 901
+}
+
+get {
+  url: {{baseUrl}}/web/artikel/ALV.Bamboo/beschikbaarheid
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 401
+  res.body.error.message: eq Ongeldige of verlopen sessie
+  res.body.error.code: eq 401
+}
+
+docs {
+  No X-Auth-Token header. AuthGuard:CheckReadOnly answers 401 before
+  checking availability, regardless of AUTH_ENFORCE.
+}
