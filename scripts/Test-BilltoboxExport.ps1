@@ -23,7 +23,7 @@ if ($first -lt 0 -or $last -lt $first) { throw 'Pilot schema loader not found.' 
 foreach ($function in $ast.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Get-BilltoboxBookkeepingReason',
-            'Get-BilltoboxEndpointGap', 'Get-BilltoboxDeliveryCountry', 'Test-BilltoboxSchematron'
+            'Get-BilltoboxG3Label', 'Get-BilltoboxDeliveryCountry', 'Test-BilltoboxSchematron'
 }) {
     . ([scriptblock]::Create($function.Extent.Text))
 }
@@ -52,7 +52,7 @@ function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$Extra
 function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat, [string]$ExtraAddress,
         [switch]$DutchBuyer, [switch]$NoBuyerReference, [switch]$PrivateBuyerWithVat, [switch]$InvalidBuyerKbo,
         [switch]$InvalidDutchVat, [switch]$UnmappedForeignBuyer, [switch]$IntraCommunity,
-        [string]$DeliveryDate, [string]$DeliveryCountry) {
+        [string]$DeliveryDate, [string]$DeliveryCountry, [string]$Note) {
     $id = if ($Kind -eq 'Invoice') { '2280323' } else { '2280324' }
     $type = if ($Kind -eq 'Invoice') { '380' } else { '381' }
     $due = if ($Kind -eq 'Invoice') { '<cbc:DueDate>2026-12-31</cbc:DueDate>' }
@@ -79,6 +79,7 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
         "<cac:Delivery>$date$location</cac:Delivery>"
     }
     $scheme = '<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>'
+    $noteElement = if ($Note) { "<cbc:Note>$Note</cbc:Note>" }
     @"
 <${Kind} xmlns="urn:oasis:names:specification:ubl:schema:xsd:${Kind}-2"
   xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
@@ -87,7 +88,7 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
   <cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0</cbc:CustomizationID>
   <cbc:ProfileID>urn:fdc:peppol.eu:2017:poacc:billing:01:1.0</cbc:ProfileID>
   <cbc:ID>$id</cbc:ID><cbc:IssueDate>2026-12-01</cbc:IssueDate>$due
-  <cbc:${Kind}TypeCode>$type</cbc:${Kind}TypeCode><cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
+  <cbc:${Kind}TypeCode>$type</cbc:${Kind}TypeCode>$noteElement<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
   <cbc:BuyerReference>$buyerReference</cbc:BuyerReference>
   <cac:AdditionalDocumentReference><cbc:ID>$file</cbc:ID><cac:Attachment>
     <cbc:EmbeddedDocumentBinaryObject mimeCode="application/pdf" filename="$file">JVBERi0xLjQKJSVFT0YK</cbc:EmbeddedDocumentBinaryObject>
@@ -131,7 +132,7 @@ if ($ZipPath) {
     $evidence = (New-Item -ItemType Directory -Path $EvidenceDirectory).FullName
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $ZipPath).Path)
-    $fatalCount = $warningCount = $documentCount = $bookkeepingCount = $peppolCount = 0
+    $fatalCount = $warningCount = $documentCount = $bookkeepingCount = $peppolCount = $g3Count = 0
     try {
         $source = @{}
         if ($SnapshotPath) {
@@ -163,17 +164,19 @@ if ($ZipPath) {
             $ns.AddNamespace('cac', 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2')
             $ns.AddNamespace('cbc', 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2')
             if ($doc.SelectSingleNode('/*/cbc:ID', $ns).InnerText -cne $id) { throw "Wrong document ID for $($entry.Name)." }
+            $g3 = Get-BilltoboxG3Label $doc $ns $source[$id]
+            if ($g3) {
+                $g3Count++
+                Write-Output "$g3. UBL 2.1 OK; EN 16931 / Peppol BIS niet getoetst."
+                continue
+            }
             $reason = Get-BilltoboxBookkeepingReason $doc $ns $source[$id].buyerVatRegime
             $rules = 'EN 16931 / Peppol BIS'
             if ($reason) {
                 $bookkeepingCount++
                 $rules = 'EN 16931'
                 Write-Output "$($entry.Name): niet Peppol-geschikt (boekhouding-only) - $reason. Peppol BIS niet getoetst."
-            } else {
-                $peppolCount++
-                $gap = Get-BilltoboxEndpointGap $doc $ns $source[$id].buyerVatRegime
-                if ($gap) { Write-Output "$($entry.Name): $gap" }
-            }
+            } else { $peppolCount++ }
             $findings = @(Test-BilltoboxSchematron $xmlPath $evidence $JavaPath $saxon $stylesheets $reason 3>&1)
             $fatal = @($findings | Where-Object { $_ -is [string] })
             $warnings = @($findings | Where-Object { $_ -is [Management.Automation.WarningRecord] })
@@ -184,12 +187,15 @@ if ($ZipPath) {
         }
     } finally { $archive.Dispose() }
     if (-not $documentCount) { throw 'No documents in the ZIP.' }
-    Write-Output "Validation scope: $peppolCount documents submitted to Peppol BIS checks; $bookkeepingCount bookkeeping-only (UBL 2.1 / EN 16931)."
+    Write-Output "Validation scope: $peppolCount documents submitted to Peppol BIS checks; $bookkeepingCount bookkeeping-only (UBL 2.1 / EN 16931); $g3Count G3 (UBL 2.1)."
     Write-Output "ZIP validation: $documentCount documents, $fatalCount fatal, $warningCount warnings."
     if ($fatalCount) { throw 'ZIP failed validation.' }
+    if (-not $peppolCount) { throw 'No Peppol-eligible document was validated.' }
     return
 }
 
+$g3Buyer = 'niet via Peppol verzendbaar (G3) - 2280323: zakelijke koper zonder btw-/ondernemingsnummer'
+$g3Delivery = 'niet via Peppol verzendbaar (G3) - 2280323: afwijkend afleveradres zonder opgeslagen afleverland'
 $fixtures = [ordered]@{
     'normal' = (New-Fixture 'Invoice')
     'naam1' = (New-Fixture 'Invoice' -ExtraAddress 'Afdeling &amp; Co.')
@@ -207,8 +213,11 @@ $fixtures = [ordered]@{
     'invalid-dutch-vat' = (New-Fixture 'Invoice' -InvalidDutchVat)
     'unmapped-foreign-buyer' = (New-Fixture 'Invoice' -UnmappedForeignBuyer)
     'buyer-reference-fallback' = (New-Fixture 'Invoice' -NoBuyerReference)
+    'g3-missing-buyer-id' = (New-Fixture 'Invoice' -NoBuyerVat -Note "$g3Buyer`nRecupel inbegrepen in de BTW-basis: 1 EUR")
+    'g3-separate-delivery' = (New-Fixture 'Invoice' -IntraCommunity -Note $g3Delivery)
 }
 $bookkeepingReasons = @{}
+$g3Labels = @{}
 foreach ($name in $fixtures.Keys) {
     $reader = [Xml.XmlReader]::Create([IO.StringReader]::new($fixtures[$name]), $settings)
     $doc = [Xml.XmlDocument]::new()
@@ -222,13 +231,27 @@ foreach ($name in $fixtures.Keys) {
         throw "Unexpected bookkeeping-only classification for ${name}: $reason"
     }
     $bookkeepingReasons[$name] = $reason
-    if ($name -in 'private-invoice', 'invalid-buyer-kbo') {
-        $buyerVatRegime = if ($name -eq 'private-invoice') { 5 } else { 1 }
-        $gap = if (-not $reason) { Get-BilltoboxEndpointGap $doc $ns $buyerVatRegime }
-        if ([bool]($gap -like 'G3:*') -ne ($buyerVatRegime -eq 1)) { throw "Wrong endpoint reporting for $name." }
+    $sourceRow = switch ($name) {
+        'private-invoice' { [pscustomobject]@{ buyerVatRegime = 5 } }
+        'invalid-buyer-kbo' { [pscustomobject]@{ buyerVatRegime = 1 } }
+        'g3-missing-buyer-id' { [pscustomobject]@{ buyerVatRegime = 1 } }
+        'g3-separate-delivery' { [pscustomobject]@{
+            buyerVatRegime = 4; billingCountry = 'NL'; billingStreet = 'Main Street'; deliveryStreet = 'Other Street'
+        } }
     }
+    $g3 = Get-BilltoboxG3Label $doc $ns $sourceRow -RequireExportLabel
+    $expectedG3 = switch ($name) {
+        'g3-missing-buyer-id' { $g3Buyer }
+        'g3-separate-delivery' { $g3Delivery }
+    }
+    if ($g3 -cne $expectedG3 -or (Get-BilltoboxG3Label $doc $ns $null) -cne $expectedG3) {
+        throw "Unexpected G3 classification for ${name}: $g3"
+    }
+    $g3Labels[$name] = $g3
     $row = @{ id = $name; net = 100; recupel = 0; vat = 21; gross = 121; prepaid = 0; payable = 121 }
-    if ($name -like 'reverse-charge-*' -or $name -like 'intra-community-*') { $row.vat = 0; $row.gross = 100; $row.payable = 100 }
+    if ($name -like 'reverse-charge-*' -or $name -like 'intra-community-*' -or $name -eq 'g3-separate-delivery') {
+        $row.vat = 0; $row.gross = 100; $row.payable = 100
+    }
     $kind = $doc.DocumentElement.LocalName
     Assert-Amounts $doc $ns 'EUR' $kind $row
     if ($name -eq 'buyer-reference-fallback' -and (
@@ -267,8 +290,8 @@ foreach ($address in @(
         billingStreet = 'Main Street'; billingPostcode = '1234 AB'; billingCity = 'Amsterdam'; billingCountry = 'nl'
         deliveryStreet = $address.Street; deliveryPostcode = $address.Postcode; deliveryCity = $address.City
     }
-    if ($result.Country -cne $address.Country -or [bool]$result.Gap -eq [bool]$address.Country) {
-        throw "Wrong delivery-country fallback: $($result.Country) $($result.Gap)"
+    if ($result.Country -cne $address.Country -or $result.Separate -eq [bool]$address.Country) {
+        throw "Wrong delivery-country fallback: $($result.Country) $($result.Separate)"
     }
 }
 Write-Output "PASS: $($fixtures.Count) PASOE-shaped fixtures validate as UBL 2.1; amounts reconcile and a shifted line is rejected."
@@ -283,6 +306,10 @@ if ($SchematronDirectory) {
         $fixtures['bookkeeping-en16931-regression'] = $fixtures['private-invoice'].Replace('currencyID="EUR">121.00</cbc:PayableAmount>', 'currencyID="EUR">122.00</cbc:PayableAmount>')
         $bookkeepingReasons['bookkeeping-en16931-regression'] = $bookkeepingReasons['private-invoice']
         foreach ($name in $fixtures.Keys) {
+            if ($g3Labels[$name]) {
+                Write-Output "${name}: $($g3Labels[$name]). UBL 2.1 OK; EN 16931 / Peppol BIS niet getoetst."
+                continue
+            }
             $fixturePath = Join-Path $evidence "$name.xml"
             [IO.File]::WriteAllText($fixturePath, $fixtures[$name])
             $reason = $bookkeepingReasons[$name]

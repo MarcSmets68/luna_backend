@@ -1184,8 +1184,9 @@ originele factuurreferentie uit een vrije tekst of naburig nummer.
 Bij intracommunautaire levering gebruikt de XML uitsluitend de opgeslagen
 afleveringsdatum. Als straat, postcode en plaats van het afleveradres leeg
 zijn of overeenkomen met het factuuradres, gebruikt de XML het factuurland als
-afleverland. Bij een afwijkend afleveradres zonder opgeslagen afleverland meldt
-de pilot een G3-datatekort; de EN 16931-fout blijft fataal.
+afleverland. Een afwijkend afleveradres zonder opgeslagen afleverland of een
+zakelijke koper zonder btw-/ondernemingsnummer krijgt in de UBL-notitie het
+label **niet via Peppol verzendbaar (G3)** met documentnummer en reden.
 
 Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
 een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,
@@ -1208,9 +1209,11 @@ Documenten zonder elektronisch adres voor een particuliere koper (btw-regime
 5) of een factuurland zonder ondersteund schema worden met nummer en reden
 gemeld als **niet Peppol-geschikt (boekhouding-only)**. Ze moeten nog steeds
 foutloos door UBL 2.1 en EN 16931; daarop wordt geen Peppol BIS toegepast.
-Andere ontbrekende elektronische adressen blijven fatale Peppol-fouten. De
-pilot meldt het nummer en de ontbrekende bruikbare identificatie voor zakelijke kopers.
-De MarcTest-pilot vereist minstens één op Peppol BIS getoetst document.
+G3-documenten blijven in de ZIP en moeten voldoen aan UBL 2.1. De pilot en
+offline validator melden elk G3-document apart en toetsen het niet aan EN 16931
+of Peppol BIS. Alle verzendbare documenten moeten foutloos door beide controles;
+een aanwezig maar onbruikbaar btw-nummer is geen G3-vrijstelling. De pilot en
+offline ZIP-validatie vereisen minstens één op Peppol BIS getoetst document.
 Geef zo nodig een expliciete inclusieve testperiode met
 `-From yyyy-MM-dd -To yyyy-MM-dd` op; zonder die parameters gebruikt de pilot
 de maand van factuur 2280323.
@@ -1223,8 +1226,9 @@ Een bestaande download kan offline met dezelfde regels worden gevalideerd:
 ```
 
 Gebruik indien beschikbaar `-SnapshotPath <before.json>` met de bronsnapshot
-van dezelfde pilot om particuliere kopers te herkennen. Zonder snapshot wordt
-een ontbrekend adres bij een BE- of NL-koper niet als particulier beschouwd.
+van dezelfde pilot om particuliere kopers te herkennen en G3 te toetsen aan de
+stamgegevens. Bij een oudere ZIP zonder G3-label is bronevidence nodig om een
+uitsluiting vast te stellen.
 
 ### Factuur uit pakbon (3B)
 

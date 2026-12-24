@@ -255,22 +255,45 @@ function Get-BilltoboxBookkeepingReason($Doc, $Namespaces, $BuyerVatRegime) {
     }
 }
 
-function Get-BilltoboxEndpointGap($Doc, $Namespaces, $BuyerVatRegime) {
-    if ($Doc.SelectSingleNode('/*/cac:AccountingCustomerParty/cac:Party/cbc:EndpointID', $Namespaces)) { return }
-    if ($BuyerVatRegime -and $BuyerVatRegime -ne 5) { return 'G3: zakelijke koper zonder bruikbaar Peppol-identificatienummer.' }
-    return 'Geen bruikbaar Peppol-identificatienummer; btw-regime niet bevestigd.'
-}
-
 function Get-BilltoboxDeliveryCountry($Row) {
     foreach ($part in 'Street', 'Postcode', 'City') {
         $delivery = ([string]$Row."delivery$part").Trim()
         if ($delivery -and $delivery -ine ([string]$Row."billing$part").Trim()) {
-            return @{ Country = ''; Gap = 'G3: afwijkend afleveradres zonder opgeslagen afleverland.' }
+            return @{ Country = ''; Separate = $true }
         }
     }
     $country = ([string]$Row.billingCountry).Trim().ToUpperInvariant()
-    if (-not $country) { return @{ Country = ''; Gap = 'G3: geen opgeslagen land voor het afleveradres.' } }
-    return @{ Country = $country; Gap = '' }
+    return @{ Country = $country; Separate = $false }
+}
+
+function Get-BilltoboxG3Label($Doc, $Namespaces, $Row, [switch]$RequireExportLabel) {
+    $id = $Doc.SelectSingleNode('/*/cbc:ID', $Namespaces).InnerText
+    $prefix = "niet via Peppol verzendbaar (G3) - ${id}: "
+    $note = ([string]$Doc.SelectSingleNode('/*/cbc:Note', $Namespaces).InnerText -split '\r?\n', 2)[0]
+    $hasLabel = $note.StartsWith('niet via Peppol verzendbaar (G3)', [StringComparison]::Ordinal)
+    $reasons = if ($note.StartsWith($prefix, [StringComparison]::Ordinal)) { $note.Substring($prefix.Length) -split '; ' }
+    $buyer = '/*/cac:AccountingCustomerParty/cac:Party'
+    $expected = @()
+    $missingIdentifier = 'zakelijke koper zonder btw-/ondernemingsnummer'
+    if (-not $Doc.SelectSingleNode("$buyer/cbc:EndpointID | $buyer/cac:PartyTaxScheme | $buyer/cac:PartyLegalEntity/cbc:CompanyID", $Namespaces) -and
+        (($null -ne $Row.buyerVatRegime -and $Row.buyerVatRegime -ne 5) -or
+         ($null -eq $Row.buyerVatRegime -and $reasons -ccontains $missingIdentifier))) {
+        $expected += $missingIdentifier
+    }
+    $missingCountry = 'afwijkend afleveradres zonder opgeslagen afleverland'
+    if ($Doc.SelectSingleNode("/*/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory[cbc:ID='K']", $Namespaces) -and
+        -not $Doc.SelectSingleNode('/*/cac:Delivery/cac:DeliveryLocation/cac:Address/cac:Country/cbc:IdentificationCode', $Namespaces)) {
+        $hasAddressSnapshot = $null -ne $Row -and $null -ne $Row.PSObject.Properties['billingCountry']
+        if (($hasAddressSnapshot -and (Get-BilltoboxDeliveryCountry $Row).Separate) -or
+            (-not $hasAddressSnapshot -and $reasons -ccontains $missingCountry)) {
+            $expected += $missingCountry
+        }
+    }
+    $label = if ($expected.Count) { $prefix + ($expected -join '; ') }
+    if (($hasLabel -or ($RequireExportLabel -and $label)) -and $note -cne $label) {
+        throw "Incorrect G3 export label for $id."
+    }
+    return $label
 }
 
 function Test-BilltoboxSchematron([string]$InputPath, [string]$ReportDirectory, [string]$JavaExe,
@@ -344,6 +367,7 @@ function Assert-Export([string]$ZipPath, $Rows) {
     $invoiceCount = 0
     $creditCount = 0
     $bookkeepingCount = 0
+    $g3Count = 0
     $businessRuleFailures = @()
     try {
         foreach ($entry in $archive.Entries) {
@@ -384,11 +408,10 @@ function Assert-Export([string]$ZipPath, $Rows) {
             if ($row.buyerVatRegime -eq 4) {
                 $actualDeliveryDate = $doc.SelectSingleNode('/*/cac:Delivery/cbc:ActualDeliveryDate', $ns).InnerText
                 if ([string]$actualDeliveryDate -cne [string]$row.deliveryDate) { throw "Wrong actual delivery date for $id." }
-                if (-not $row.deliveryDate) { Write-Host "$($entry.Name): G3: geen opgeslagen afleveringsdatum." }
+                if (-not $row.deliveryDate) { Write-Host "$($entry.Name): geen opgeslagen afleveringsdatum." }
                 $delivery = Get-BilltoboxDeliveryCountry $row
                 $actualCountry = $doc.SelectSingleNode('/*/cac:Delivery/cac:DeliveryLocation/cac:Address/cac:Country/cbc:IdentificationCode', $ns).InnerText
                 if ([string]$actualCountry -cne $delivery.Country) { throw "Wrong actual delivery country for $id." }
-                if ($delivery.Gap) { Write-Host "$($entry.Name): $($delivery.Gap)" }
             }
             $pdf = $doc.SelectSingleNode('/*/cac:AdditionalDocumentReference/cac:Attachment/cbc:EmbeddedDocumentBinaryObject', $ns)
             if (-not $pdf -or $pdf.mimeCode -cne 'application/pdf' -or
@@ -397,15 +420,19 @@ function Assert-Export([string]$ZipPath, $Rows) {
             }
             $xmlPath = Join-Path $schematronEvidence $entry.Name
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $xmlPath)
+            if ($row.invoice) { $invoiceCount++ } else { $creditCount++ }
+            $g3 = Get-BilltoboxG3Label $doc $ns $row -RequireExportLabel
+            if ($g3) {
+                $g3Count++
+                Write-Host "$g3. UBL 2.1 OK; EN 16931 / Peppol BIS niet getoetst."
+                continue
+            }
             $reason = Get-BilltoboxBookkeepingReason $doc $ns $row.buyerVatRegime
             $rules = 'EN 16931 / Peppol BIS'
             if ($reason) {
                 $bookkeepingCount++
                 $rules = 'EN 16931'
                 Write-Host "$($entry.Name): niet Peppol-geschikt (boekhouding-only) - $reason. Peppol BIS niet getoetst."
-            } else {
-                $gap = Get-BilltoboxEndpointGap $doc $ns $row.buyerVatRegime
-                if ($gap) { Write-Host "$($entry.Name): $gap" }
             }
             $findings = @(Test-BilltoboxSchematron $xmlPath $schematronEvidence $JavaPath $saxonJar $stylesheets $reason 3>&1)
             $fatal = @($findings | Where-Object { $_ -is [string] })
@@ -413,13 +440,12 @@ function Assert-Export([string]$ZipPath, $Rows) {
             foreach ($warning in $warnings) { Write-Warning $warning.Message }
             Write-Host "$($entry.Name): $($fatal.Count) fatal, $($warnings.Count) warnings ($rules)."
             $businessRuleFailures += $fatal
-            if ($row.invoice) { $invoiceCount++ } else { $creditCount++ }
         }
     } finally { $archive.Dispose() }
     if ($reference.Count -gt 0) { throw "ZIP is missing $($reference.Count) documents." }
     Write-Host "UBL 2.1 schema, PDF and factuur totals OK: $invoiceCount invoices, $creditCount credit notes."
-    $peppolCount = $invoiceCount + $creditCount - $bookkeepingCount
-    Write-Host "Validation scope: $peppolCount documents tested against Peppol BIS; $bookkeepingCount bookkeeping-only (UBL 2.1 / EN 16931)."
+    $peppolCount = $invoiceCount + $creditCount - $bookkeepingCount - $g3Count
+    Write-Host "Validation scope: $peppolCount documents tested against Peppol BIS; $bookkeepingCount bookkeeping-only (UBL 2.1 / EN 16931); $g3Count G3 (UBL 2.1)."
     if ($peppolCount -eq 0) { $businessRuleFailures += 'No Peppol-eligible document was validated.' }
     return $businessRuleFailures
 }
@@ -479,7 +505,7 @@ try {
     if ($businessRuleFailures.Count) {
         throw ("EN 16931 / Peppol BIS Schematron failures:`n" + ($businessRuleFailures -join "`n"))
     }
-    Write-Host "EN 16931: no fatal assertions for all documents; Peppol BIS: no fatal assertions for eligible documents (SVRL: $schematronEvidence)."
+    Write-Host "EN 16931: no fatal assertions outside G3; Peppol BIS: no fatal assertions for sendable documents (SVRL: $schematronEvidence)."
 } catch {
     Write-PilotFailure $_
     throw
