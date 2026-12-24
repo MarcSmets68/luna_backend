@@ -59,6 +59,10 @@ CLASS Luna.BusinessLogic.AuthBE:
 
     END METHOD.
 
+    METHOD PUBLIC STATIC LOGICAL IsAdminNiveau(INPUT piNiveau AS INTEGER):
+        RETURN piNiveau NE ? AND (piNiveau EQ 1 OR piNiveau EQ 2).
+    END METHOD.
+
     /* Central "iedereen admin" override point (ontwerp paragraaf 3) -
        called by both Login() and ValidateToken() so a flag toggle applies
        to brand-new logins and to every already-open sessions next
@@ -66,7 +70,7 @@ CLASS Luna.BusinessLogic.AuthBE:
     METHOD PRIVATE INTEGER GetEffectiveNiveau( INPUT piNiveau AS INTEGER ):
 
         IF IsEveryoneAdminActive() THEN
-            RETURN 9.
+            RETURN 1.
 
         RETURN piNiveau.
 

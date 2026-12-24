@@ -3,6 +3,7 @@ USING Progress.Lang.SysError.
 USING Progress.Json.JsonError.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
+USING Luna.BusinessLogic.AuthBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -33,7 +34,7 @@ CLASS Luna.BusinessLogic.LeveranciersprijslijstBE:
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         oResult = NEW JsonObject().
         oResult:Add("writesEnabled":u, IsWritesEnabled()).
-        oResult:Add("canCommit":u, piNiveau NE ? AND piNiveau GE 9).
+        oResult:Add("canCommit":u, AuthBE:IsAdminNiveau(piNiveau)).
         RETURN oResult.
     END METHOD.
 
@@ -572,7 +573,7 @@ CLASS Luna.BusinessLogic.LeveranciersprijslijstBE:
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
 
-        IF plCommit AND (NOT IsWritesEnabled() OR piNiveau EQ ? OR piNiveau LT 9) THEN
+        IF plCommit AND (NOT IsWritesEnabled() OR NOT AuthBE:IsAdminNiveau(piNiveau)) THEN
             UNDO, THROW NEW AppError("Importschrijven staat uit of u heeft geen rechten.":u, 403).
 
         ASSIGN iLevnr = poBody:GetInteger("levnr":u)
