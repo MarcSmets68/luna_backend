@@ -156,6 +156,7 @@ FOR EACH factuur NO-LOCK WHERE factuur.datum GE dFrom AND factuur.datum LE dTo
     oRow:Add("prepaid", factuur.voorschot).
     oRow:Add("payable", factuur.totaal).
     oRow:Add("buyerVatRegime", factuur.btw-reg).
+    oRow:Add("deliveryDate", ISO-DATE(factuur.aflevdat)).
     oRow:Add("invoiceAccounting", factuur.boekhouding).
     oRow:Add("customerAccounting", IF AVAILABLE bKlant THEN bKlant.boekhouding ELSE ?).
     oRows:Add(oRow).
@@ -353,6 +354,11 @@ function Assert-Export([string]$ZipPath, $Rows) {
                 $doc.SelectSingleNode('/*/cbc:UBLVersionID', $ns).InnerText -cne '2.1' -or
                 $currency -cne $row.currency.Trim().ToUpperInvariant()) { throw "Wrong document identifiers for $id." }
             Assert-Amounts $doc $ns $currency $kind $row
+            if ($row.buyerVatRegime -eq 4) {
+                $actualDeliveryDate = $doc.SelectSingleNode('/*/cac:Delivery/cbc:ActualDeliveryDate', $ns).InnerText
+                if ([string]$actualDeliveryDate -cne [string]$row.deliveryDate) { throw "Wrong actual delivery date for $id." }
+                if (-not $row.deliveryDate) { Write-Host "$($entry.Name): geen opgeslagen afleveringsdatum." }
+            }
             $pdf = $doc.SelectSingleNode('/*/cac:AdditionalDocumentReference/cac:Attachment/cbc:EmbeddedDocumentBinaryObject', $ns)
             if (-not $pdf -or $pdf.mimeCode -cne 'application/pdf' -or
                 [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($pdf.InnerText), 0, 5) -cne '%PDF-') {

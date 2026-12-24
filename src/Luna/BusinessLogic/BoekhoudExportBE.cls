@@ -272,6 +272,11 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         Party("cac:AccountingSupplierParty":u, pcSellerName, "", pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat, TRUE).
         Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.naam1, bFac.adres, bFac.postnr, bFac.stad, bFac.land,
               bFac.btw-nr, bFac.btw-reg NE 5).
+        IF bFac.btw-reg EQ 4 AND bFac.aflevdat NE ? THEN DO:
+            hXml:START-ELEMENT("cac:Delivery":u).
+            TextValue("cbc:ActualDeliveryDate":u, ISO-DATE(bFac.aflevdat)).
+            hXml:END-ELEMENT("cac:Delivery":u).
+        END.
         hXml:START-ELEMENT("cac:TaxTotal":u).
         Amount("cbc:TaxAmount":u, bFac.tot-btw).
         DO i = 1 TO iCount:

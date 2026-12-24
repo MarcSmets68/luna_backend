@@ -1181,6 +1181,9 @@ ontbreekt, wordt het klantnummer als `BuyerReference` gebruikt.
 
 De export raadt geen gestructureerde mededeling uit het factuurnummer of
 originele factuurreferentie uit een vrije tekst of naburig nummer.
+Bij intracommunautaire levering gebruikt de XML de opgeslagen afleveringsdatum
+als die bekend is. Het factuurland of het btw-land vervangt het afleverland
+niet. Zonder betrouwbaar afleverland blijft de factuur voor EN 16931 geblokkeerd.
 
 Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
 een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,

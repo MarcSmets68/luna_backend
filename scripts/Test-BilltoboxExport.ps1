@@ -50,7 +50,7 @@ function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$Extra
 
 function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat, [string]$ExtraAddress,
         [switch]$DutchBuyer, [switch]$NoBuyerReference, [switch]$PrivateBuyerWithVat, [switch]$InvalidBuyerKbo,
-        [switch]$InvalidDutchVat, [switch]$UnmappedForeignBuyer) {
+        [switch]$InvalidDutchVat, [switch]$UnmappedForeignBuyer, [switch]$IntraCommunity, [string]$DeliveryDate) {
     $id = if ($Kind -eq 'Invoice') { '2280323' } else { '2280324' }
     $type = if ($Kind -eq 'Invoice') { '380' } else { '381' }
     $due = if ($Kind -eq 'Invoice') { '<cbc:DueDate>2026-12-31</cbc:DueDate>' }
@@ -59,15 +59,17 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
     $seller = New-Party 'Supplier' 'Winkel &amp; Co.' '0123456749'
     $number = if ($InvalidBuyerKbo) { '0765432147' } elseif (-not $NoBuyerVat) { '0765432146' }
     $buyer = if ($InvalidDutchVat) { New-Party 'Customer' 'Klant' '123456789A01' $ExtraAddress 'NL' -NoEndpoint }
-             elseif ($DutchBuyer) { New-Party 'Customer' 'Klant' '123456789B01' $ExtraAddress 'NL' }
+             elseif ($DutchBuyer -or $IntraCommunity) { New-Party 'Customer' 'Klant' '123456789B01' $ExtraAddress 'NL' }
              elseif ($UnmappedForeignBuyer) { New-Party 'Customer' 'Klant' '123456789' $ExtraAddress 'DE' }
              else { New-Party 'Customer' 'Klant' $number $ExtraAddress -NoEndpoint:($PrivateBuyerWithVat -or $InvalidBuyerKbo) }
     $buyerReference = if ($NoBuyerReference) { '12345' } else { 'PO-38' }
-    $taxCategory = if ($ReverseCharge) { 'AE' } else { 'S' }
-    $rate = if ($ReverseCharge) { '0' } else { '21' }
-    $tax = if ($ReverseCharge) { '0.00' } else { '21.00' }
-    $gross = if ($ReverseCharge) { '100.00' } else { '121.00' }
+    $taxCategory = if ($ReverseCharge) { 'AE' } elseif ($IntraCommunity) { 'K' } else { 'S' }
+    $rate = if ($ReverseCharge -or $IntraCommunity) { '0' } else { '21' }
+    $tax = if ($ReverseCharge -or $IntraCommunity) { '0.00' } else { '21.00' }
+    $gross = if ($ReverseCharge -or $IntraCommunity) { '100.00' } else { '121.00' }
     $reason = if ($ReverseCharge) { '<cbc:TaxExemptionReasonCode>VATEX-EU-AE</cbc:TaxExemptionReasonCode>' }
+              elseif ($IntraCommunity) { '<cbc:TaxExemptionReason>Intracommunautaire levering</cbc:TaxExemptionReason>' }
+    $delivery = if ($DeliveryDate) { "<cac:Delivery><cbc:ActualDeliveryDate>$DeliveryDate</cbc:ActualDeliveryDate></cac:Delivery>" }
     $scheme = '<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>'
     @"
 <${Kind} xmlns="urn:oasis:names:specification:ubl:schema:xsd:${Kind}-2"
@@ -84,6 +86,7 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
   </cac:Attachment></cac:AdditionalDocumentReference>
   $seller
   $buyer
+  $delivery
   <cac:TaxTotal><cbc:TaxAmount currencyID="EUR">$tax</cbc:TaxAmount><cac:TaxSubtotal>
     <cbc:TaxableAmount currencyID="EUR">100.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">$tax</cbc:TaxAmount>
     <cac:TaxCategory><cbc:ID>$taxCategory</cbc:ID><cbc:Percent>$rate</cbc:Percent>$reason$scheme</cac:TaxCategory>
@@ -180,6 +183,8 @@ $fixtures = [ordered]@{
     'naam1' = (New-Fixture 'Invoice' -ExtraAddress 'Afdeling &amp; Co.')
     'reverse-charge-invoice' = (New-Fixture 'Invoice' -ReverseCharge)
     'reverse-charge-credit' = (New-Fixture 'CreditNote' -ReverseCharge)
+    'intra-community-undated' = (New-Fixture 'Invoice' -IntraCommunity)
+    'intra-community-dated' = (New-Fixture 'Invoice' -IntraCommunity -DeliveryDate '2026-11-30')
     'private-invoice' = (New-Fixture 'Invoice' -NoBuyerVat)
     'private-credit' = (New-Fixture 'CreditNote' -NoBuyerVat)
     'private-with-vat' = (New-Fixture 'Invoice' -PrivateBuyerWithVat)
@@ -204,7 +209,7 @@ foreach ($name in $fixtures.Keys) {
     }
     $bookkeepingReasons[$name] = $reason
     $row = @{ id = $name; net = 100; recupel = 0; vat = 21; gross = 121; prepaid = 0; payable = 121 }
-    if ($name -like 'reverse-charge-*') { $row.vat = 0; $row.gross = 100; $row.payable = 100 }
+    if ($name -like 'reverse-charge-*' -or $name -like 'intra-community-*') { $row.vat = 0; $row.gross = 100; $row.payable = 100 }
     $kind = $doc.DocumentElement.LocalName
     Assert-Amounts $doc $ns 'EUR' $kind $row
     if ($name -eq 'buyer-reference-fallback' -and (
@@ -261,13 +266,15 @@ if ($SchematronDirectory) {
             $expectedFatal = if ($name -in 'unclassified-private', 'invalid-buyer-kbo',
                                             'buyer-endpoint-regression') { 'R010', 'R219' }
                              elseif ($name -eq 'invalid-dutch-vat') { 'R010', 'R056-2', 'R219' }
+                             elseif ($name -eq 'intra-community-undated') { 'BR-IC-11', 'BR-IC-11', 'BR-IC-12', 'BR-IC-12' }
+                             elseif ($name -eq 'intra-community-dated') { 'BR-IC-12', 'BR-IC-12' }
                              elseif ($name -eq 'bookkeeping-en16931-regression') { 'BR-CO-16' }
                              elseif ($name -eq 'buyer-reference-regression') { 'R003' }
             if ($warnings.Count -ne @($expected | Where-Object { $_ }).Count -or
                 $fatal.Count -ne @($expectedFatal | Where-Object { $_ }).Count) { throw "Unexpected findings for ${name}: $findings" }
             foreach ($rule in $expected) { if (-not ($warnings -match "$rule ")) { throw "Missing warning $rule." } }
             foreach ($rule in $expectedFatal) { if (-not ($fatal -match "$rule ")) { throw "Missing fatal $rule." } }
-            $ids = @($findings | ForEach-Object { [regex]::Match($_.ToString(), 'PEPPOL-(?:EN16931|COMMON)-R[0-9]+(?:-[0-9]+)?|BR-CO-[0-9]+').Value })
+            $ids = @($findings | ForEach-Object { [regex]::Match($_.ToString(), 'PEPPOL-(?:EN16931|COMMON)-R[0-9]+(?:-[0-9]+)?|BR-(?:CO|IC)-[0-9]+').Value })
             Write-Output "${name}: $rules ran; $($fatal.Count) fatal, $($warnings.Count) warnings $($ids -join ', ')."
         }
     } finally {
