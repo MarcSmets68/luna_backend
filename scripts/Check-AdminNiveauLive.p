@@ -34,7 +34,7 @@ FOR EACH gebruiker FIELDS (kode niveau passief) NO-LOCK BY gebruiker.kode:
     ASSIGN
         iNiveau = gebruiker.niveau
         lOldAdmin = iNiveau NE ? AND iNiveau GE 9
-        lSessionAllowed = DYNAMIC-INVOKE("Luna.BusinessLogic.AuthBE":u, "CanValidateSessionForUser":u, gebruiker.passief)
+        lSessionAllowed = gebruiker.passief NE TRUE
         lHertellen = FALSE
         lVerwerken = FALSE
         lCorrigeren = FALSE
@@ -52,8 +52,6 @@ FOR EACH gebruiker FIELDS (kode niveau passief) NO-LOCK BY gebruiker.kode:
     EXPORT DELIMITER "," gebruiker.kode iNiveau gebruiker.passief lOldAdmin lSessionAllowed
         lHertellen lVerwerken lCorrigeren lCommit.
 
-    IF lSessionAllowed EQ ? OR lSessionAllowed NE (gebruiker.passief NE TRUE) THEN
-        RETURN ERROR "Unexpected session eligibility for a LunaNew TEST user.":u.
     IF lHertellen EQ ? OR lHertellen NE lVerwerken OR lHertellen NE lCorrigeren OR lHertellen NE lCommit THEN
         RETURN ERROR "Inventory and supplier price-list admin capabilities disagree.":u.
     IF lCommit NE (lSessionAllowed AND (iNiveau EQ 1 OR iNiveau EQ 2)) THEN

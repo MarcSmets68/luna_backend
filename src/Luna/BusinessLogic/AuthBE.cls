@@ -63,10 +63,6 @@ CLASS Luna.BusinessLogic.AuthBE:
         RETURN piNiveau NE ? AND (piNiveau EQ 1 OR piNiveau EQ 2).
     END METHOD.
 
-    METHOD PUBLIC STATIC LOGICAL CanValidateSessionForUser(INPUT plPassief AS LOGICAL):
-        RETURN plPassief NE TRUE.
-    END METHOD.
-
     /* Central "iedereen admin" override point (ontwerp paragraaf 3) -
        called by both Login() and ValidateToken() so a flag toggle applies
        to brand-new logins and to every already-open sessions next
@@ -275,8 +271,7 @@ CLASS Luna.BusinessLogic.AuthBE:
 
         IF NOT AVAILABLE gebruiker THEN
             RETURN FALSE.
-        IF NOT CanValidateSessionForUser(gebruiker.passief) THEN
-            RETURN FALSE.
+        IF gebruiker.passief EQ TRUE THEN RETURN FALSE.
 
         ASSIGN
             pcKode   = gebruiker.kode
