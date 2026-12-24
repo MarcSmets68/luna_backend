@@ -246,9 +246,9 @@ function Find-SchematronJava {
 }
 
 function Get-BilltoboxBookkeepingReason($Doc, $Namespaces, $BuyerVatRegime) {
+    if ($BuyerVatRegime -eq 5) { return 'Particuliere koper (btw-regime 5)' }
     $buyer = '/*/cac:AccountingCustomerParty/cac:Party'
     if ($Doc.SelectSingleNode("$buyer/cbc:EndpointID", $Namespaces)) { return }
-    if ($BuyerVatRegime -eq 5) { return 'Particuliere koper (btw-regime 5)' }
     $country = ([string]$Doc.SelectSingleNode("$buyer/cac:PostalAddress/cac:Country/cbc:IdentificationCode", $Namespaces).InnerText).Trim()
     if ($country -cmatch '^[A-Z]{2}$' -and $country -cnotin 'BE', 'NL') {
         return "Geen Peppol-endpointschema in Luna voor factuurland $country"

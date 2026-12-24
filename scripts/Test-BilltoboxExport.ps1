@@ -210,6 +210,7 @@ $fixtures = [ordered]@{
     'private-invoice' = (New-Fixture 'Invoice' -NoBuyerVat)
     'private-credit' = (New-Fixture 'CreditNote' -NoBuyerVat)
     'private-with-vat' = (New-Fixture 'Invoice' -PrivateBuyerWithVat)
+    'private-with-legacy-endpoint' = (New-Fixture 'Invoice')
     'invalid-buyer-kbo' = (New-Fixture 'Invoice' -InvalidBuyerKbo)
     'dutch-buyer' = (New-Fixture 'Invoice' -DutchBuyer)
     'invalid-dutch-vat' = (New-Fixture 'Invoice' -InvalidDutchVat)
