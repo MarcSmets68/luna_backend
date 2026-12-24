@@ -22,7 +22,8 @@ if ($first -lt 0 -or $last -lt $first) { throw 'Pilot schema loader not found.' 
 . ([scriptblock]::Create($schema[$first..$last] -join "`n"))
 foreach ($function in $ast.EndBlock.Statements | Where-Object {
     $_ -is [Management.Automation.Language.FunctionDefinitionAst] -and
-        $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Get-BilltoboxBookkeepingReason', 'Test-BilltoboxSchematron'
+        $_.Name -in 'Read-Amount', 'Assert-Amounts', 'Get-BilltoboxBookkeepingReason',
+            'Get-BilltoboxEndpointGap', 'Get-BilltoboxDeliveryCountry', 'Test-BilltoboxSchematron'
 }) {
     . ([scriptblock]::Create($function.Extent.Text))
 }
@@ -50,7 +51,8 @@ function New-Party([string]$Role, [string]$Name, [string]$Number, [string]$Extra
 
 function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat, [string]$ExtraAddress,
         [switch]$DutchBuyer, [switch]$NoBuyerReference, [switch]$PrivateBuyerWithVat, [switch]$InvalidBuyerKbo,
-        [switch]$InvalidDutchVat, [switch]$UnmappedForeignBuyer, [switch]$IntraCommunity, [string]$DeliveryDate) {
+        [switch]$InvalidDutchVat, [switch]$UnmappedForeignBuyer, [switch]$IntraCommunity,
+        [string]$DeliveryDate, [string]$DeliveryCountry) {
     $id = if ($Kind -eq 'Invoice') { '2280323' } else { '2280324' }
     $type = if ($Kind -eq 'Invoice') { '380' } else { '381' }
     $due = if ($Kind -eq 'Invoice') { '<cbc:DueDate>2026-12-31</cbc:DueDate>' }
@@ -69,7 +71,13 @@ function New-Fixture([string]$Kind, [switch]$ReverseCharge, [switch]$NoBuyerVat,
     $gross = if ($ReverseCharge -or $IntraCommunity) { '100.00' } else { '121.00' }
     $reason = if ($ReverseCharge) { '<cbc:TaxExemptionReasonCode>VATEX-EU-AE</cbc:TaxExemptionReasonCode>' }
               elseif ($IntraCommunity) { '<cbc:TaxExemptionReason>Intracommunautaire levering</cbc:TaxExemptionReason>' }
-    $delivery = if ($DeliveryDate) { "<cac:Delivery><cbc:ActualDeliveryDate>$DeliveryDate</cbc:ActualDeliveryDate></cac:Delivery>" }
+    $delivery = if ($DeliveryDate -or $DeliveryCountry) {
+        $date = if ($DeliveryDate) { "<cbc:ActualDeliveryDate>$DeliveryDate</cbc:ActualDeliveryDate>" }
+        $location = if ($DeliveryCountry) {
+            "<cac:DeliveryLocation><cac:Address><cac:Country><cbc:IdentificationCode>$DeliveryCountry</cbc:IdentificationCode></cac:Country></cac:Address></cac:DeliveryLocation>"
+        }
+        "<cac:Delivery>$date$location</cac:Delivery>"
+    }
     $scheme = '<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>'
     @"
 <${Kind} xmlns="urn:oasis:names:specification:ubl:schema:xsd:${Kind}-2"
@@ -161,7 +169,11 @@ if ($ZipPath) {
                 $bookkeepingCount++
                 $rules = 'EN 16931'
                 Write-Output "$($entry.Name): niet Peppol-geschikt (boekhouding-only) - $reason. Peppol BIS niet getoetst."
-            } else { $peppolCount++ }
+            } else {
+                $peppolCount++
+                $gap = Get-BilltoboxEndpointGap $doc $ns $source[$id].buyerVatRegime
+                if ($gap) { Write-Output "$($entry.Name): $gap" }
+            }
             $findings = @(Test-BilltoboxSchematron $xmlPath $evidence $JavaPath $saxon $stylesheets $reason 3>&1)
             $fatal = @($findings | Where-Object { $_ -is [string] })
             $warnings = @($findings | Where-Object { $_ -is [Management.Automation.WarningRecord] })
@@ -185,6 +197,8 @@ $fixtures = [ordered]@{
     'reverse-charge-credit' = (New-Fixture 'CreditNote' -ReverseCharge)
     'intra-community-undated' = (New-Fixture 'Invoice' -IntraCommunity)
     'intra-community-dated' = (New-Fixture 'Invoice' -IntraCommunity -DeliveryDate '2026-11-30')
+    'intra-community-billing-delivery' = (New-Fixture 'Invoice' -IntraCommunity -DeliveryCountry 'NL' -DeliveryDate '2026-11-30')
+    'intra-community-billing-delivery-undated' = (New-Fixture 'Invoice' -IntraCommunity -DeliveryCountry 'NL')
     'private-invoice' = (New-Fixture 'Invoice' -NoBuyerVat)
     'private-credit' = (New-Fixture 'CreditNote' -NoBuyerVat)
     'private-with-vat' = (New-Fixture 'Invoice' -PrivateBuyerWithVat)
@@ -208,6 +222,11 @@ foreach ($name in $fixtures.Keys) {
         throw "Unexpected bookkeeping-only classification for ${name}: $reason"
     }
     $bookkeepingReasons[$name] = $reason
+    if ($name -in 'private-invoice', 'invalid-buyer-kbo') {
+        $buyerVatRegime = if ($name -eq 'private-invoice') { 5 } else { 1 }
+        $gap = if (-not $reason) { Get-BilltoboxEndpointGap $doc $ns $buyerVatRegime }
+        if ([bool]($gap -like 'G3:*') -ne ($buyerVatRegime -eq 1)) { throw "Wrong endpoint reporting for $name." }
+    }
     $row = @{ id = $name; net = 100; recupel = 0; vat = 21; gross = 121; prepaid = 0; payable = 121 }
     if ($name -like 'reverse-charge-*' -or $name -like 'intra-community-*') { $row.vat = 0; $row.gross = 100; $row.payable = 100 }
     $kind = $doc.DocumentElement.LocalName
@@ -239,6 +258,19 @@ foreach ($name in $fixtures.Keys) {
         if ($_.Exception.Message -ne "VAT bases do not match line amounts for $name.") { throw }
     }
 }
+foreach ($address in @(
+    @{ Country = 'NL' },
+    @{ Country = 'NL'; Street = ' Main Street '; Postcode = '1234 AB'; City = 'Amsterdam' },
+    @{ Country = ''; Street = 'Other Street'; Postcode = '1234 AB'; City = 'Amsterdam' }
+)) {
+    $result = Get-BilltoboxDeliveryCountry @{
+        billingStreet = 'Main Street'; billingPostcode = '1234 AB'; billingCity = 'Amsterdam'; billingCountry = 'nl'
+        deliveryStreet = $address.Street; deliveryPostcode = $address.Postcode; deliveryCity = $address.City
+    }
+    if ($result.Country -cne $address.Country -or [bool]$result.Gap -eq [bool]$address.Country) {
+        throw "Wrong delivery-country fallback: $($result.Country) $($result.Gap)"
+    }
+}
 Write-Output "PASS: $($fixtures.Count) PASOE-shaped fixtures validate as UBL 2.1; amounts reconcile and a shifted line is rejected."
 
 if ($SchematronDirectory) {
@@ -268,6 +300,7 @@ if ($SchematronDirectory) {
                              elseif ($name -eq 'invalid-dutch-vat') { 'R010', 'R056-2', 'R219' }
                              elseif ($name -eq 'intra-community-undated') { 'BR-IC-11', 'BR-IC-11', 'BR-IC-12', 'BR-IC-12' }
                              elseif ($name -eq 'intra-community-dated') { 'BR-IC-12', 'BR-IC-12' }
+                             elseif ($name -eq 'intra-community-billing-delivery-undated') { 'BR-IC-11', 'BR-IC-11' }
                              elseif ($name -eq 'bookkeeping-en16931-regression') { 'BR-CO-16' }
                              elseif ($name -eq 'buyer-reference-regression') { 'R003' }
             if ($warnings.Count -ne @($expected | Where-Object { $_ }).Count -or

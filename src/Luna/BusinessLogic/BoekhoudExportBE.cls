@@ -193,6 +193,34 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
                 + cConflicts, 409).
     END METHOD.
 
+    METHOD PRIVATE LOGICAL MatchesBillingAddressPart(INPUT pcDelivery AS CHARACTER, INPUT pcBilling AS CHARACTER):
+        RETURN pcDelivery EQ ? OR TRIM(pcDelivery) EQ "" OR TRIM(pcDelivery) EQ TRIM(pcBilling).
+    END METHOD.
+
+    METHOD PRIVATE VOID WriteDelivery(BUFFER bFac FOR factuur):
+        DEFINE VARIABLE cCountry AS CHARACTER NO-UNDO.
+
+        IF MatchesBillingAddressPart(bFac.ladres, bFac.adres)
+            AND MatchesBillingAddressPart(bFac.lpostnr, bFac.postnr)
+            AND MatchesBillingAddressPart(bFac.lstad, bFac.stad)
+            AND bFac.land NE ? THEN
+            cCountry = CAPS(TRIM(bFac.land)).
+
+        IF bFac.aflevdat EQ ? AND cCountry EQ "" THEN RETURN.
+        hXml:START-ELEMENT("cac:Delivery":u).
+        IF bFac.aflevdat NE ? THEN TextValue("cbc:ActualDeliveryDate":u, ISO-DATE(bFac.aflevdat)).
+        IF cCountry NE "" THEN DO:
+            hXml:START-ELEMENT("cac:DeliveryLocation":u).
+            hXml:START-ELEMENT("cac:Address":u).
+            hXml:START-ELEMENT("cac:Country":u).
+            TextValue("cbc:IdentificationCode":u, cCountry).
+            hXml:END-ELEMENT("cac:Country":u).
+            hXml:END-ELEMENT("cac:Address":u).
+            hXml:END-ELEMENT("cac:DeliveryLocation":u).
+        END.
+        hXml:END-ELEMENT("cac:Delivery":u).
+    END METHOD.
+
     METHOD PRIVATE VOID Render(BUFFER bFac FOR factuur, INPUT pcSellerName AS CHARACTER,
             INPUT pcSellerStreet AS CHARACTER, INPUT pcSellerPostcode AS CHARACTER,
             INPUT pcSellerCity AS CHARACTER, INPUT pcSellerVat AS CHARACTER,
@@ -272,11 +300,7 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         Party("cac:AccountingSupplierParty":u, pcSellerName, "", pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat, TRUE).
         Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.naam1, bFac.adres, bFac.postnr, bFac.stad, bFac.land,
               bFac.btw-nr, bFac.btw-reg NE 5).
-        IF bFac.btw-reg EQ 4 AND bFac.aflevdat NE ? THEN DO:
-            hXml:START-ELEMENT("cac:Delivery":u).
-            TextValue("cbc:ActualDeliveryDate":u, ISO-DATE(bFac.aflevdat)).
-            hXml:END-ELEMENT("cac:Delivery":u).
-        END.
+        IF bFac.btw-reg EQ 4 THEN WriteDelivery(BUFFER bFac).
         hXml:START-ELEMENT("cac:TaxTotal":u).
         Amount("cbc:TaxAmount":u, bFac.tot-btw).
         DO i = 1 TO iCount:

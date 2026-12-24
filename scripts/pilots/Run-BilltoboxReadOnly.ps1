@@ -156,7 +156,16 @@ FOR EACH factuur NO-LOCK WHERE factuur.datum GE dFrom AND factuur.datum LE dTo
     oRow:Add("prepaid", factuur.voorschot).
     oRow:Add("payable", factuur.totaal).
     oRow:Add("buyerVatRegime", factuur.btw-reg).
-    oRow:Add("deliveryDate", ISO-DATE(factuur.aflevdat)).
+    IF factuur.btw-reg EQ 4 THEN DO:
+        oRow:Add("deliveryDate", IF factuur.aflevdat EQ ? THEN "" ELSE ISO-DATE(factuur.aflevdat)).
+        oRow:Add("deliveryStreet", factuur.ladres).
+        oRow:Add("deliveryPostcode", factuur.lpostnr).
+        oRow:Add("deliveryCity", factuur.lstad).
+        oRow:Add("billingStreet", factuur.adres).
+        oRow:Add("billingPostcode", factuur.postnr).
+        oRow:Add("billingCity", factuur.stad).
+        oRow:Add("billingCountry", factuur.land).
+    END.
     oRow:Add("invoiceAccounting", factuur.boekhouding).
     oRow:Add("customerAccounting", IF AVAILABLE bKlant THEN bKlant.boekhouding ELSE ?).
     oRows:Add(oRow).
@@ -244,6 +253,24 @@ function Get-BilltoboxBookkeepingReason($Doc, $Namespaces, $BuyerVatRegime) {
     if ($country -cmatch '^[A-Z]{2}$' -and $country -cnotin 'BE', 'NL') {
         return "Geen Peppol-endpointschema in Luna voor factuurland $country"
     }
+}
+
+function Get-BilltoboxEndpointGap($Doc, $Namespaces, $BuyerVatRegime) {
+    if ($Doc.SelectSingleNode('/*/cac:AccountingCustomerParty/cac:Party/cbc:EndpointID', $Namespaces)) { return }
+    if ($BuyerVatRegime -and $BuyerVatRegime -ne 5) { return 'G3: zakelijke koper zonder bruikbaar Peppol-identificatienummer.' }
+    return 'Geen bruikbaar Peppol-identificatienummer; btw-regime niet bevestigd.'
+}
+
+function Get-BilltoboxDeliveryCountry($Row) {
+    foreach ($part in 'Street', 'Postcode', 'City') {
+        $delivery = ([string]$Row."delivery$part").Trim()
+        if ($delivery -and $delivery -ine ([string]$Row."billing$part").Trim()) {
+            return @{ Country = ''; Gap = 'G3: afwijkend afleveradres zonder opgeslagen afleverland.' }
+        }
+    }
+    $country = ([string]$Row.billingCountry).Trim().ToUpperInvariant()
+    if (-not $country) { return @{ Country = ''; Gap = 'G3: geen opgeslagen land voor het afleveradres.' } }
+    return @{ Country = $country; Gap = '' }
 }
 
 function Test-BilltoboxSchematron([string]$InputPath, [string]$ReportDirectory, [string]$JavaExe,
@@ -357,7 +384,11 @@ function Assert-Export([string]$ZipPath, $Rows) {
             if ($row.buyerVatRegime -eq 4) {
                 $actualDeliveryDate = $doc.SelectSingleNode('/*/cac:Delivery/cbc:ActualDeliveryDate', $ns).InnerText
                 if ([string]$actualDeliveryDate -cne [string]$row.deliveryDate) { throw "Wrong actual delivery date for $id." }
-                if (-not $row.deliveryDate) { Write-Host "$($entry.Name): geen opgeslagen afleveringsdatum." }
+                if (-not $row.deliveryDate) { Write-Host "$($entry.Name): G3: geen opgeslagen afleveringsdatum." }
+                $delivery = Get-BilltoboxDeliveryCountry $row
+                $actualCountry = $doc.SelectSingleNode('/*/cac:Delivery/cac:DeliveryLocation/cac:Address/cac:Country/cbc:IdentificationCode', $ns).InnerText
+                if ([string]$actualCountry -cne $delivery.Country) { throw "Wrong actual delivery country for $id." }
+                if ($delivery.Gap) { Write-Host "$($entry.Name): $($delivery.Gap)" }
             }
             $pdf = $doc.SelectSingleNode('/*/cac:AdditionalDocumentReference/cac:Attachment/cbc:EmbeddedDocumentBinaryObject', $ns)
             if (-not $pdf -or $pdf.mimeCode -cne 'application/pdf' -or
@@ -372,6 +403,9 @@ function Assert-Export([string]$ZipPath, $Rows) {
                 $bookkeepingCount++
                 $rules = 'EN 16931'
                 Write-Host "$($entry.Name): niet Peppol-geschikt (boekhouding-only) - $reason. Peppol BIS niet getoetst."
+            } else {
+                $gap = Get-BilltoboxEndpointGap $doc $ns $row.buyerVatRegime
+                if ($gap) { Write-Host "$($entry.Name): $gap" }
             }
             $findings = @(Test-BilltoboxSchematron $xmlPath $schematronEvidence $JavaPath $saxonJar $stylesheets $reason 3>&1)
             $fatal = @($findings | Where-Object { $_ -is [string] })

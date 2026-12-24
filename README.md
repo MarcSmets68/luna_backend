@@ -1181,9 +1181,11 @@ ontbreekt, wordt het klantnummer als `BuyerReference` gebruikt.
 
 De export raadt geen gestructureerde mededeling uit het factuurnummer of
 originele factuurreferentie uit een vrije tekst of naburig nummer.
-Bij intracommunautaire levering gebruikt de XML de opgeslagen afleveringsdatum
-als die bekend is. Het factuurland of het btw-land vervangt het afleverland
-niet. Zonder betrouwbaar afleverland blijft de factuur voor EN 16931 geblokkeerd.
+Bij intracommunautaire levering gebruikt de XML uitsluitend de opgeslagen
+afleveringsdatum. Als straat, postcode en plaats van het afleveradres leeg
+zijn of overeenkomen met het factuuradres, gebruikt de XML het factuurland als
+afleverland. Bij een afwijkend afleveradres zonder opgeslagen afleverland meldt
+de pilot een G3-datatekort; de EN 16931-fout blijft fataal.
 
 Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
 een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,
@@ -1206,7 +1208,8 @@ Documenten zonder elektronisch adres voor een particuliere koper (btw-regime
 5) of een factuurland zonder ondersteund schema worden met nummer en reden
 gemeld als **niet Peppol-geschikt (boekhouding-only)**. Ze moeten nog steeds
 foutloos door UBL 2.1 en EN 16931; daarop wordt geen Peppol BIS toegepast.
-Andere ontbrekende elektronische adressen blijven fatale Peppol-fouten.
+Andere ontbrekende elektronische adressen blijven fatale Peppol-fouten. De
+pilot meldt het nummer en de ontbrekende bruikbare identificatie voor zakelijke kopers.
 De MarcTest-pilot vereist minstens één op Peppol BIS getoetst document.
 Geef zo nodig een expliciete inclusieve testperiode met
 `-From yyyy-MM-dd -To yyyy-MM-dd` op; zonder die parameters gebruikt de pilot
