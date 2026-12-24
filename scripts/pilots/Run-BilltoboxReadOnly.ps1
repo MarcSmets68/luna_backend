@@ -280,13 +280,22 @@ function Get-BilltoboxG3Label($Doc, $Namespaces, $Row, [switch]$RequireExportLab
          ($null -eq $Row.buyerVatRegime -and $reasons -ccontains $missingIdentifier))) {
         $expected += $missingIdentifier
     }
+    $isIntraCommunity = $Doc.SelectSingleNode("/*/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory[cbc:ID='K']", $Namespaces)
     $missingCountry = 'afwijkend afleveradres zonder opgeslagen afleverland'
-    if ($Doc.SelectSingleNode("/*/cac:TaxTotal/cac:TaxSubtotal/cac:TaxCategory[cbc:ID='K']", $Namespaces) -and
+    if ($isIntraCommunity -and
         -not $Doc.SelectSingleNode('/*/cac:Delivery/cac:DeliveryLocation/cac:Address/cac:Country/cbc:IdentificationCode', $Namespaces)) {
         $hasAddressSnapshot = $null -ne $Row -and $null -ne $Row.PSObject.Properties['billingCountry']
         if (($hasAddressSnapshot -and (Get-BilltoboxDeliveryCountry $Row).Separate) -or
             (-not $hasAddressSnapshot -and $reasons -ccontains $missingCountry)) {
             $expected += $missingCountry
+        }
+    }
+    $missingDate = 'intracommunautaire levering zonder opgeslagen afleveringsdatum'
+    if ($isIntraCommunity -and -not $Doc.SelectSingleNode('/*/cac:Delivery/cbc:ActualDeliveryDate', $Namespaces)) {
+        $hasDateSnapshot = $null -ne $Row -and $null -ne $Row.PSObject.Properties['deliveryDate']
+        if (($hasDateSnapshot -and [string]::IsNullOrEmpty($Row.deliveryDate)) -or
+            (-not $hasDateSnapshot -and $reasons -ccontains $missingDate)) {
+            $expected += $missingDate
         }
     }
     $label = if ($expected.Count) { $prefix + ($expected -join '; ') }
@@ -408,7 +417,6 @@ function Assert-Export([string]$ZipPath, $Rows) {
             if ($row.buyerVatRegime -eq 4) {
                 $actualDeliveryDate = $doc.SelectSingleNode('/*/cac:Delivery/cbc:ActualDeliveryDate', $ns).InnerText
                 if ([string]$actualDeliveryDate -cne [string]$row.deliveryDate) { throw "Wrong actual delivery date for $id." }
-                if (-not $row.deliveryDate) { Write-Host "$($entry.Name): geen opgeslagen afleveringsdatum." }
                 $delivery = Get-BilltoboxDeliveryCountry $row
                 $actualCountry = $doc.SelectSingleNode('/*/cac:Delivery/cac:DeliveryLocation/cac:Address/cac:Country/cbc:IdentificationCode', $ns).InnerText
                 if ([string]$actualCountry -cne $delivery.Country) { throw "Wrong actual delivery country for $id." }

@@ -303,6 +303,8 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         lSeparateDelivery = bFac.btw-reg EQ 4 AND HasSeparateDeliveryAddress(BUFFER bFac).
         IF lSeparateDelivery THEN
             cGap = cGap + (IF cGap EQ "" THEN "" ELSE "; ":u) + "afwijkend afleveradres zonder opgeslagen afleverland":u.
+        IF bFac.btw-reg EQ 4 AND bFac.aflevdat EQ ? THEN
+            cGap = cGap + (IF cGap EQ "" THEN "" ELSE "; ":u) + "intracommunautaire levering zonder opgeslagen afleveringsdatum":u.
         IF cGap NE "" THEN
             cNote = SUBSTITUTE("niet via Peppol verzendbaar (G3) - &1: &2":u, cNumber, cGap).
         IF dRecupel NE 0 THEN

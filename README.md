@@ -1184,9 +1184,10 @@ originele factuurreferentie uit een vrije tekst of naburig nummer.
 Bij intracommunautaire levering gebruikt de XML uitsluitend de opgeslagen
 afleveringsdatum. Als straat, postcode en plaats van het afleveradres leeg
 zijn of overeenkomen met het factuuradres, gebruikt de XML het factuurland als
-afleverland. Een afwijkend afleveradres zonder opgeslagen afleverland of een
-zakelijke koper zonder btw-/ondernemingsnummer krijgt in de UBL-notitie het
-label **niet via Peppol verzendbaar (G3)** met documentnummer en reden.
+afleverland. De UBL-notitie toont het label **niet via Peppol verzendbaar (G3)**
+met documentnummer en reden bij een zakelijke koper zonder btw-/ondernemingsnummer,
+een afwijkend afleveradres zonder opgeslagen afleverland of een intracommunautaire
+levering zonder opgeslagen afleveringsdatum.
 
 Een ongeldige periode of export boven 1.000 documenten / 32 MiB geeft 400;
 een lege periode geeft 404; gegevens die niet te verzoenen zijn geven 409,

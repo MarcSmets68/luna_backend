@@ -195,7 +195,9 @@ if ($ZipPath) {
 }
 
 $g3Buyer = 'niet via Peppol verzendbaar (G3) - 2280323: zakelijke koper zonder btw-/ondernemingsnummer'
-$g3Delivery = 'niet via Peppol verzendbaar (G3) - 2280323: afwijkend afleveradres zonder opgeslagen afleverland'
+$missingDate = 'intracommunautaire levering zonder opgeslagen afleveringsdatum'
+$g3Date = "niet via Peppol verzendbaar (G3) - 2280323: $missingDate"
+$g3Delivery = "niet via Peppol verzendbaar (G3) - 2280323: afwijkend afleveradres zonder opgeslagen afleverland; $missingDate"
 $fixtures = [ordered]@{
     'normal' = (New-Fixture 'Invoice')
     'naam1' = (New-Fixture 'Invoice' -ExtraAddress 'Afdeling &amp; Co.')
@@ -215,6 +217,7 @@ $fixtures = [ordered]@{
     'buyer-reference-fallback' = (New-Fixture 'Invoice' -NoBuyerReference)
     'g3-missing-buyer-id' = (New-Fixture 'Invoice' -NoBuyerVat -Note "$g3Buyer`nRecupel inbegrepen in de BTW-basis: 1 EUR")
     'g3-separate-delivery' = (New-Fixture 'Invoice' -IntraCommunity -Note $g3Delivery)
+    'g3-missing-delivery-date' = (New-Fixture 'Invoice' -IntraCommunity -DeliveryCountry 'NL' -Note $g3Date)
 }
 $bookkeepingReasons = @{}
 $g3Labels = @{}
@@ -236,20 +239,32 @@ foreach ($name in $fixtures.Keys) {
         'invalid-buyer-kbo' { [pscustomobject]@{ buyerVatRegime = 1 } }
         'g3-missing-buyer-id' { [pscustomobject]@{ buyerVatRegime = 1 } }
         'g3-separate-delivery' { [pscustomobject]@{
-            buyerVatRegime = 4; billingCountry = 'NL'; billingStreet = 'Main Street'; deliveryStreet = 'Other Street'
+            buyerVatRegime = 4; billingCountry = 'NL'; billingStreet = 'Main Street'; deliveryStreet = 'Other Street'; deliveryDate = ''
         } }
+        'g3-missing-delivery-date' { [pscustomobject]@{ buyerVatRegime = 4; billingCountry = 'NL'; deliveryDate = '' } }
+        'intra-community-billing-delivery' { [pscustomobject]@{ buyerVatRegime = 4; billingCountry = 'NL'; deliveryDate = '2026-11-30' } }
     }
     $g3 = Get-BilltoboxG3Label $doc $ns $sourceRow -RequireExportLabel
     $expectedG3 = switch ($name) {
         'g3-missing-buyer-id' { $g3Buyer }
         'g3-separate-delivery' { $g3Delivery }
+        'g3-missing-delivery-date' { $g3Date }
     }
     if ($g3 -cne $expectedG3 -or (Get-BilltoboxG3Label $doc $ns $null) -cne $expectedG3) {
         throw "Unexpected G3 classification for ${name}: $g3"
     }
     $g3Labels[$name] = $g3
+    if ($name -eq 'intra-community-billing-delivery-undated') {
+        $oldSnapshot = [pscustomobject]@{ buyerVatRegime = 4; deliveryDate = '' }
+        if ((Get-BilltoboxG3Label $doc $ns $oldSnapshot) -cne $g3Date) {
+            throw 'A confirmed missing delivery date must be reported in older exports.'
+        }
+        $oldSnapshot.deliveryDate = '2026-11-30'
+        if (Get-BilltoboxG3Label $doc $ns $oldSnapshot) { throw 'A writer omission must not be classified as missing source data.' }
+    }
     $row = @{ id = $name; net = 100; recupel = 0; vat = 21; gross = 121; prepaid = 0; payable = 121 }
-    if ($name -like 'reverse-charge-*' -or $name -like 'intra-community-*' -or $name -eq 'g3-separate-delivery') {
+    if ($name -like 'reverse-charge-*' -or $name -like 'intra-community-*' -or
+        $name -in 'g3-separate-delivery', 'g3-missing-delivery-date') {
         $row.vat = 0; $row.gross = 100; $row.payable = 100
     }
     $kind = $doc.DocumentElement.LocalName
