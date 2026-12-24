@@ -22,18 +22,36 @@ assert {
   res.body.siktaUitzonderingToegepast: eq false
 }
 
+tests {
+  test("Buildability and all bottlenecks follow the eligible component ratios", function () {
+    const { bouwbareEenheden, componenten } = res.getBody();
+    expect(componenten.length).to.be.greaterThan(0);
+    const minimum = Math.min(...componenten.map(row => row.bouwbaarUitDitComponent), 99999999);
+    expect(bouwbareEenheden).to.equal(minimum === 99999999 ? 0 : Math.max(0, minimum));
+    for (const row of componenten) {
+      expect(row.benodigdPerEenheid).not.to.equal(0);
+      expect(row.isBottleneck).to.equal(minimum !== 99999999 && row.bouwbaarUitDitComponent === minimum);
+    }
+  });
+}
+
 docs {
   FR-4: composiet-beschikbaarheid ("hoeveel kan ik nog bouwen?") voor een
   samengesteld artikel. `ALV.Bamboo` heeft artlijn-componenten op de
   LunaNew-testdata en is gekozen als voorbeeld met een niet-triviale
-  bottleneck-component. Response bevat `bouwbareEenheden` (MIN over alle
-  componenten) en een `componenten`-array met per component
-  `bouwbaarUitDitComponent`/`isBottleneck`. Voor een niet-samengesteld
-  artikel (geen artlijn-rijen) geeft dit 200 met `isSamengesteld: false`,
-  `bouwbareEenheden: null` en een lege `componenten`-array - geen 404 (zie
-  BeschikbaarheidNietSamengesteld). 404 alleen als het artnr zelf niet
-  bestaat (zie BeschikbaarheidNotFound). SIKTA-uitzondering (OV-4) niet
-  geimplementeerd in Fase 1 - `siktaUitzonderingToegepast` staat altijd op
-  false. Backed by Backend/src/Luna/Web/ArtikelHandler.cls +
-  Luna/BusinessLogic/StockAvailabilityBE.cls.
+  bottleneck-component. Response bevat `bouwbareEenheden` en een
+  `componenten`-array met per meegetelde directe voorraadcomponent
+  `bouwbaarUitDitComponent`/`isBottleneck`. De berekening gebruikt vrije
+  voorraad en kapt de deling af op drie decimalen. Bij een samenstelling
+  tellen vaste regels met positieve voorraad niet mee. Voor een Sikta Spot
+  in de aparte Sikta-tak is `siktaUitzonderingToegepast: true` en tellen
+  regels met een artnr in de tabel led_montage niet mee. Zonder bruikbare
+  regels retourneert die tak de V12-sentinel 999999, zonder bottlenecks.
+
+  Voorbeeld respons:
+  { "artnr": "ALV.Bamboo", "isSamengesteld": true, "bouwbareEenheden": 3.333,
+    "siktaUitzonderingToegepast": false,
+    "componenten": [{ "componentArtnr": "DEMO-COMP", "componentOmschrijving": "Voorbeeldcomponent",
+      "benodigdPerEenheid": 3, "componentVoorraad": 10,
+      "bouwbaarUitDitComponent": 3.333, "isBottleneck": true }] }
 }
