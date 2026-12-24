@@ -32,21 +32,44 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         hXml:END-ELEMENT(pcTag).
     END METHOD.
 
+    METHOD PRIVATE CHARACTER BelgianEnterpriseNumber(INPUT pcVat AS CHARACTER, INPUT pcCountry AS CHARACTER):
+        DEFINE VARIABLE cNumber AS CHARACTER NO-UNDO.
+        IF pcCountry EQ ? OR CAPS(TRIM(pcCountry)) NE "BE":u OR pcVat EQ ? THEN RETURN "".
+        IF NOT pcVat BEGINS "BE":u OR LENGTH(pcVat) NE 12 THEN RETURN "".
+        cNumber = SUBSTRING(pcVat, 3).
+        IF TRIM(cNumber, "0123456789":u) NE ""
+            OR (NOT cNumber BEGINS "0":u AND NOT cNumber BEGINS "1":u) THEN RETURN "".
+        IF INTEGER(SUBSTRING(cNumber, 9, 2)) NE 97 - (INTEGER(SUBSTRING(cNumber, 1, 8)) MODULO 97) THEN RETURN "".
+        RETURN cNumber.
+    END METHOD.
+
+    METHOD PRIVATE LOGICAL IsDutchVatNumber(INPUT pcVat AS CHARACTER):
+        IF pcVat EQ ? OR LENGTH(pcVat) NE 14 THEN RETURN FALSE.
+        RETURN pcVat BEGINS "NL":u AND SUBSTRING(pcVat, 12, 1) EQ "B":u
+            AND TRIM(SUBSTRING(pcVat, 3, 9) + SUBSTRING(pcVat, 13, 2), "0123456789":u) EQ "".
+    END METHOD.
+
     METHOD PRIVATE VOID Party(INPUT pcTag AS CHARACTER, INPUT pcName AS CHARACTER, INPUT pcName1 AS CHARACTER,
             INPUT pcStreet AS CHARACTER, INPUT pcPostcode AS CHARACTER, INPUT pcCity AS CHARACTER,
-            INPUT pcCountry AS CHARACTER, INPUT pcVat AS CHARACTER):
+            INPUT pcCountry AS CHARACTER, INPUT pcVat AS CHARACTER, INPUT plAllowEndpoint AS LOGICAL):
         DEFINE VARIABLE cVat AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cEndpoint AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cEndpointScheme AS CHARACTER NO-UNDO.
         hXml:START-ELEMENT(pcTag).
         hXml:START-ELEMENT("cac:Party":u).
         IF pcVat NE ? AND TRIM(pcVat) NE "" THEN DO:
             cVat = CAPS(REPLACE(REPLACE(TRIM(pcVat), " ":u, "":u), ".":u, "":u)).
             IF LENGTH(TRIM(pcCountry)) EQ 2 AND TRIM(SUBSTRING(cVat, 1, 1), "0123456789":u) EQ "" THEN
                 cVat = CAPS(TRIM(pcCountry)) + cVat.
-            IF cVat BEGINS "BE":u AND LENGTH(cVat) GT 2 THEN DO:
-                cEndpoint = SUBSTRING(cVat, 3).
+            IF plAllowEndpoint THEN DO:
+                cEndpoint = BelgianEnterpriseNumber(cVat, pcCountry).
+                IF cEndpoint NE "" THEN cEndpointScheme = "0208":u.
+                ELSE IF CAPS(TRIM(pcCountry)) EQ "NL":u AND IsDutchVatNumber(cVat) THEN
+                    ASSIGN cEndpoint = cVat cEndpointScheme = "9944":u.
+            END.
+            IF cEndpoint NE "" THEN DO:
                 hXml:START-ELEMENT("cbc:EndpointID":u).
-                hXml:INSERT-ATTRIBUTE("schemeID":u, "0208":u).
+                hXml:INSERT-ATTRIBUTE("schemeID":u, cEndpointScheme).
                 hXml:WRITE-CHARACTERS(cEndpoint).
                 hXml:END-ELEMENT("cbc:EndpointID":u).
             END.
@@ -170,6 +193,38 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
                 + cConflicts, 409).
     END METHOD.
 
+    METHOD PRIVATE LOGICAL MatchesBillingAddressPart(INPUT pcDelivery AS CHARACTER, INPUT pcBilling AS CHARACTER):
+        RETURN pcDelivery EQ ? OR TRIM(pcDelivery) EQ ""
+            OR (pcBilling NE ? AND TRIM(pcDelivery) EQ TRIM(pcBilling)).
+    END METHOD.
+
+    METHOD PRIVATE LOGICAL HasSeparateDeliveryAddress(BUFFER bFac FOR factuur):
+        RETURN NOT (MatchesBillingAddressPart(bFac.ladres, bFac.adres)
+            AND MatchesBillingAddressPart(bFac.lpostnr, bFac.postnr)
+            AND MatchesBillingAddressPart(bFac.lstad, bFac.stad)).
+    END METHOD.
+
+    METHOD PRIVATE VOID WriteDelivery(BUFFER bFac FOR factuur, INPUT plSeparateDelivery AS LOGICAL):
+        DEFINE VARIABLE cCountry AS CHARACTER NO-UNDO.
+
+        IF NOT plSeparateDelivery AND bFac.land NE ? THEN
+            cCountry = CAPS(TRIM(bFac.land)).
+
+        IF bFac.aflevdat EQ ? AND cCountry EQ "" THEN RETURN.
+        hXml:START-ELEMENT("cac:Delivery":u).
+        IF bFac.aflevdat NE ? THEN TextValue("cbc:ActualDeliveryDate":u, ISO-DATE(bFac.aflevdat)).
+        IF cCountry NE "" THEN DO:
+            hXml:START-ELEMENT("cac:DeliveryLocation":u).
+            hXml:START-ELEMENT("cac:Address":u).
+            hXml:START-ELEMENT("cac:Country":u).
+            TextValue("cbc:IdentificationCode":u, cCountry).
+            hXml:END-ELEMENT("cac:Country":u).
+            hXml:END-ELEMENT("cac:Address":u).
+            hXml:END-ELEMENT("cac:DeliveryLocation":u).
+        END.
+        hXml:END-ELEMENT("cac:Delivery":u).
+    END METHOD.
+
     METHOD PRIVATE VOID Render(BUFFER bFac FOR factuur, INPUT pcSellerName AS CHARACTER,
             INPUT pcSellerStreet AS CHARACTER, INPUT pcSellerPostcode AS CHARACTER,
             INPUT pcSellerCity AS CHARACTER, INPUT pcSellerVat AS CHARACTER,
@@ -179,6 +234,9 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         DEFINE VARIABLE cRoot AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cReason AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cNumber AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cGap AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cNote AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lSeparateDelivery AS LOGICAL NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
         DEFINE VARIABLE iCount AS INTEGER NO-UNDO.
         DEFINE VARIABLE dNet AS DECIMAL NO-UNDO.
@@ -240,14 +298,27 @@ CLASS Luna.BusinessLogic.BoekhoudExportBE:
         IF bFac.TYPE AND bFac.vervaldat NE ? THEN TextValue("cbc:DueDate":u, ISO-DATE(bFac.vervaldat)).
         IF bFac.TYPE THEN TextValue("cbc:InvoiceTypeCode":u, "380":u).
         ELSE TextValue("cbc:CreditNoteTypeCode":u, "381":u).
+        IF bFac.btw-reg NE 5 AND (bFac.btw-nr EQ ? OR TRIM(bFac.btw-nr) EQ "") THEN
+            cGap = "zakelijke koper zonder btw-/ondernemingsnummer":u.
+        lSeparateDelivery = bFac.btw-reg EQ 4 AND HasSeparateDeliveryAddress(BUFFER bFac).
+        IF lSeparateDelivery THEN
+            cGap = cGap + (IF cGap EQ "" THEN "" ELSE "; ":u) + "afwijkend afleveradres zonder opgeslagen afleverland":u.
+        IF bFac.btw-reg EQ 4 AND bFac.aflevdat EQ ? THEN
+            cGap = cGap + (IF cGap EQ "" THEN "" ELSE "; ":u) + "intracommunautaire levering zonder opgeslagen afleveringsdatum":u.
+        IF cGap NE "" THEN
+            cNote = SUBSTITUTE("niet via Peppol verzendbaar (G3) - &1: &2":u, cNumber, cGap).
         IF dRecupel NE 0 THEN
-            TextValue("cbc:Note":u, SUBSTITUTE("Recupel inbegrepen in de BTW-basis: &1 &2":u, NumberText(dRecupel), cCurrency)).
+            cNote = cNote + (IF cNote EQ "" THEN "" ELSE CHR(10))
+                + SUBSTITUTE("Recupel inbegrepen in de BTW-basis: &1 &2":u, NumberText(dRecupel), cCurrency).
+        TextValue("cbc:Note":u, cNote).
         TextValue("cbc:DocumentCurrencyCode":u, cCurrency).
         TextValue("cbc:BuyerReference":u, IF bFac.u-ref EQ ? OR TRIM(bFac.u-ref) EQ "" THEN STRING(bFac.klnr) ELSE bFac.u-ref).
         lcPdf = poPdf:GetLongchar("base64":u).
         Attachment((IF bFac.TYPE THEN "factuur-":u ELSE "creditnota-":u) + cNumber + ".pdf":u, lcPdf).
-        Party("cac:AccountingSupplierParty":u, pcSellerName, "", pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat).
-        Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.naam1, bFac.adres, bFac.postnr, bFac.stad, bFac.land, bFac.btw-nr).
+        Party("cac:AccountingSupplierParty":u, pcSellerName, "", pcSellerStreet, pcSellerPostcode, pcSellerCity, "BE":u, pcSellerVat, TRUE).
+        Party("cac:AccountingCustomerParty":u, bFac.naam, bFac.naam1, bFac.adres, bFac.postnr, bFac.stad, bFac.land,
+              bFac.btw-nr, bFac.btw-reg NE 5).
+        IF bFac.btw-reg EQ 4 THEN WriteDelivery(BUFFER bFac, lSeparateDelivery).
         hXml:START-ELEMENT("cac:TaxTotal":u).
         Amount("cbc:TaxAmount":u, bFac.tot-btw).
         DO i = 1 TO iCount:
