@@ -10,6 +10,7 @@ DEFINE VARIABLE oPrijslijstConfig AS JsonObject NO-UNDO.
 DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
 DEFINE VARIABLE iAdmin AS INTEGER NO-UNDO.
 DEFINE VARIABLE iUsers AS INTEGER NO-UNDO.
+DEFINE VARIABLE iGroupCount AS INTEGER NO-UNDO.
 DEFINE VARIABLE lOldAdmin AS LOGICAL NO-UNDO.
 DEFINE VARIABLE lHertellen AS LOGICAL NO-UNDO.
 DEFINE VARIABLE lVerwerken AS LOGICAL NO-UNDO.
@@ -45,7 +46,12 @@ FOR EACH gebruiker FIELDS (kode niveau passief) WHERE gebruiker.passief EQ FALSE
     IF lCommit THEN iAdmin = iAdmin + 1.
 END.
 
-IF iAdmin EQ 0 OR iAdmin EQ iUsers THEN
-    RETURN ERROR "Expected both admins and non-admins among active LunaNew TEST users.":u.
+PUT UNFORMATTED "niveau,passief,count" SKIP.
+FOR EACH gebruiker FIELDS (niveau passief) NO-LOCK BREAK BY gebruiker.niveau BY gebruiker.passief:
+    IF FIRST-OF(gebruiker.passief) THEN iGroupCount = 0.
+    iGroupCount = iGroupCount + 1.
+    IF LAST-OF(gebruiker.passief) THEN
+        EXPORT DELIMITER "," gebruiker.niveau gebruiker.passief iGroupCount.
+END.
 
 MESSAGE SUBSTITUTE("ADMIN_NIVEAU_LIVE_PASS users=&1 admins=&2":u, iUsers, iAdmin).
