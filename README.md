@@ -640,6 +640,10 @@ classification fields are exposed for now). See
 | GET    | `/web/artikel/{artnr}/artlog` | Fase 1/FR-5: paged/filtered `artlog` movement history, see `Luna.BusinessLogic.ArtlogBE`. Query params: `page`, `pageSize`, `datumVan`, `datumTot` (`YYYY-MM-DD`), `beweging` (raw code, unmapped - see BR-3 note below). 404 if `artnr` doesn't exist; an empty `items` array if it has no `artlog` rows. |
 | GET    | `/web/artikel?mode=etiket&artnr={artnr}` | Read-only article/barcode and price label data; see [etiketten](docs/modules/etiketten.md). |
 
+Bouwbaarheid also accepts `?mode=beschikbaarheid&artnr={artnr}`. Both forms
+require a valid `X-Auth-Token` and return 401 for an expired token without
+deleting the session row.
+
 Errors are returned as `{"error": {"message": "...", "code": <status>}}`.
 Write requests return 409 immediately if another session holds a required
 record lock. This is distinct from 404 for a missing record. See
@@ -1646,6 +1650,8 @@ zero line discount; the document discount is calculated separately.
 
 **Errors** (same `{"error":{"message","code"}}` envelope as the other
 handlers):
+- `401` - missing, invalid or expired `X-Auth-Token`; expired session rows are
+  not deleted by this endpoint.
 - `400` - `typeKorting` not one of `K1`-`K5` (raised in
   `PricingEngineBE:BerekenPrijs`).
 - `400` - `klnr`/`aantal`/`artnr` missing or non-numeric where required

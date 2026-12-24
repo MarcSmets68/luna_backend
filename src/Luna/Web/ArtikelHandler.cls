@@ -296,11 +296,20 @@ CLASS Luna.Web.ArtikelHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE iPageSize     AS INTEGER     NO-UNDO.
         DEFINE VARIABLE lHasMore      AS LOGICAL     NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
-            RETURN 0.
-
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
+
+        IF iSegCount EQ 2 THEN
+            cMode = ENTRY(2, cRemainder, "/":u).
+        ELSE IF iSegCount EQ 0 THEN
+            cMode = QueryParamHelper:GetQueryValue(poRequest, "mode":u).
+
+        IF cMode EQ "beschikbaarheid":u THEN
+        DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+        END.
+        ELSE IF NOT AuthGuard:Check(poRequest) THEN
+            RETURN 0.
 
         IF cRemainder EQ cAanvullingPath THEN
             RETURN HandleGetAanvulling(poRequest).
@@ -317,16 +326,13 @@ CLASS Luna.Web.ArtikelHandler INHERITS Luna.Web.LunaWebHandler:
                 RETURN 0.
             END.
 
-            ASSIGN
-                cArtnr = ENTRY(1, cRemainder, "/":u)
-                cMode  = ENTRY(2, cRemainder, "/":u).
+            cArtnr = ENTRY(1, cRemainder, "/":u).
         END.
         ELSE IF iSegCount EQ 1 THEN
             ASSIGN cArtnr = cRemainder
                    cMode  = "detail":u.
         ELSE
         DO:
-            cMode = QueryParamHelper:GetQueryValue(poRequest, "mode":u).
             IF cMode NE "":u THEN
             DO:
                 IF NUM-ENTRIES(cMode) NE 1 OR LOOKUP(cMode, "detail,beschikbaarheid,artlog,etiket":u) EQ 0 THEN

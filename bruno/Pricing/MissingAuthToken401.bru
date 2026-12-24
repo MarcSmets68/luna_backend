@@ -26,8 +26,6 @@ assert {
 }
 
 docs {
-  No X-Auth-Token header. Luna.BusinessLogic.AuthGuard answers 401 BEFORE
-  the handler does any work. Only valid when the PASOE agent runs with
-  AUTH_ENFORCE=true; with AUTH_ENFORCE=false (default) the request is let
-  through and a warning is written to the agent log instead.
+  No X-Auth-Token header. AuthGuard:CheckReadOnly answers 401 before
+  reading the request body, regardless of AUTH_ENFORCE.
 }
