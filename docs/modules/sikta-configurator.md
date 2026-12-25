@@ -27,6 +27,12 @@ Web: `SiktaBE`, `SiktaKleurBE`.
 - Een nieuwe configuratie komt achteraan in het document, zonder groep. Er
   worden geen lijnen hernummerd (`bonlijn_productie` verwijst naar `lijnnr`).
 - Een bonconfiguratie in een groep met subtotaal kan niet gewijzigd worden.
+- Een bonconfiguratie met een leveranciersbestelling (`bonlijn.besteld` of
+  `ordlijn`) kan niet gewijzigd worden.
+- Een nieuwe kleurvariant start zonder voorraad en reservaties; V12 kopieert de
+  tellers van de basisspot.
+- Een bestaand kleuronderdeel houdt zijn lakcoating; V12 plakt de kleur er bij
+  hergebruik opnieuw achter.
 - Bevestigen controleert een `token` over documentlijnen en voorstel, tegen
   dubbel opslaan en tussentijdse wijzigingen (geen schemawijziging).
 
