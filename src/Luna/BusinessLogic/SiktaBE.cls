@@ -1156,6 +1156,8 @@ CLASS Luna.BusinessLogic.SiktaBE:
                 AND (bBonlijn.lijnnr EQ piLijnnr OR (piSubgroep NE 0 AND bBonlijn.subgroepnr EQ piSubgroep)):
                 IF bBonlijn.stempel EQ "D":u THEN
                     UNDO, THROW NEW AppError("Deze lijn is reeds volledig geleverd.":u, 409).
+                IF bBonlijn.swSikta AND bBonlijn.montage-datum NE ? THEN
+                    UNDO, THROW NEW AppError("Deze SIKTA spot werd reeds gemonteerd. Aanpassing is niet meer mogelijk.":u, 409).
                 IF CAN-FIND(FIRST bonlijn_productie WHERE bonlijn_productie.bonnr EQ iNr
                         AND bonlijn_productie.blijnnr EQ bBonlijn.lijnnr AND bonlijn_productie.besteld NE 0) THEN
                     UNDO, THROW NEW AppError("Voor deze configuratie zijn al productie-onderdelen besteld.":u, 409).
