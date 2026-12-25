@@ -1156,6 +1156,8 @@ CLASS Luna.BusinessLogic.SiktaBE:
                 AND (bBonlijn.lijnnr EQ piLijnnr OR (piSubgroep NE 0 AND bBonlijn.subgroepnr EQ piSubgroep)):
                 IF bBonlijn.stempel EQ "D":u THEN
                     UNDO, THROW NEW AppError("Deze lijn is reeds volledig geleverd.":u, 409).
+                IF bBonlijn.lijnnr NE piLijnnr AND bBonlijn.te-leveren LT bBonlijn.aantal THEN
+                    UNDO, THROW NEW AppError("Een accessoire van deze configuratie is reeds gedeeltelijk geleverd. Wijzig ze in LunaV12.":u, 409).
                 IF bBonlijn.swSikta AND bBonlijn.montage-datum NE ? THEN
                     UNDO, THROW NEW AppError("Deze SIKTA spot werd reeds gemonteerd. Aanpassing is niet meer mogelijk.":u, 409).
                 IF CAN-FIND(FIRST bonlijn_productie WHERE bonlijn_productie.bonnr EQ iNr
@@ -1296,6 +1298,7 @@ CLASS Luna.BusinessLogic.SiktaBE:
         DEFINE VARIABLE iSub     AS INTEGER    NO-UNDO.
         DEFINE VARIABLE dMeerMin AS DECIMAL    NO-UNDO.
         DEFINE VARIABLE dRest    AS DECIMAL    NO-UNDO.
+        DEFINE VARIABLE dTeLeveren AS DECIMAL  NO-UNDO.
         DEFINE BUFFER bBon     FOR bon.
         DEFINE BUFFER bBonlijn FOR bonlijn.
         DEFINE BUFFER bArtikel FOR artikel.
@@ -1307,6 +1310,8 @@ CLASS Luna.BusinessLogic.SiktaBE:
         DO:
             FIND FIRST bBonlijn EXCLUSIVE-LOCK WHERE bBonlijn.bonnr EQ iNr AND bBonlijn.lijnnr EQ piLijnnr.
             dMeerMin = bBonlijn.meer_min.
+            /* V12 keeps the delivered quantity when the line quantity changes */
+            dTeLeveren = MAXIMUM(0, bBonlijn.te-leveren + pdAantal - bBonlijn.aantal).
             IF bBonlijn.artnr NE ttVoorstel.artnr OR pdAantal LT bBonlijn.gereserv THEN
                 NEW BonBE():ReleaseReservationForLijn(BUFFER bBonlijn, BUFFER bBon).
             ELSE IF bBonlijn.aantal NE pdAantal THEN
@@ -1320,7 +1325,7 @@ CLASS Luna.BusinessLogic.SiktaBE:
         oBody:Add("artnr":u, ttVoorstel.artnr).
         oBody:Add("omschrijving":u, ttVoorstel.omschr).
         oBody:Add("aantal":u, pdAantal).
-        oBody:Add("teLeveren":u, pdAantal).
+        oBody:Add("teLeveren":u, (IF plUpdate THEN dTeLeveren ELSE pdAantal)).
         oBody:Add("verkoopprijs":u, ttVoorstel.vprijs).
         oBody:Add("vprijs":u, ttVoorstel.vprijs).
         oBody:Add("aprijs":u, ttVoorstel.aprijs).

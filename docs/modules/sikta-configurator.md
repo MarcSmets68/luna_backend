@@ -29,6 +29,8 @@ Web: `SiktaBE`, `SiktaKleurBE`.
 - Een bonconfiguratie in een groep met subtotaal kan niet gewijzigd worden.
 - Een bonconfiguratie met een leveranciersbestelling (`bonlijn.besteld` of
   `ordlijn`) kan niet gewijzigd worden.
+- Een bonconfiguratie met een gedeeltelijk geleverd accessoire kan niet
+  gewijzigd worden (de lijn zou verwijderd worden).
 - Een nieuwe kleurvariant start zonder voorraad en reservaties; V12 kopieert de
   tellers van de basisspot.
 - Een bestaand kleuronderdeel houdt zijn lakcoating; V12 plakt de kleur er bij
