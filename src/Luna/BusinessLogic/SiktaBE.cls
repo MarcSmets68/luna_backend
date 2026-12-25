@@ -1161,6 +1161,9 @@ CLASS Luna.BusinessLogic.SiktaBE:
                 IF CAN-FIND(FIRST bonlijn_productie WHERE bonlijn_productie.bonnr EQ iNr
                         AND bonlijn_productie.blijnnr EQ bBonlijn.lijnnr AND bonlijn_productie.besteld NE 0) THEN
                     UNDO, THROW NEW AppError("Voor deze configuratie zijn al productie-onderdelen besteld.":u, 409).
+                IF bBonlijn.besteld NE 0 OR CAN-FIND(FIRST ordlijn WHERE ordlijn.bonnr EQ iNr
+                        AND ordlijn.blijnnr EQ bBonlijn.lijnnr) THEN
+                    UNDO, THROW NEW AppError("Voor deze configuratie loopt een bestelling bij de leverancier. Wijzig ze in LunaV12.":u, 409).
                 IF bBonlijn.swLed AND CAN-FIND(FIRST bOther WHERE bOther.bonnr EQ iNr
                         AND bOther.groepnr EQ bBonlijn.groepnr AND bOther.montage
                         AND (bOther.prebesteld NE 0 OR bOther.besteld NE 0)) THEN
