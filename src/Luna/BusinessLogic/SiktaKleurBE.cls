@@ -128,17 +128,19 @@ CLASS Luna.BusinessLogic.SiktaKleurBE:
 
         FIND FIRST bArt NO-LOCK WHERE bArt.artnr EQ cColored NO-ERROR.
         IF AVAILABLE bArt THEN cOmschr = bArt.omschr-n.
-        ELSE cOmschr = MaakKleurArtikel(cOrig, cColored, pcColor).
-
-        FIND FIRST bLak EXCLUSIVE-LOCK WHERE bLak.artnr EQ cColored NO-WAIT NO-ERROR.
-        IF LOCKED bLak THEN
-            UNDO, THROW NEW AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
-        IF AVAILABLE bLak AND bLak.led-coating NE "" THEN
+        ELSE
         DO:
-            cCoating = bLak.led-coating + "_":u + REPLACE(pcColor, ";":u, "-":u).
-            IF NOT CAN-FIND(FIRST bArt WHERE bArt.artnr EQ cCoating) THEN
-                cOmschr = MaakKleurArtikel(bLak.led-coating, cCoating, pcColor).
-            bLak.led-coating = cCoating.
+            cOmschr = MaakKleurArtikel(cOrig, cColored, pcColor).
+
+            /* only a new component: an existing one already has its coloured coating */
+            FIND FIRST bLak EXCLUSIVE-LOCK WHERE bLak.artnr EQ cColored NO-ERROR.
+            IF AVAILABLE bLak AND bLak.led-coating NE "" THEN
+            DO:
+                cCoating = bLak.led-coating + "_":u + REPLACE(pcColor, ";":u, "-":u).
+                IF NOT CAN-FIND(FIRST bArt WHERE bArt.artnr EQ cCoating) THEN
+                    cOmschr = MaakKleurArtikel(bLak.led-coating, cCoating, pcColor).
+                bLak.led-coating = cCoating.
+            END.
         END.
 
         FIND FIRST bCopy EXCLUSIVE-LOCK WHERE bCopy.artnr EQ pcNew AND bCopy.l-artnr EQ cOrig NO-ERROR.
