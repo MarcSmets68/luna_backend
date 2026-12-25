@@ -9,6 +9,7 @@ Web: `SiktaBE`, `SiktaKleurBE`.
 
 - Artikelcode: `TYPE.` + IP + lichtkleur + bundel + `.` + body, hinge, skirt, coat.
   De spot moet als verkoopartikel (led-type `Spot`, led-kenmerk `SIKTA`) bestaan.
+- Enkel op een open offerte of bon (`stempel` = `O`, zoals V12 "Verbeter"); anders `409`.
 - Lijnen: spot, montage, extra montage, filter, driver; zelfde subgroep en aantal.
 - Korting accessoires: offerte K1/K2 = korting van de spot, K3 = 0, K4/K5 =
   documentkorting; bon = korting van de spot. Actieprijs: korting 0.

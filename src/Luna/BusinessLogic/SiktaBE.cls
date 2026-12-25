@@ -241,6 +241,8 @@ CLASS Luna.BusinessLogic.SiktaBE:
         DO:
             FIND FIRST bOfferte NO-LOCK WHERE bOfferte.offnr EQ iNr AND bOfferte.versie EQ iVersie NO-ERROR.
             IF NOT AVAILABLE bOfferte THEN UNDO, THROW NEW AppError("Offerte niet gevonden.":u, 404).
+            /* V12 only offers "Verbeter" on an open document */
+            IF bOfferte.stempel NE "O":u THEN UNDO, THROW NEW AppError("Deze offerte is niet meer open.":u, 409).
             ASSIGN iKlnr        = bOfferte.klnr
                    cSoort       = bOfferte.soort
                    cTypeKorting = bOfferte.type-korting
@@ -251,6 +253,7 @@ CLASS Luna.BusinessLogic.SiktaBE:
         DO:
             FIND FIRST bBon NO-LOCK WHERE bBon.bonnr EQ iNr NO-ERROR.
             IF NOT AVAILABLE bBon THEN UNDO, THROW NEW AppError("Bon niet gevonden.":u, 404).
+            IF bBon.stempel NE "O":u THEN UNDO, THROW NEW AppError("Deze bon is niet meer open.":u, 409).
             ASSIGN iKlnr        = bBon.klnr
                    cSoort       = bBon.soort
                    cTypeKorting = "K1":u   /* a bon has no korting type */
