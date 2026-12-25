@@ -563,12 +563,15 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                     offlijn.totaal-recupel = ROUND(offlijn.aantal * offlijn.recupel, 2).
             END.
 
-            /* A line's price moves to the group's subtotaal when it joins, and back when it leaves. */
+            /* The amount moves to a subtotaal that follows its group, and back when the line leaves it. */
             IF offlijn.groepnr NE iOudGroepnr AND NOT poBody:Has("bedrag":u)
                 AND NOT offlijn.subtotaal AND NOT offlijn.kolomtitel AND NOT offlijn.infolijn THEN
-                offlijn.bedrag = IF offlijn.groepnr NE 0 THEN 0
-                    ELSE FormPricingBE:LineAmount(offlijn.aantal, offlijn.vprijs,
+            DO:
+                IF lVolgtNieuweGroep THEN offlijn.bedrag = 0.
+                ELSE IF lVolgtGroep THEN
+                    offlijn.bedrag = FormPricingBE:LineAmount(offlijn.aantal, offlijn.vprijs,
                         offlijn.meer_min, offlijn.korting).
+            END.
 
             IF lVolgtGroep THEN HerberekenSubtotaal(BUFFER bSubtotaal, lAankoop).
             IF lVolgtNieuweGroep THEN HerberekenSubtotaal(BUFFER bNieuwSubtotaal, lNieuweAankoop).
