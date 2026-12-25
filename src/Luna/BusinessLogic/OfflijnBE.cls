@@ -542,7 +542,8 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 lVolgtGroep = SubtotaalVolgtGroep(piOffnr, piVersie, offlijn.groepnr,
                     BUFFER bSubtotaal, OUTPUT lAankoop).
 
-            IF NOT offlijn.subtotaal AND poBody:Has("groepnr":u)
+            IF NOT (IF poBody:Has("subtotaal":u) THEN poBody:GetLogical("subtotaal":u) ELSE offlijn.subtotaal)
+                AND poBody:Has("groepnr":u)
                 AND poBody:GetInteger("groepnr":u) NE offlijn.groepnr THEN
                 lVolgtNieuweGroep = SubtotaalVolgtGroep(piOffnr, piVersie, poBody:GetInteger("groepnr":u),
                     BUFFER bNieuwSubtotaal, OUTPUT lNieuweAankoop).
