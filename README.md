@@ -1032,6 +1032,12 @@ Deleting the parent offerte (`DELETE /web/offerte/{offnr}/{versie}`)
 cascades to every line here - lines don't need to be deleted individually
 first.
 
+Every create/update/delete recalculates the offerte totals (`bedrag`,
+`btw`). Group member lines (`groepnr` <> 0) keep `bedrag` 0; the group price
+is on its `subtotaal` line. That line follows the sum of its members when a
+member changes, unless its price already differed from that sum (a manually
+set group price is kept).
+
 `lijnnr` auto-allocation and the `subtotaal`/`kolomtitel`/`infolijn`
 structural guards, plus the `reorder` action, were added for Offertebeheer
 Fase 1 (Create/Edit UI). `reorder` is routed through the same

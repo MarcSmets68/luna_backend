@@ -112,6 +112,95 @@ CLASS Luna.BusinessLogic.OfflijnBE:
     END METHOD.
 
     /*------------------------------------------------------------------------------
+        Purpose: Sums the member lines of a group. The group's price is stored
+                 on its subtotaal line; the member lines keep bedrag 0.
+        Notes  : Same line selection as the K4 group total in FormPricingBE.
+    ------------------------------------------------------------------------------*/
+    METHOD PRIVATE VOID GroepSom(
+        INPUT  piOffnr   AS INTEGER,
+        INPUT  piVersie  AS INTEGER,
+        INPUT  piGroepnr AS INTEGER,
+        OUTPUT pdVerkoop AS DECIMAL,
+        OUTPUT pdAankoop AS DECIMAL ):
+
+        DEFINE BUFFER bLid FOR offlijn.
+        DEFINE BUFFER bOfferte FOR offerte.
+        DEFINE VARIABLE lK4 AS LOGICAL NO-UNDO.
+
+        /* K4 discounts the subtotaal line, not the members. */
+        lK4 = CAN-FIND(FIRST bOfferte WHERE bOfferte.offnr EQ piOffnr
+                                        AND bOfferte.versie EQ piVersie
+                                        AND bOfferte.type-korting EQ "K4":u).
+
+        FOR EACH bLid NO-LOCK
+            WHERE bLid.offnr EQ piOffnr
+              AND bLid.versie EQ piVersie
+              AND bLid.groepnr EQ piGroepnr:
+            IF bLid.subtotaal OR bLid.swStdPrijs OR bLid.variante OR bLid.infolijn
+                OR bLid.kolomtitel OR TRIM(bLid.artnr) EQ "K00":u THEN NEXT.
+            ASSIGN
+                pdVerkoop = pdVerkoop + bLid.aantal * bLid.vprijs
+                          * (IF lK4 THEN 1 ELSE 1 - bLid.korting / 100)
+                pdAankoop = pdAankoop + bLid.aantal * bLid.aprijs
+                .
+        END.
+
+    END METHOD.
+
+    /*------------------------------------------------------------------------------
+        Purpose: Positions and locks the subtotaal line of a group, before a
+                 member line changes. Returns TRUE only if its price currently
+                 equals the sum of its members.
+        Notes  : A subtotaal with a different price was set by hand and must
+                 keep that price. A group without exactly one subtotaal line
+                 is left alone.
+        Errors : AppError code 409 - the subtotaal line is locked.
+    ------------------------------------------------------------------------------*/
+    METHOD PRIVATE LOGICAL SubtotaalVolgtGroep(
+        INPUT  piOffnr      AS INTEGER,
+        INPUT  piVersie     AS INTEGER,
+        INPUT  piGroepnr    AS INTEGER,
+        BUFFER pbSubtotaal  FOR offlijn,
+        OUTPUT plAankoop    AS LOGICAL ):
+
+        DEFINE VARIABLE dVerkoop AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAankoop AS DECIMAL NO-UNDO.
+
+        IF piGroepnr EQ 0 OR piGroepnr EQ ? THEN RETURN FALSE.
+
+        FIND pbSubtotaal EXCLUSIVE-LOCK
+            WHERE pbSubtotaal.offnr EQ piOffnr
+              AND pbSubtotaal.versie EQ piVersie
+              AND pbSubtotaal.groepnr EQ piGroepnr
+              AND pbSubtotaal.subtotaal NO-WAIT NO-ERROR.
+        IF LOCKED pbSubtotaal THEN
+            UNDO, THROW NEW Progress.Lang.AppError("offlijn is in gebruik. Probeer opnieuw.":u, 409).
+        IF NOT AVAILABLE pbSubtotaal THEN RETURN FALSE.
+
+        GroepSom(piOffnr, piVersie, piGroepnr, OUTPUT dVerkoop, OUTPUT dAankoop).
+        plAankoop = ROUND(pbSubtotaal.aprijs, 2) EQ ROUND(dAankoop, 2).
+
+        RETURN ROUND(pbSubtotaal.vprijs, 2) EQ ROUND(dVerkoop, 2)
+           AND pbSubtotaal.bedrag EQ FormPricingBE:LineAmount(pbSubtotaal.aantal, pbSubtotaal.vprijs,
+                   pbSubtotaal.meer_min, pbSubtotaal.korting).
+
+    END METHOD.
+
+    METHOD PRIVATE VOID HerberekenSubtotaal( BUFFER pbSubtotaal FOR offlijn, INPUT plAankoop AS LOGICAL ):
+
+        DEFINE VARIABLE dVerkoop AS DECIMAL NO-UNDO.
+        DEFINE VARIABLE dAankoop AS DECIMAL NO-UNDO.
+
+        GroepSom(pbSubtotaal.offnr, pbSubtotaal.versie, pbSubtotaal.groepnr,
+            OUTPUT dVerkoop, OUTPUT dAankoop).
+        pbSubtotaal.vprijs = dVerkoop.
+        IF plAankoop THEN pbSubtotaal.aprijs = dAankoop.
+        pbSubtotaal.bedrag = FormPricingBE:LineAmount(pbSubtotaal.aantal, pbSubtotaal.vprijs,
+            pbSubtotaal.meer_min, pbSubtotaal.korting).
+
+    END METHOD.
+
+    /*------------------------------------------------------------------------------
         Purpose: Copies the core subset of fields from an `offlijn` buffer
                  into a ttOfflijn row, for use by every read/write method
                  below.
@@ -315,6 +404,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         DEFINE VARIABLE lKolomtitel  AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lInfolijn    AS LOGICAL NO-UNDO.
         DEFINE BUFFER bPricingOfferte FOR offerte.
+        DEFINE BUFFER bSubtotaal FOR offlijn.
+        DEFINE VARIABLE lVolgtGroep AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lAankoop AS LOGICAL NO-UNDO.
 
         EnsureOfferteExists( piOffnr, piVersie ).
 
@@ -375,6 +467,10 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                         "Cannot create a subtotaal line with no preceding lines to sum":u, 400).
             END.
 
+            IF poBody:Has("groepnr":u) AND NOT lSubtotaal THEN
+                lVolgtGroep = SubtotaalVolgtGroep(piOffnr, piVersie, poBody:GetInteger("groepnr":u),
+                    BUFFER bSubtotaal, OUTPUT lAankoop).
+
             CREATE offlijn.
             ASSIGN
                 offlijn.offnr  = piOffnr
@@ -383,6 +479,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 .
 
             ApplyFields( INPUT poBody, BUFFER offlijn ).
+            IF lVolgtGroep THEN HerberekenSubtotaal(BUFFER bSubtotaal, lAankoop).
             FormPricingBE:RefreshOfferte(BUFFER bPricingOfferte).
 
             CREATE ttOfflijn.
@@ -418,6 +515,13 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         INPUT poBody   AS JsonObject ):
 
         DEFINE BUFFER bPricingOfferte FOR offerte.
+        DEFINE BUFFER bSubtotaal FOR offlijn.
+        DEFINE VARIABLE lVolgtGroep AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lAankoop AS LOGICAL NO-UNDO.
+        DEFINE BUFFER bNieuwSubtotaal FOR offlijn.
+        DEFINE VARIABLE lVolgtNieuweGroep AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lNieuweAankoop AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE iOudGroepnr AS INTEGER NO-UNDO.
         EnsureOfferteExists( piOffnr, piVersie ).
 
         EMPTY TEMP-TABLE ttOfflijn.
@@ -434,6 +538,17 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offlijn &1/&2/&3 not found":u, piOffnr, piVersie, piLijnnr), 404).
 
+            IF NOT offlijn.subtotaal THEN
+                lVolgtGroep = SubtotaalVolgtGroep(piOffnr, piVersie, offlijn.groepnr,
+                    BUFFER bSubtotaal, OUTPUT lAankoop).
+
+            IF NOT (IF poBody:Has("subtotaal":u) THEN poBody:GetLogical("subtotaal":u) ELSE offlijn.subtotaal)
+                AND poBody:Has("groepnr":u)
+                AND poBody:GetInteger("groepnr":u) NE offlijn.groepnr THEN
+                lVolgtNieuweGroep = SubtotaalVolgtGroep(piOffnr, piVersie, poBody:GetInteger("groepnr":u),
+                    BUFFER bNieuwSubtotaal, OUTPUT lNieuweAankoop).
+
+            iOudGroepnr = offlijn.groepnr.
             ApplyFields( INPUT poBody, BUFFER offlijn ).
 
             IF HasConflictingFlags(offlijn.subtotaal, offlijn.kolomtitel, offlijn.infolijn) THEN
@@ -448,6 +563,18 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                     offlijn.totaal-recupel = ROUND(offlijn.aantal * offlijn.recupel, 2).
             END.
 
+            /* The amount moves to a subtotaal that follows its group, and back when the line leaves it. */
+            IF offlijn.groepnr NE iOudGroepnr AND NOT poBody:Has("bedrag":u)
+                AND NOT offlijn.subtotaal AND NOT offlijn.kolomtitel AND NOT offlijn.infolijn THEN
+            DO:
+                IF lVolgtNieuweGroep THEN offlijn.bedrag = 0.
+                ELSE IF lVolgtGroep THEN
+                    offlijn.bedrag = FormPricingBE:LineAmount(offlijn.aantal, offlijn.vprijs,
+                        offlijn.meer_min, offlijn.korting).
+            END.
+
+            IF lVolgtGroep THEN HerberekenSubtotaal(BUFFER bSubtotaal, lAankoop).
+            IF lVolgtNieuweGroep THEN HerberekenSubtotaal(BUFFER bNieuwSubtotaal, lNieuweAankoop).
             FormPricingBE:RefreshOfferte(BUFFER bPricingOfferte).
             CREATE ttOfflijn.
             CopyToTt( BUFFER offlijn, BUFFER ttOfflijn ).
@@ -571,6 +698,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
     METHOD PUBLIC VOID DeleteOfflijn( INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER, INPUT piLijnnr AS INTEGER ):
 
         DEFINE BUFFER bPricingOfferte FOR offerte.
+        DEFINE BUFFER bSubtotaal FOR offlijn.
+        DEFINE VARIABLE lVolgtGroep AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lAankoop AS LOGICAL NO-UNDO.
         EnsureOfferteExists( piOffnr, piVersie ).
 
         DO TRANSACTION:
@@ -585,7 +715,12 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offlijn &1/&2/&3 not found":u, piOffnr, piVersie, piLijnnr), 404).
 
+            IF NOT offlijn.subtotaal THEN
+                lVolgtGroep = SubtotaalVolgtGroep(piOffnr, piVersie, offlijn.groepnr,
+                    BUFFER bSubtotaal, OUTPUT lAankoop).
+
             DELETE offlijn.
+            IF lVolgtGroep THEN HerberekenSubtotaal(BUFFER bSubtotaal, lAankoop).
             FormPricingBE:RefreshOfferte(BUFFER bPricingOfferte).
         END.
 

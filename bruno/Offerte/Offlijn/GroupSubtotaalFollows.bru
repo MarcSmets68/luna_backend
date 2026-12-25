@@ -1,0 +1,28 @@
+meta {
+  name: Group - subtotaal follows member
+  type: http
+  seq: 28
+}
+
+get {
+  url: {{baseUrl}}/web/offerte/999999/1/lijn/910
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.verkoopprijs: eq 237
+  res.body.bedrag: eq 237
+}
+
+docs {
+  3 x 79 = 237. A subtotaal whose price differed from the sum of its members
+  before the change is left as is.
+}
