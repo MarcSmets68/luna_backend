@@ -1,0 +1,38 @@
+meta {
+  name: Group setup - create member line
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{baseUrl}}/web/offerte/999999/1/lijn
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "lijnnr": 900,
+    "groepnr": 900,
+    "omschrijving": "Group member",
+    "aantal": 2,
+    "verkoopprijs": 79,
+    "bedrag": 0,
+    "btwKode": "3"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.bedrag: eq 0
+}
+
+docs {
+  Member lines of a group keep bedrag 0; the price is on the subtotaal line.
+}

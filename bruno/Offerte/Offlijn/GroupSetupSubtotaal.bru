@@ -1,0 +1,39 @@
+meta {
+  name: Group setup - create subtotaal line
+  type: http
+  seq: 26
+}
+
+post {
+  url: {{baseUrl}}/web/offerte/999999/1/lijn
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "lijnnr": 910,
+    "groepnr": 900,
+    "subtotaal": true,
+    "omschrijving": "Group subtotal",
+    "aantal": 1,
+    "verkoopprijs": 158,
+    "bedrag": 158,
+    "btwKode": "3"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.bedrag: eq 158
+}
+
+docs {
+  The subtotaal price equals the sum of its members (2 x 79).
+}
