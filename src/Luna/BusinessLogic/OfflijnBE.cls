@@ -124,6 +124,13 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         OUTPUT pdAankoop AS DECIMAL ):
 
         DEFINE BUFFER bLid FOR offlijn.
+        DEFINE BUFFER bOfferte FOR offerte.
+        DEFINE VARIABLE lK4 AS LOGICAL NO-UNDO.
+
+        /* K4 discounts the subtotaal line, not the members. */
+        lK4 = CAN-FIND(FIRST bOfferte WHERE bOfferte.offnr EQ piOffnr
+                                        AND bOfferte.versie EQ piVersie
+                                        AND bOfferte.type-korting EQ "K4":u).
 
         FOR EACH bLid NO-LOCK
             WHERE bLid.offnr EQ piOffnr
@@ -132,7 +139,8 @@ CLASS Luna.BusinessLogic.OfflijnBE:
             IF bLid.subtotaal OR bLid.swStdPrijs OR bLid.variante OR bLid.infolijn
                 OR bLid.kolomtitel OR TRIM(bLid.artnr) EQ "K00":u THEN NEXT.
             ASSIGN
-                pdVerkoop = pdVerkoop + bLid.aantal * bLid.vprijs * (1 - bLid.korting / 100)
+                pdVerkoop = pdVerkoop + bLid.aantal * bLid.vprijs
+                          * (IF lK4 THEN 1 ELSE 1 - bLid.korting / 100)
                 pdAankoop = pdAankoop + bLid.aantal * bLid.aprijs
                 .
         END.
