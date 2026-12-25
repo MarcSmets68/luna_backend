@@ -1307,7 +1307,13 @@ CLASS Luna.BusinessLogic.SiktaBE:
         DO:
             FIND FIRST bBonlijn EXCLUSIVE-LOCK WHERE bBonlijn.bonnr EQ iNr AND bBonlijn.lijnnr EQ piLijnnr.
             dMeerMin = bBonlijn.meer_min.
-            NEW BonBE():ReleaseReservationForLijn(BUFFER bBonlijn, BUFFER bBon).
+            IF bBonlijn.artnr NE ttVoorstel.artnr OR pdAantal LT bBonlijn.gereserv THEN
+                NEW BonBE():ReleaseReservationForLijn(BUFFER bBonlijn, BUFFER bBon).
+            ELSE IF bBonlijn.aantal NE pdAantal THEN
+                FOR EACH bonlijn_productie EXCLUSIVE-LOCK WHERE bonlijn_productie.bonnr EQ iNr
+                    AND bonlijn_productie.blijnnr EQ piLijnnr:
+                    DELETE bonlijn_productie.
+                END.
         END.
 
         oBody = NEW JsonObject().
