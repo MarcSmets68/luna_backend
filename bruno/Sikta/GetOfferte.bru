@@ -1,0 +1,32 @@
+meta {
+  name: GetOfferte
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/web/offerte/2161043/1/sikta/10
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Reopens a configuration from its spot line. Response:
+
+  {"lijnnr": 10, "artnr": "S50M.1702.21050501", "maatwerkArtikel": false,
+   "aantal": 1, "korting": 0, "choice": {...}, "colors": {}, "kleurTbd": false,
+   "onbekendeLijnen": []}
+
+  onbekendeLijnen lists articles in the subgroup that match no accessory
+  table; a change replaces them as well.
+}

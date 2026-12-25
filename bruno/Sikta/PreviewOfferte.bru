@@ -1,0 +1,68 @@
+meta {
+  name: PreviewOfferte
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/web/offerte/2161043/1/sikta/preview
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "choice": {
+      "type": "S50M",
+      "ip": "1",
+      "led": "70",
+      "bundel": "2",
+      "body": "21",
+      "hinge": "05",
+      "skirt": "05",
+      "coat": "01",
+      "montage": "M10",
+      "filter": "0",
+      "driver": "0"
+    },
+    "aantal": 1
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Proposes a configuration; never writes. Representative response (values
+  depend on the siktaspot tables, not yet verified against LunaNew):
+
+  {
+    "teVerwijderen": [],
+    "options": {"type": [{"code": "S50M", "label": "Sikta 50"}], "ip": [], "led": [],
+      "bundel": [], "body": [], "hinge": [], "skirt": [], "coat": [], "montage": [],
+      "monKleur": [], "monExtra": [], "filter": [], "driver": []},
+    "choice": {"type": "S50M", "ip": "1", "led": "70", "bundel": "2", "body": "21",
+      "hinge": "05", "skirt": "05", "coat": "01", "montage": "M10", "monKleur": "",
+      "monExtra": "", "filter": "0", "driver": "0"},
+    "cleared": [], "errors": [], "colorParts": [],
+    "colorOptions": {"soorten": [], "afwerkingen": [], "technieken": [],
+      "specialPowder": [], "specialCustom": []},
+    "kleurTbd": false, "artnr": "S50M.1702.21050501", "omschrijving": "...",
+    "aantal": 1, "korting": 0, "voorgesteldeKorting": 0,
+    "lines": [{"rol": "spot", "artnr": "S50M.1702.21050501", "omschrijving": "...",
+      "aantal": 1, "verkoopprijs": 100.0, "korting": 0, "bedrag": 100.0}],
+    "stuklijst": [{"artnr": "...", "omschrijving": "...", "aantal": 1}],
+    "token": "..."
+  }
+
+  errors[].code: KEUZE_ONTBREEKT, AANTAL_ONGELDIG, KORTING_ONGELDIG,
+  KLEUR_ONVOLLEDIG, ARTIKEL_ONTBREEKT, MAPPING_ONTBREEKT, MAPPING_DUBBEL.
+  Add "lijnnr" to the body to preview a change of an existing configuration.
+}

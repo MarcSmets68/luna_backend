@@ -62,6 +62,7 @@ USING Luna.BusinessLogic.HerstelBE.
 USING Luna.BusinessLogic.BonLijnReserveringBE.
 USING Luna.BusinessLogic.BonLijnReserveringBevestigingBE.
 USING Luna.BusinessLogic.PakLijnBE.
+USING Luna.BusinessLogic.SiktaBE.
 USING Luna.BusinessLogic.AuthGuard.
  
 BLOCK-LEVEL ON ERROR UNDO, THROW. 
@@ -345,6 +346,14 @@ CLASS Luna.Web.BonHandler INHERITS Luna.Web.LunaWebHandler:
         DO:
             iBonnr  = ParseBonnr(cRemainder).
             cEntry2 = ENTRY(2, cRemainder, "/":u).
+
+            /* GET /bon/{bonnr}/sikta/{lijnnr} */
+            IF iSegCount EQ 3 AND cEntry2 EQ "sikta":u THEN
+            DO:
+                WriteJsonResponse(INTEGER(StatusCodeEnum:OK),
+                    NEW SiktaBE():Reconstruct("bon":u, iBonnr, 0, ParseEntryInt(cRemainder, 3, "lijnnr":u))).
+                RETURN 0.
+            END.
 
             CASE cEntry2:
                 WHEN "lijn":u THEN
@@ -702,6 +711,22 @@ CLASS Luna.Web.BonHandler INHERITS Luna.Web.LunaWebHandler:
 
             WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oItems:GetJsonObject(1)).
 
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 2 AND cEntry2 EQ "sikta":u THEN
+        DO:
+            /* POST /bon/{bonnr}/sikta (confirm configuration) */
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK),
+                NEW SiktaBE():Confirm("bon":u, iBonnr, 0, GetJsonBody(poRequest))).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 3 AND cEntry2 EQ "sikta":u AND ENTRY(3, cRemainder, "/":u) EQ "preview":u THEN
+        DO:
+            /* POST /bon/{bonnr}/sikta/preview (never writes) */
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK),
+                NEW SiktaBE():Preview("bon":u, iBonnr, 0, GetJsonBody(poRequest))).
             RETURN 0.
         END.
 

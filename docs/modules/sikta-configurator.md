@@ -1,0 +1,36 @@
+# SIKTA-configurator
+
+V12-bron: `Update/GetSiktaSpot.w` (opties, artikelcode),
+`Update/GetSiktaSamenstelling.p` (heropenen), `Offerte.w`/`Bon.w` (lijnen),
+`SiktaControle.p`, `SiktaKleurOnderdelen.p`, `GetSiktaSpotOmschrijving.p`.
+Web: `SiktaBE`, `SiktaKleurBE`.
+
+## Regels
+
+- Artikelcode: `TYPE.` + IP + lichtkleur + bundel + `.` + body, hinge, skirt, coat.
+  De spot moet als verkoopartikel (led-type `Spot`, led-kenmerk `SIKTA`) bestaan.
+- Lijnen: spot, montage, extra montage, filter, driver; zelfde subgroep en aantal.
+- Korting accessoires: offerte K1/K2 = korting van de spot, K3 = 0, K4/K5 =
+  documentkorting; bon = korting van de spot. Actieprijs: korting 0.
+- Voorgestelde korting bij een nieuwe spot: die van het eerste SIKTA-spotartikel.
+- Speciale kleur (`80`): bij bevestigen ontstaat `artikelcode_999999` met eigen
+  stuklijst. Met "nog te bepalen" wordt geen variant gemaakt. V12 maakt de
+  variant pas bij het bewaren van het document; het web bij het bevestigen.
+
+## Bewuste afwijkingen van V12
+
+- Alleen `S50M`. Andere types: LunaV12.
+- Een filter met meerdere artikels per type geeft een fout; V12 neemt het eerste
+  en negeert de IP-waarde.
+- Heropenen herkent accessoires ongeacht hun volgorde.
+- Een nieuwe configuratie komt achteraan in het document, zonder groep. Er
+  worden geen lijnen hernummerd (`bonlijn_productie` verwijst naar `lijnnr`).
+- Een bonconfiguratie in een groep met subtotaal kan niet gewijzigd worden.
+- Bevestigen controleert een `token` over documentlijnen en voorstel, tegen
+  dubbel opslaan en tussentijdse wijzigingen (geen schemawijziging).
+
+## Niet geverifieerd
+
+Niet gecompileerd en niet tegen `LunaNew` getest. Na te kijken op MarcTest:
+opties en labels van S50M, accessoirekoppelingen, prijzen, kleurvariant,
+bon-reservering en `bonlijn_productie`, rollback bij locks.
