@@ -954,7 +954,7 @@ CLASS Luna.BusinessLogic.SiktaBE:
             lcState = lcState + SUBSTITUTE("@&1;&2;&3":u, ttVoorstel.artnr, ttVoorstel.vprijs, ttVoorstel.korting).
         END.
 
-        RETURN HEX-ENCODE(SHA1-DIGEST(lcState)).
+        RETURN STRING(HEX-ENCODE(SHA1-DIGEST(lcState))).
     END METHOD.
 
     /*--------------------------------------------------------------------------
