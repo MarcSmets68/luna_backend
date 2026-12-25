@@ -513,6 +513,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         DEFINE BUFFER bNieuwSubtotaal FOR offlijn.
         DEFINE VARIABLE lVolgtNieuweGroep AS LOGICAL NO-UNDO.
         DEFINE VARIABLE lNieuweAankoop AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE iOudGroepnr AS INTEGER NO-UNDO.
         EnsureOfferteExists( piOffnr, piVersie ).
 
         EMPTY TEMP-TABLE ttOfflijn.
@@ -538,6 +539,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 lVolgtNieuweGroep = SubtotaalVolgtGroep(piOffnr, piVersie, poBody:GetInteger("groepnr":u),
                     BUFFER bNieuwSubtotaal, OUTPUT lNieuweAankoop).
 
+            iOudGroepnr = offlijn.groepnr.
             ApplyFields( INPUT poBody, BUFFER offlijn ).
 
             IF HasConflictingFlags(offlijn.subtotaal, offlijn.kolomtitel, offlijn.infolijn) THEN
@@ -551,6 +553,13 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 IF NOT poBody:Has("totaalRecupel":u) THEN
                     offlijn.totaal-recupel = ROUND(offlijn.aantal * offlijn.recupel, 2).
             END.
+
+            /* A line's price moves to the group's subtotaal when it joins, and back when it leaves. */
+            IF offlijn.groepnr NE iOudGroepnr AND NOT poBody:Has("bedrag":u)
+                AND NOT offlijn.subtotaal AND NOT offlijn.kolomtitel AND NOT offlijn.infolijn THEN
+                offlijn.bedrag = IF offlijn.groepnr NE 0 THEN 0
+                    ELSE FormPricingBE:LineAmount(offlijn.aantal, offlijn.vprijs,
+                        offlijn.meer_min, offlijn.korting).
 
             IF lVolgtGroep THEN HerberekenSubtotaal(BUFFER bSubtotaal, lAankoop).
             IF lVolgtNieuweGroep THEN HerberekenSubtotaal(BUFFER bNieuwSubtotaal, lNieuweAankoop).
