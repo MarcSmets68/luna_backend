@@ -113,6 +113,7 @@
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
+USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.BonBE.
 USING Luna.BusinessLogic.BonLijnBE.
@@ -775,7 +776,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("off_aantal":u, (IF pdSubAantal GT 1 AND NOT plSplitsen THEN pdSubAantal ELSE 1)).
         oBody:Add("swStdPrijs":u, pbSubtotaalLijn.swStdPrijs).
         oBody:Add("uitverkoop":u, pbSubtotaalLijn.uitverkoop).
-        oBody:Add("SiktaKleurKodes":u, pbSubtotaalLijn.SiktaKleurKodes[1]).
+        oBody:Add("SiktaKleurKodes":u, NEW JsonArray(pbSubtotaalLijn.SiktaKleurKodes)).
 
         hResult = NEW BonLijnBE():CreateBonLijnInternal( iBonnr, oBody, piLijnnr ).
 
@@ -902,7 +903,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("off_aantal":u, dOffAantal).
         oBody:Add("swStdPrijs":u, pbOfflijn.swStdPrijs).
         oBody:Add("uitverkoop":u, pbOfflijn.uitverkoop).
-        oBody:Add("SiktaKleurKodes":u, pbOfflijn.SiktaKleurKodes[1]).
+        oBody:Add("SiktaKleurKodes":u, NEW JsonArray(pbOfflijn.SiktaKleurKodes)).
 
         IF NOT lIsItemLijn THEN
             oBody:Add("gereserv":u, pbOfflijn.te-leveren).
@@ -1016,7 +1017,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         oBody:Add("off_aantal":u, 1).
         oBody:Add("swStdPrijs":u, pbOfflijn.swStdPrijs).
         oBody:Add("uitverkoop":u, pbOfflijn.uitverkoop).
-        oBody:Add("SiktaKleurKodes":u, pbOfflijn.SiktaKleurKodes[1]).
+        oBody:Add("SiktaKleurKodes":u, NEW JsonArray(pbOfflijn.SiktaKleurKodes)).
 
         IF NOT lIsItemLijn THEN
             oBody:Add("gereserv":u, pbOfflijn.te-leveren).
@@ -1072,6 +1073,7 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
         DEFINE BUFFER bArtikel            FOR artikel.
         DEFINE BUFFER bGewoneLedBonlijn   FOR bonlijn.
         DEFINE VARIABLE iDocLijnnr                  AS INTEGER    NO-UNDO.
+        DEFINE VARIABLE iKleurPositie               AS INTEGER    NO-UNDO.
         DEFINE VARIABLE oBody                       AS JsonObject NO-UNDO.
         DEFINE VARIABLE hResult                     AS HANDLE     NO-UNDO.
         DEFINE VARIABLE iVorigeLijnnrGewoneLedRegel AS INTEGER    NO-UNDO.
@@ -1147,8 +1149,11 @@ CLASS Luna.BusinessLogic.OfferteConversieBE:
                     bon_led.locatie            = bOffLed.locatie
                     bon_led.prebesteld         = bOffLed.prebesteld
                     bon_led.effectief-gereserv = bOffLed.effectief-gereserv
-                    bon_led.SiktaKleurKodes[1] = bOffLed.SiktaKleurKodes[1]
                     .
+
+                DO iKleurPositie = 1 TO 5:
+                    bon_led.SiktaKleurKodes[iKleurPositie] = bOffLed.SiktaKleurKodes[iKleurPositie].
+                END.
 
                 FIND FIRST bArtikel NO-LOCK WHERE bArtikel.artnr EQ bOffLed.artnr NO-ERROR.
                 IF AVAILABLE bArtikel THEN
