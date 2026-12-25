@@ -73,6 +73,14 @@ CLASS Luna.BusinessLogic.SiktaKleurBE:
         BUFFER-COPY bSource EXCEPT artnr nummer TO bSpot
             ASSIGN bSpot.artnr  = cNew
                    bSpot.nummer = NextNumber().
+        ASSIGN
+            bSpot.aantal         = 0
+            bSpot.gereserveerd   = 0
+            bSpot.besteld-kl     = 0
+            bSpot.besteld-lv     = 0
+            bSpot.pbesteld-kl    = 0
+            bSpot.x-aantal       = 0
+            bSpot.x-gereserveerd = 0.
 
         FOR EACH bOrig NO-LOCK WHERE bOrig.artnr EQ pcArtnr:
             CREATE bCopy.
