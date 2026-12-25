@@ -1,0 +1,53 @@
+meta {
+  name: ConfirmBon
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/web/bon/100000/sikta
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "choice": {
+      "type": "S50M",
+      "ip": "1",
+      "led": "70",
+      "bundel": "2",
+      "body": "21",
+      "hinge": "05",
+      "skirt": "05",
+      "coat": "01",
+      "montage": "M10",
+      "filter": "0",
+      "driver": "0"
+    },
+    "aantal": 1,
+    "korting": 0,
+    "token": "{{siktaToken}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Writes the spot line and its accessory lines in one transaction. Set
+  siktaToken to the token of the preview with the same body. Response:
+
+  {"artnr": "S50M.1702.21050501", "subgroepnr": 1, "lijnnrs": [10, 11]}
+
+  409 when the document or prices changed since the preview (also on a
+  repeated confirm), when a record is locked, or when the configuration is
+  delivered or in production. 400 when the preview has errors.
+}

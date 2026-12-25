@@ -44,6 +44,7 @@ USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
 USING Luna.BusinessLogic.OfferteBE.
 USING Luna.BusinessLogic.OfflijnBE.
+USING Luna.BusinessLogic.SiktaBE.
 USING Luna.BusinessLogic.OfferteConversieBE.
 USING Luna.BusinessLogic.AuthGuard.
 
@@ -299,6 +300,15 @@ CLASS Luna.Web.OfferteHandler INHERITS Luna.Web.LunaWebHandler:
         cRemainder = GetPathRemainder(poRequest).
         iSegCount  = SegmentCount(cRemainder).
 
+        IF iSegCount EQ 4 AND ENTRY(3, cRemainder, "/":u) EQ "sikta":u THEN
+        DO:
+            /* GET /offerte/{offnr}/{versie}/sikta/{lijnnr} */
+            ParseOffnrVersie(cRemainder, OUTPUT iOffnr, OUTPUT iVersie).
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK),
+                NEW SiktaBE():Reconstruct("offerte":u, iOffnr, iVersie, ParseLijnnr(cRemainder))).
+            RETURN 0.
+        END.
+
         IF iSegCount GE 3 THEN
         DO:
             /* GET /offerte/{offnr}/{versie}/lijn[/{lijnnr}] */
@@ -462,6 +472,25 @@ CLASS Luna.Web.OfferteHandler INHERITS Luna.Web.LunaWebHandler:
 
             WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oItems:GetJsonObject(1)).
 
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 3 AND ENTRY(3, cRemainder, "/":u) EQ "sikta":u THEN
+        DO:
+            /* POST /offerte/{offnr}/{versie}/sikta (confirm configuration) */
+            ParseOffnrVersie(cRemainder, OUTPUT iOffnr, OUTPUT iVersie).
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK),
+                NEW SiktaBE():Confirm("offerte":u, iOffnr, iVersie, oReqBody)).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 4 AND ENTRY(3, cRemainder, "/":u) EQ "sikta":u
+            AND ENTRY(4, cRemainder, "/":u) EQ "preview":u THEN
+        DO:
+            /* POST /offerte/{offnr}/{versie}/sikta/preview (never writes) */
+            ParseOffnrVersie(cRemainder, OUTPUT iOffnr, OUTPUT iVersie).
+            WriteJsonResponse(INTEGER(StatusCodeEnum:OK),
+                NEW SiktaBE():Preview("offerte":u, iOffnr, iVersie, oReqBody)).
             RETURN 0.
         END.
 

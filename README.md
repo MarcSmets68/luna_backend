@@ -1046,6 +1046,20 @@ needed) - the handler only gained path-segment routing for the extra
 `/reorder` suffix; all swap/guard logic lives in
 `Luna.BusinessLogic.OfflijnBE`.
 
+## SIKTA-configurator (`/web/offerte/{offnr}/{versie}/sikta`, `/web/bon/{bonnr}/sikta`)
+
+Stelt een SIKTA-spot samen volgens LunaV12 (`GetSiktaSpot.w`). Geen nieuwe
+PASOE-mapping: de routes vallen onder de bestaande offerte- en bon-handler.
+
+| Methode | Pad | Doel |
+|---|---|---|
+| POST | `.../sikta/preview` | opties, fouten en voorgestelde lijnen; schrijft niets |
+| POST | `.../sikta` | bevestigen (vereist `token` van de preview) |
+| GET | `.../sikta/{lijnnr}` | bestaande configuratie heropenen |
+
+Scope: type `S50M`. Regels en beperkingen:
+[docs/modules/sikta-configurator.md](docs/modules/sikta-configurator.md).
+
 ## Bon CRUD (`/web/bon`)
 Full CRUD over a curated core subset of the `bon` (customer order) table
 (~70 fields in total; only identification, customer, amount and status

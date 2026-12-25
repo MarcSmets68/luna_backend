@@ -1,0 +1,44 @@
+meta {
+  name: PreviewBon
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/web/bon/100000/sikta/preview
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "choice": {
+      "type": "S50M",
+      "ip": "1",
+      "led": "70",
+      "bundel": "2",
+      "body": "21",
+      "hinge": "05",
+      "skirt": "05",
+      "coat": "01",
+      "montage": "M10",
+      "filter": "0",
+      "driver": "0"
+    },
+    "aantal": 1
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Same response as PreviewOfferte. Use an existing open bon number.
+}
