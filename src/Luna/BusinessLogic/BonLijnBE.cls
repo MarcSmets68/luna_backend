@@ -65,6 +65,7 @@
 
 USING Progress.Lang.*.
 USING Progress.Json.JsonError.
+USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Luna.BusinessLogic.BonBE.
 USING Luna.BusinessLogic.BonHerstelBE.
@@ -241,6 +242,9 @@ CLASS Luna.BusinessLogic.BonLijnBE:
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE VOID ApplyFieldsExtended( INPUT poBody AS JsonObject, BUFFER pbBonLijn FOR bonlijn ):
 
+        DEFINE VARIABLE oKleurKodes AS JsonArray NO-UNDO.
+        DEFINE VARIABLE iKleurPositie AS INTEGER NO-UNDO.
+
         IF poBody:Has("offnr":u)          THEN pbBonLijn.offnr          = poBody:GetInteger("offnr":u).
         IF poBody:Has("versie":u)         THEN pbBonLijn.versie         = poBody:GetInteger("versie":u).
         IF poBody:Has("olijnnr":u)        THEN pbBonLijn.olijnnr        = poBody:GetInteger("olijnnr":u).
@@ -256,7 +260,14 @@ CLASS Luna.BusinessLogic.BonLijnBE:
         IF poBody:Has("off_aantal":u)     THEN pbBonLijn.off_aantal     = poBody:GetDecimal("off_aantal":u).
         IF poBody:Has("swStdPrijs":u)     THEN pbBonLijn.swStdPrijs     = poBody:GetLogical("swStdPrijs":u).
         IF poBody:Has("uitverkoop":u)     THEN pbBonLijn.uitverkoop     = poBody:GetLogical("uitverkoop":u).
-        IF poBody:Has("SiktaKleurKodes":u) THEN pbBonLijn.SiktaKleurKodes = poBody:GetCharacter("SiktaKleurKodes":u).
+        IF poBody:Has("SiktaKleurKodes":u) THEN
+        DO:
+            oKleurKodes = poBody:GetJsonArray("SiktaKleurKodes":u).
+            DO iKleurPositie = 1 TO 5:
+                pbBonLijn.SiktaKleurKodes[iKleurPositie] = IF oKleurKodes:IsNull(iKleurPositie)
+                    THEN ? ELSE oKleurKodes:GetCharacter(iKleurPositie).
+            END.
+        END.
         /* Iteratie D addition beyond the design doc's literal field list -
            see Luna.BusinessLogic.OfferteConversieBE class header, decision
            5: bonlijn.gereserv is otherwise read-only/computed (by the
