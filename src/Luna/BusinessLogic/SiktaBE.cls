@@ -1376,7 +1376,7 @@ CLASS Luna.BusinessLogic.SiktaBE:
                        bonlijn_productie.aantal  = artlijn.aantal * dRest.
             END.
 
-        IF bBon.type EQ "ORDERBEVESTIGING":u AND (plUpdate OR piLijnnr GT 0) THEN
+        IF bBon.type EQ "ORDERBEVESTIGING":u THEN
             OrderbevestigingPrintTotals:RefreshStoredOpenBon(BUFFER bBon, BUFFER bBonlijn, FALSE).
 
         RELEASE bBonlijn.
