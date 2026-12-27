@@ -20,7 +20,9 @@ Web: `SiktaBE`, `SiktaKleurBE`.
 
 ## Bewuste afwijkingen van V12
 
-- Alleen `S50M`. Andere types: LunaV12.
+- Alleen de opbouwtypes `S40M`, `S40R`, `S40J`, `S50M`, `S50R` en `S50J` (`SCOPE_TYPES`).
+  Die hebben dezelfde onderdelen (body, hinge, skirt, coat). De inbouwtypes
+  (S35F t.e.m. S95T) hebben cilinders in plaats daarvan en blijven in LunaV12.
 - Een filter met meerdere artikels per type geeft een fout; V12 neemt het eerste
   en negeert de IP-waarde.
 - Heropenen herkent accessoires ongeacht hun volgorde.
@@ -41,5 +43,5 @@ Web: `SiktaBE`, `SiktaKleurBE`.
 ## Niet geverifieerd
 
 Niet gecompileerd en niet tegen `LunaNew` getest. Na te kijken op MarcTest:
-opties en labels van S50M, accessoirekoppelingen, prijzen, kleurvariant,
+opties en labels van de opbouwtypes (S40 en S50 hebben elk eigen montages, filters en extra montages), accessoirekoppelingen, prijzen, kleurvariant,
 bon-reservering en `bonlijn_productie`, rollback bij locks.

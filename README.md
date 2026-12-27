@@ -1057,7 +1057,7 @@ PASOE-mapping: de routes vallen onder de bestaande offerte- en bon-handler.
 | POST | `.../sikta` | bevestigen (vereist `token` van de preview) |
 | GET | `.../sikta/{lijnnr}` | bestaande configuratie heropenen |
 
-Scope: type `S50M`. Regels en beperkingen:
+Scope: opbouwtypes `S40M`, `S40R`, `S40J`, `S50M`, `S50R`, `S50J`. Regels en beperkingen:
 [docs/modules/sikta-configurator.md](docs/modules/sikta-configurator.md).
 
 ## Bon CRUD (`/web/bon`)
