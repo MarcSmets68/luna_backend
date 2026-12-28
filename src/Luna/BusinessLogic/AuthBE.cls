@@ -38,6 +38,11 @@ CLASS Luna.BusinessLogic.AuthBE:
         FIELD naam                AS CHARACTER   SERIALIZE-NAME "naam":u
         FIELD niveau              AS INTEGER     SERIALIZE-NAME "niveau":u
         FIELD everyoneAdminActive AS LOGICAL     SERIALIZE-NAME "everyoneAdminActive":u
+        FIELD swControle          AS LOGICAL     SERIALIZE-NAME "swControle":u
+        FIELD swProductie         AS LOGICAL     SERIALIZE-NAME "swProductie":u
+        FIELD swPlanning          AS LOGICAL     SERIALIZE-NAME "swPlanning":u
+        FIELD admin               AS LOGICAL     SERIALIZE-NAME "admin":u
+        FIELD klant               AS CHARACTER   SERIALIZE-NAME "klant":u
         FIELD expiresAt           AS DATETIME-TZ SERIALIZE-NAME "expiresAt":u.
 
     /* Reads the AUTH_EVERYONE_ADMIN OS-environment variable feature flag
@@ -73,6 +78,17 @@ CLASS Luna.BusinessLogic.AuthBE:
             RETURN 1.
 
         RETURN piNiveau.
+
+    END METHOD.
+
+    /* V12 admin list: syspara.admin holds comma-separated gebruiker codes.
+       Independent of niveau (1 = highest). */
+    METHOD PRIVATE LOGICAL IsAdminKode( INPUT pcKode AS CHARACTER, INPUT pcAdminList AS CHARACTER ):
+
+        IF IsEveryoneAdminActive() THEN
+            RETURN TRUE.
+
+        RETURN pcAdminList NE ? AND LOOKUP(pcKode, pcAdminList) GT 0.
 
     END METHOD.
 
@@ -112,6 +128,10 @@ CLASS Luna.BusinessLogic.AuthBE:
         DEFINE VARIABLE dtExpires AS DATETIME-TZ NO-UNDO.
         DEFINE VARIABLE oThrottle AS LoginThrottle NO-UNDO.
         DEFINE VARIABLE iLockMin  AS INTEGER     NO-UNDO.
+        DEFINE VARIABLE cAdmins   AS CHARACTER   NO-UNDO.
+        DEFINE VARIABLE cKlant    AS CHARACTER   NO-UNDO.
+
+        DEFINE BUFFER bSys FOR syspara.
 
         EMPTY TEMP-TABLE ttLoginResult.
 
@@ -173,6 +193,13 @@ CLASS Luna.BusinessLogic.AuthBE:
                 .
         END.
 
+        FIND FIRST bSys NO-LOCK NO-ERROR.
+        IF AVAILABLE bSys THEN
+            ASSIGN
+                cAdmins = bSys.admin
+                cKlant  = bSys.klant
+                .
+
         CREATE ttLoginResult.
         ASSIGN
             ttLoginResult.token               = cToken
@@ -180,6 +207,11 @@ CLASS Luna.BusinessLogic.AuthBE:
             ttLoginResult.naam                = gebruiker.naam
             ttLoginResult.niveau              = GetEffectiveNiveau(gebruiker.niveau)
             ttLoginResult.everyoneAdminActive = IsEveryoneAdminActive()
+            ttLoginResult.swControle          = gebruiker.swControle EQ TRUE
+            ttLoginResult.swProductie         = gebruiker.swProductie EQ TRUE
+            ttLoginResult.swPlanning          = gebruiker.swPlanning EQ TRUE
+            ttLoginResult.admin               = IsAdminKode(gebruiker.kode, cAdmins)
+            ttLoginResult.klant               = (IF cKlant EQ ? THEN "":u ELSE cKlant)
             ttLoginResult.expiresAt           = dtExpires
             .
 

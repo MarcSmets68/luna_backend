@@ -12,8 +12,9 @@
                   PUT  /npp/kwaliteitscontrole/{bonnr}/{groepnr}/{volgnr}/items/{lijnnr}
                   POST /npp/kwaliteitscontrole/{bonnr}/{groepnr}/{volgnr}/afkeur
     Description : Thin WebHandler only - no business logic, no direct DB
-                  access. Auth follows Luna.Web.LogoutHandler's
-                  X-Auth-Token idiom (mirrors Luna.Web.NPPStockBewegingHandler).
+                  access. Auth goes through the strict AuthGuard:Check
+                  overload, which requires a valid X-Auth-Token session
+                  regardless of AUTH_ENFORCE.
                   Error-status allowlist is "400,401,403,404,409":u - 403
                   added on top of the usual "400,401,404,409" set for the
                   self-QC guard.
@@ -24,12 +25,11 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Net.HTTP.HttpHeader.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
-USING Luna.BusinessLogic.AuthBE.
+USING Luna.BusinessLogic.AuthGuard.
 USING Luna.BusinessLogic.NPPKwaliteitscontroleBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -90,27 +90,6 @@ CLASS Luna.Web.NPPKwaliteitscontroleHandler INHERITS Luna.Web.LunaWebHandler:
             UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Invalid &1 &2":u, pcLabel, cValue), 400).
 
         RETURN iValue.
-
-    END METHOD.
-
-    /* Extracts the session token from the X-Auth-Token header - mirrors
-       Luna.Web.LogoutHandler:GetAuthToken exactly. Returns "":u if the
-       header is absent/blank. */
-    METHOD PRIVATE CHARACTER GetAuthToken( INPUT poRequest AS IWebRequest ):
-
-        DEFINE VARIABLE oHeader AS HttpHeader NO-UNDO.
-        DEFINE VARIABLE cValue  AS CHARACTER  NO-UNDO.
-
-        IF NOT poRequest:HasHeader("X-Auth-Token":u) THEN
-            RETURN "":u.
-
-        oHeader = CAST(poRequest:GetHeader("X-Auth-Token":u), HttpHeader).
-        cValue  = oHeader:Value.
-
-        IF cValue EQ ? THEN
-            RETURN "":u.
-
-        RETURN TRIM(cValue).
 
     END METHOD.
 
@@ -198,7 +177,7 @@ CLASS Luna.Web.NPPKwaliteitscontroleHandler INHERITS Luna.Web.LunaWebHandler:
 
     END METHOD.
 
-    /* Maps an AppError raised by AuthBE/NPPKwaliteitscontroleBE
+    /* Maps an AppError raised by NPPKwaliteitscontroleBE
        (400/401/403/404/409) to an HTTP status code, defaulting
        unrecognized codes to 500 so no ABL stack trace ever leaks to the
        client. 403 is added on top of the usual sibling-handler
@@ -223,19 +202,10 @@ CLASS Luna.Web.NPPKwaliteitscontroleHandler INHERITS Luna.Web.LunaWebHandler:
     ------------------------------------------------------------------------------*/
     METHOD PRIVATE CHARACTER Authenticate( INPUT poRequest AS IWebRequest ):
 
-        DEFINE VARIABLE cToken  AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE cKode   AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE iNiveau AS INTEGER   NO-UNDO.
-        DEFINE VARIABLE oAuthBE AS AuthBE    NO-UNDO.
+        DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
 
-        cToken  = GetAuthToken(poRequest).
-        oAuthBE = NEW AuthBE().
-
-        IF NOT oAuthBE:ValidateToken(cToken, OUTPUT cKode, OUTPUT iNiveau) THEN
-        DO:
-            WriteErrorResponse(INTEGER(StatusCodeEnum:Unauthorized), "Ongeldige of verlopen sessie":u).
+        IF NOT AuthGuard:Check(poRequest, OUTPUT cKode) THEN
             RETURN "":u.
-        END.
 
         RETURN cKode.
 

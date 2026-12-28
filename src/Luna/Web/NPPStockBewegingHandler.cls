@@ -16,10 +16,9 @@
                                             "beweging","aantal","stock",
                                             "opm","id"}}
     Description : Thin WebHandler only - no business logic, no direct DB
-                  access. Auth follows Luna.Web.LogoutHandler's
-                  X-Auth-Token idiom (the standard Authorization header
-                  never reaches this layer on this PASOE instance - see
-                  that class's GetAuthToken comment). Error-status
+                  access. Auth goes through the strict AuthGuard:Check
+                  overload, which requires a valid X-Auth-Token session
+                  regardless of AUTH_ENFORCE. Error-status
                   allowlist is "400,401,404,409":u - this is the first
                   handler in this family needing auth, hence 401 added to
                   the usual sibling-handler "400,404,409" set.
@@ -30,39 +29,16 @@
 USING Progress.Lang.*.
 USING OpenEdge.Web.WebResponseWriter.
 USING OpenEdge.Net.HTTP.StatusCodeEnum.
-USING OpenEdge.Net.HTTP.HttpHeader.
 USING OpenEdge.Web.IWebRequest.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.ObjectModelParser.
-USING Luna.BusinessLogic.AuthBE.
+USING Luna.BusinessLogic.AuthGuard.
 USING Luna.BusinessLogic.StockBewegingBE.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
 CLASS Luna.Web.NPPStockBewegingHandler INHERITS Luna.Web.LunaWebHandler:
-
-    /* Extracts the session token from the X-Auth-Token header - mirrors
-       Luna.Web.LogoutHandler:GetAuthToken exactly (see that class for why
-       this is a custom header and not the standard Authorization one).
-       Returns "":u if the header is absent/blank. */
-    METHOD PRIVATE CHARACTER GetAuthToken( INPUT poRequest AS IWebRequest ):
-
-        DEFINE VARIABLE oHeader AS HttpHeader NO-UNDO.
-        DEFINE VARIABLE cValue  AS CHARACTER  NO-UNDO.
-
-        IF NOT poRequest:HasHeader("X-Auth-Token":u) THEN
-            RETURN "":u.
-
-        oHeader = CAST(poRequest:GetHeader("X-Auth-Token":u), HttpHeader).
-        cValue  = oHeader:Value.
-
-        IF cValue EQ ? THEN
-            RETURN "":u.
-
-        RETURN TRIM(cValue).
-
-    END METHOD.
 
     /*------------------------------------------------------------------------------
         Purpose: Parses the request body entity into a JsonObject.
@@ -193,7 +169,7 @@ CLASS Luna.Web.NPPStockBewegingHandler INHERITS Luna.Web.LunaWebHandler:
 
     END METHOD.
 
-    /* Maps an AppError raised by AuthBE/StockBewegingBE (400/401/404/409)
+    /* Maps an AppError raised by StockBewegingBE (400/401/404/409)
        to an HTTP status code, defaulting unrecognized codes to 500 so no
        ABL stack trace ever leaks to the client. Extends the usual
        sibling-handler "400,404,409" allowlist with 401 - this is the
@@ -219,24 +195,15 @@ CLASS Luna.Web.NPPStockBewegingHandler INHERITS Luna.Web.LunaWebHandler:
     ------------------------------------------------------------------------------*/
     METHOD OVERRIDE PROTECTED INTEGER HandlePost( INPUT poRequest AS IWebRequest ):
 
-        DEFINE VARIABLE cToken     AS CHARACTER      NO-UNDO.
         DEFINE VARIABLE cKode      AS CHARACTER      NO-UNDO.
-        DEFINE VARIABLE iNiveau    AS INTEGER        NO-UNDO.
         DEFINE VARIABLE oBody      AS JsonObject     NO-UNDO.
-        DEFINE VARIABLE oAuthBE    AS AuthBE         NO-UNDO.
         DEFINE VARIABLE oService   AS StockBewegingBE NO-UNDO.
         DEFINE VARIABLE hResult    AS HANDLE         NO-UNDO.
         DEFINE VARIABLE oRawResult AS JsonObject     NO-UNDO.
         DEFINE VARIABLE oResponse  AS JsonObject     NO-UNDO.
 
-        cToken  = GetAuthToken(poRequest).
-        oAuthBE = NEW AuthBE().
-
-        IF NOT oAuthBE:ValidateToken(cToken, OUTPUT cKode, OUTPUT iNiveau) THEN
-        DO:
-            WriteErrorResponse(INTEGER(StatusCodeEnum:Unauthorized), "Ongeldige of verlopen sessie":u).
+        IF NOT AuthGuard:Check(poRequest, OUTPUT cKode) THEN
             RETURN 0.
-        END.
 
         oBody = GetJsonBody(poRequest).
 
