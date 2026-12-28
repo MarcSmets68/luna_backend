@@ -169,6 +169,8 @@ required.
   not extend it with create/update/delete or wire it into auth. Added to
   the actual `openedge.properties` at `C:\OpenEdge\MarcOepas\conf` (outside
   this workspace) and the PASOE instance has been restarted to pick it up.
+- `handlerN=Luna.Web.GebruikerHandler: /gebruiker` — gebruik het eerst vrije
+  handlernummer onder `[MarcTest.ROOT.WEB]` voor de [gebruikerslijst](#gebruikerslijst-week-4-actie-4-4-lezen).
 - `handler11=Luna.Web.LeverancierHandler: /leverancier` — maps
   `/web/leverancier` (and, via the implicit trailing wildcard,
   `/web/leverancier/{levnr}`) to the leverancier (supplier) CRUD
@@ -624,6 +626,16 @@ Beide routes vereisen `X-Auth-Token` en lezen uitsluitend `NO-LOCK`. Zie [Voorra
 | GET | `/web/rapportage/kantoorplanning` | `datumVan`, `datumTot` (`YYYY-MM-DD`) |
 
 Vereist `X-Auth-Token`, leest uitsluitend `NO-LOCK` en groepeert de V12-kantoorplanningsbronnen (`klantorders`, `inkoop`, `productie`, `leveringen`, `plaatsingen`) met behoud van afzonderlijke datumsoorten en niet-blokkerende labels. Zie [Kantoorplanning](docs/modules/kantoorplanning.md).
+
+## Gebruikerslijst (Week 4, actie 4-4 lezen)
+
+`GET /web/gebruiker` vereist een geldig `X-Auth-Token`. Het endpoint
+retourneert `{"items":[...]}` met alle gebruikers (inclusief passieve),
+gesorteerd op `kode`. Per gebruiker: `kode`, `naam`, `niveau`,
+`swControle`, `swProductie`, `swPlanning` en `passief`. Er worden geen
+wachtwoorden gelezen of teruggestuurd en er zijn geen databasewrites.
+Zie de [modulebeschrijving](docs/modules/gebruikerslijst.md) en het
+[Bruno-contract](bruno/Gebruiker/Get.bru).
 
 ## Artikel CRUD (`/web/artikel`)
 Full CRUD over a curated core subset of the `artikel` table (~120 fields in
