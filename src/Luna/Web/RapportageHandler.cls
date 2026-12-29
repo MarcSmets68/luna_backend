@@ -735,8 +735,15 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
         iSegCount  = SegmentCount(cRemainder).
 
         IF cRemainder EQ "omzet-marge":u THEN DO:
-            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+            IF NOT AuthGuard:RequireFacturatieReadOnly(poRequest) THEN RETURN 0.
             HandleOmzetMarge(poRequest).
+            RETURN 0.
+        END.
+
+        IF iSegCount EQ 1 AND cRemainder EQ cVervaldagbalansSegment THEN
+        DO:
+            IF NOT AuthGuard:RequireFacturatie(poRequest) THEN RETURN 0.
+            HandleVervaldagbalans(poRequest).
             RETURN 0.
         END.
 
@@ -781,12 +788,6 @@ CLASS Luna.Web.RapportageHandler INHERITS Luna.Web.LunaWebHandler:
            AND (cRemainder EQ cOmzetSegment OR cRemainder EQ cOmzetSoortenSegment) THEN
         DO:
             HandleOmzetanalyse(poRequest, cRemainder).
-            RETURN 0.
-        END.
-
-        IF iSegCount EQ 1 AND cRemainder EQ cVervaldagbalansSegment THEN
-        DO:
-            HandleVervaldagbalans(poRequest).
             RETURN 0.
         END.
 

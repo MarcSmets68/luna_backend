@@ -262,7 +262,7 @@ CLASS Luna.Web.ArtikelHandler INHERITS Luna.Web.LunaWebHandler:
 
         iStatus = poError:GetMessageNum(1).
 
-        IF LOOKUP(STRING(iStatus), "400,404,409":u) EQ 0 THEN
+        IF LOOKUP(STRING(iStatus), "400,403,404,409":u) EQ 0 THEN
             iStatus = INTEGER(StatusCodeEnum:InternalServerError).
 
         WriteErrorResponse(iStatus, poError:GetMessage(1)).
@@ -565,8 +565,11 @@ CLASS Luna.Web.ArtikelHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE hResult  AS HANDLE     NO-UNDO.
         DEFINE VARIABLE oBody    AS JsonObject NO-UNDO.
         DEFINE VARIABLE oItems   AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE cKode    AS CHARACTER  NO-UNDO.
+        DEFINE VARIABLE lAdmin   AS LOGICAL    NO-UNDO.
+        DEFINE VARIABLE lAuth    AS LOGICAL    NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
+        IF NOT AuthGuard:CheckOptionalAdmin(poRequest, OUTPUT cKode, OUTPUT lAdmin, OUTPUT lAuth) THEN
             RETURN 0.
 
         IF GetPathRemainder(poRequest) EQ cAanvullingPath THEN
@@ -575,7 +578,7 @@ CLASS Luna.Web.ArtikelHandler INHERITS Luna.Web.LunaWebHandler:
         oService = NEW ArtikelBE().
         oReqBody = GetJsonBody(poRequest).
 
-        hResult = oService:CreateArtikel(oReqBody).
+        hResult = oService:CreateArtikel(oReqBody, lAdmin, lAuth).
         oBody   = ResultHandleToJson(hResult).
         oItems  = oBody:GetJsonArray("items":u).
 
@@ -601,8 +604,11 @@ CLASS Luna.Web.ArtikelHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE hResult  AS HANDLE     NO-UNDO.
         DEFINE VARIABLE oBody    AS JsonObject NO-UNDO.
         DEFINE VARIABLE oItems   AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE cKode    AS CHARACTER  NO-UNDO.
+        DEFINE VARIABLE lAdmin   AS LOGICAL    NO-UNDO.
+        DEFINE VARIABLE lAuth    AS LOGICAL    NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
+        IF NOT AuthGuard:CheckOptionalAdmin(poRequest, OUTPUT cKode, OUTPUT lAdmin, OUTPUT lAuth) THEN
             RETURN 0.
 
         IF GetPathRemainder(poRequest) EQ cAanvullingPath THEN
@@ -620,7 +626,7 @@ CLASS Luna.Web.ArtikelHandler INHERITS Luna.Web.LunaWebHandler:
         oService = NEW ArtikelBE().
         oReqBody = GetJsonBody(poRequest).
 
-        hResult = oService:UpdateArtikel(cArtnr, oReqBody).
+        hResult = oService:UpdateArtikel(cArtnr, oReqBody, lAdmin, lAuth).
         oBody   = ResultHandleToJson(hResult).
         oItems  = oBody:GetJsonArray("items":u).
 

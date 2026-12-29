@@ -1,0 +1,38 @@
+meta {
+  name: Rights Documenten Facturatie Forbidden (niveau > 2)
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/web/documenten/bellijst?fase=1&limit=1
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  X-Auth-Token: {{nonFacturatieToken}}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  V12 Menu.w:450-508,4928-4934: bellijst, aanmaningen en factuurdocumenten vallen
+  onder Facturatie en worden geweigerd voor niveau > 2. Niet-facturatiedocumenten
+  (offerte, orderbevestiging, verzendnota) blijven toegankelijk.
+
+  Voorbeeldrespons 403:
+
+  ```json
+  {
+    "error": {
+      "message": "Geen toegang tot Facturatie (niveau 1 of 2 vereist).",
+      "code": 403
+    }
+  }
+  ```
+}

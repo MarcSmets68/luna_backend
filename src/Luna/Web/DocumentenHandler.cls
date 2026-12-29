@@ -90,9 +90,16 @@ CLASS Luna.Web.DocumentenHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE iNa AS INTEGER NO-UNDO.
         DEFINE VARIABLE iRappel AS INTEGER NO-UNDO INITIAL ?.
 
-        IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
-        ASSIGN cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u)
-               oService = NEW DocumentenBE().
+        cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u).
+        IF cRoute EQ "bellijst":u
+            OR (cRoute EQ "werklijst":u AND LOWER(QueryValue(poRequest, "soort":u)) EQ "factuur":u)
+            OR (NUM-ENTRIES(cRoute, "/":u) EQ 3 AND LOOKUP(ENTRY(1, cRoute, "/":u), "factuur,aanmaning":u) GT 0) THEN DO:
+            IF NOT AuthGuard:RequireFacturatieReadOnly(poRequest) THEN RETURN 0.
+        END.
+        ELSE DO:
+            IF NOT AuthGuard:CheckReadOnly(poRequest) THEN RETURN 0.
+        END.
+        oService = NEW DocumentenBE().
         IF cRoute EQ "config":u THEN DO:
             oData = NEW JsonObject().
             oData:Add("writesEnabled":u, OrderbevestigingBE:IsWritesEnabled()).
@@ -206,7 +213,7 @@ CLASS Luna.Web.DocumentenHandler INHERITS Luna.Web.LunaWebHandler:
         cRoute = TRIM(SUBSTRING(poRequest:PathInfo, LENGTH("/documenten":u) + 1), "/":u).
         cSoort = ENTRY(1, cRoute, "/":u).
         IF cSoort EQ "aanmaning":u THEN DO:
-            IF NOT AuthGuard:CheckReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
+            IF NOT AuthGuard:RequireFacturatieReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
             IF NUM-ENTRIES(cRoute, "/":u) NE 3 OR ENTRY(3, cRoute, "/":u) NE "registreren":u THEN
                 UNDO, THROW NEW AppError("Documentroute niet gevonden.":u, 404).
             iNummer = NumberValue(ENTRY(2, cRoute, "/":u), ?, 1).
@@ -232,7 +239,10 @@ CLASS Luna.Web.DocumentenHandler INHERITS Luna.Web.LunaWebHandler:
             Respond(200, oAfkeur:Boek(iNummer, cKode)).
             RETURN 0.
         END.
-        IF LOOKUP(cSoort, "verzendnota,factuur":u) GT 0 THEN DO:
+        IF cSoort EQ "factuur":u THEN DO:
+            IF NOT AuthGuard:RequireFacturatieReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
+        END.
+        ELSE IF cSoort EQ "verzendnota":u THEN DO:
             IF NOT AuthGuard:CheckReadOnly(poRequest, OUTPUT cKode) THEN RETURN 0.
         END.
         ELSE DO:

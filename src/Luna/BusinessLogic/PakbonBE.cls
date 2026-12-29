@@ -86,6 +86,8 @@ CLASS Luna.BusinessLogic.PakbonBE:
         FIELD tracknr        AS CHARACTER SERIALIZE-NAME "tracknr":u
         FIELD verzending     AS DATE      SERIALIZE-NAME "verzending":u
         FIELD projectnr      AS INTEGER   SERIALIZE-NAME "projectnr":u
+        FIELD vrtgw          AS CHARACTER SERIALIZE-NAME "vrtgw":u
+        FIELD project        AS CHARACTER SERIALIZE-NAME "project":u
         INDEX idx-paknr IS PRIMARY paknr DESCENDING.
 
     METHOD PRIVATE VOID CopyToTt( BUFFER pbPakbon FOR pakbon, BUFFER pbTt FOR ttPakbon ):
@@ -123,6 +125,8 @@ CLASS Luna.BusinessLogic.PakbonBE:
             pbTt.tracknr        = pbPakbon.tracknr
             pbTt.verzending     = pbPakbon.verzending
             pbTt.projectnr      = pbPakbon.projectnr
+            pbTt.vrtgw          = pbPakbon.vrtgw
+            pbTt.project        = pbPakbon.project
             .
 
     END METHOD.
@@ -157,6 +161,8 @@ CLASS Luna.BusinessLogic.PakbonBE:
         IF poBody:Has("tracknr":u)    THEN pbPakbon.tracknr   = poBody:GetCharacter("tracknr":u).
         IF poBody:Has("verzending":u) THEN pbPakbon.verzending = poBody:GetDate("verzending":u).
         IF poBody:Has("projectnr":u)  THEN pbPakbon.projectnr = poBody:GetInteger("projectnr":u).
+        IF poBody:Has("vrtgw":u)      THEN pbPakbon.vrtgw     = poBody:GetCharacter("vrtgw":u).
+        IF poBody:Has("project":u)    THEN pbPakbon.project   = poBody:GetCharacter("project":u).
 
     END METHOD.
 
@@ -265,6 +271,11 @@ CLASS Luna.BusinessLogic.PakbonBE:
     END METHOD.
 
     METHOD PUBLIC HANDLE UpdatePakbon( INPUT piPaknr AS INTEGER, INPUT poBody AS JsonObject ):
+        RETURN UpdatePakbon(piPaknr, poBody, TRUE, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC HANDLE UpdatePakbon( INPUT piPaknr AS INTEGER, INPUT poBody AS JsonObject,
+        INPUT plAdmin AS LOGICAL, INPUT plEnforceRights AS LOGICAL ):
 
         EMPTY TEMP-TABLE ttPakbon.
 
@@ -274,6 +285,13 @@ CLASS Luna.BusinessLogic.PakbonBE:
                 UNDO, THROW NEW Progress.Lang.AppError("pakbon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE pakbon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Pakbon &1 not found":u, piPaknr), 404).
+
+            IF plEnforceRights AND NOT Luna.BusinessLogic.AuthBE:CanEditAdminHeaderFields(plAdmin) THEN
+            DO:
+                IF (poBody:Has("vrtgw":u) AND TRIM(poBody:GetCharacter("vrtgw":u)) NE TRIM(IF pakbon.vrtgw EQ ? THEN "":u ELSE pakbon.vrtgw))
+                    OR (poBody:Has("project":u) AND TRIM(poBody:GetCharacter("project":u)) NE TRIM(IF pakbon.project EQ ? THEN "":u ELSE pakbon.project)) THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("Alleen beheerders mogen vrtgw of project op een pakbon wijzigen.":u, 403).
+            END.
 
             IF pakbon.stempel EQ "O":u AND poBody:Has("stempel":u) THEN
                 IF LOOKUP(poBody:GetCharacter("stempel":u), "V,B,D":u) GT 0 THEN

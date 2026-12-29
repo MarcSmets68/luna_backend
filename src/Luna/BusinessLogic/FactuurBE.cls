@@ -93,6 +93,8 @@ CLASS Luna.BusinessLogic.FactuurBE:
         FIELD voorschot  AS DECIMAL   SERIALIZE-NAME "voorschot":u
         FIELD swFactuur  AS LOGICAL   SERIALIZE-NAME "swFactuur":u
         FIELD projectnr  AS INTEGER   SERIALIZE-NAME "projectnr":u
+        FIELD vrtgw      AS CHARACTER SERIALIZE-NAME "vrtgw":u
+        FIELD project    AS CHARACTER SERIALIZE-NAME "project":u
         FIELD opm        AS CHARACTER SERIALIZE-NAME "opm":u
         INDEX idx-facnr IS PRIMARY facnr DESCENDING.
 
@@ -126,6 +128,8 @@ CLASS Luna.BusinessLogic.FactuurBE:
             pbTt.voorschot  = pbFactuur.voorschot
             pbTt.swFactuur  = pbFactuur.swFactuur
             pbTt.projectnr  = pbFactuur.projectnr
+            pbTt.vrtgw      = pbFactuur.vrtgw
+            pbTt.project    = pbFactuur.project
             pbTt.opm        = pbFactuur.opm
             .
 
@@ -162,6 +166,8 @@ CLASS Luna.BusinessLogic.FactuurBE:
         IF poBody:Has("voorschot":u) THEN pbFactuur.voorschot = poBody:GetDecimal("voorschot":u).
         IF poBody:Has("swFactuur":u) THEN pbFactuur.swFactuur = poBody:GetLogical("swFactuur":u).
         IF poBody:Has("projectnr":u) THEN pbFactuur.projectnr = poBody:GetInteger("projectnr":u).
+        IF poBody:Has("vrtgw":u)     THEN pbFactuur.vrtgw     = poBody:GetCharacter("vrtgw":u).
+        IF poBody:Has("project":u)   THEN pbFactuur.project   = poBody:GetCharacter("project":u).
         IF poBody:Has("opm":u)       THEN pbFactuur.opm       = poBody:GetCharacter("opm":u).
 
     END METHOD.
@@ -313,6 +319,11 @@ CLASS Luna.BusinessLogic.FactuurBE:
                  as GetFactuur).
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateFactuur( INPUT piFacnr AS INTEGER, INPUT poBody AS JsonObject ):
+        RETURN UpdateFactuur(piFacnr, poBody, TRUE, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC HANDLE UpdateFactuur( INPUT piFacnr AS INTEGER, INPUT poBody AS JsonObject,
+        INPUT plAdmin AS LOGICAL, INPUT plEnforceRights AS LOGICAL ):
 
         EMPTY TEMP-TABLE ttFactuur.
 
@@ -325,6 +336,13 @@ CLASS Luna.BusinessLogic.FactuurBE:
                 UNDO, THROW NEW Progress.Lang.AppError("factuur is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE factuur THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Factuur &1 not found":u, piFacnr), 404).
+
+            IF plEnforceRights AND NOT Luna.BusinessLogic.AuthBE:CanEditAdminHeaderFields(plAdmin) THEN
+            DO:
+                IF (poBody:Has("vrtgw":u) AND TRIM(poBody:GetCharacter("vrtgw":u)) NE TRIM(IF factuur.vrtgw EQ ? THEN "":u ELSE factuur.vrtgw))
+                    OR (poBody:Has("project":u) AND TRIM(poBody:GetCharacter("project":u)) NE TRIM(IF factuur.project EQ ? THEN "":u ELSE factuur.project)) THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("Alleen beheerders mogen vrtgw of project op een factuur wijzigen.":u, 403).
+            END.
 
             IF factuur.stempel EQ "O":u AND poBody:Has("stempel":u) THEN
                 IF LOOKUP(poBody:GetCharacter("stempel":u), "V,B,D":u) GT 0 THEN

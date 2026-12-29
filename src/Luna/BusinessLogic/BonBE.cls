@@ -100,6 +100,8 @@ CLASS Luna.BusinessLogic.BonBE:
         FIELD ladres        AS CHARACTER SERIALIZE-NAME "ladres":u
         FIELD lpostnr       AS CHARACTER SERIALIZE-NAME "lpostnr":u
         FIELD lstad         AS CHARACTER SERIALIZE-NAME "lstad":u
+        FIELD vrtgw         AS CHARACTER SERIALIZE-NAME "vrtgw":u
+        FIELD project       AS CHARACTER SERIALIZE-NAME "project":u
         INDEX idx-bonnr IS PRIMARY bonnr DESCENDING. 
  
     /*------------------------------------------------------------------------------ 
@@ -139,6 +141,8 @@ CLASS Luna.BusinessLogic.BonBE:
             pbTt.ladres        = pbBon.ladres
             pbTt.lpostnr       = pbBon.lpostnr
             pbTt.lstad         = pbBon.lstad
+            pbTt.vrtgw         = pbBon.vrtgw
+            pbTt.project       = pbBon.project
             . 
  
     END METHOD. 
@@ -261,6 +265,8 @@ CLASS Luna.BusinessLogic.BonBE:
         IF poBody:Has("ladres":u)        THEN pbBon.ladres         = poBody:GetCharacter("ladres":u).
         IF poBody:Has("lpostnr":u)       THEN pbBon.lpostnr        = poBody:GetCharacter("lpostnr":u).
         IF poBody:Has("lstad":u)         THEN pbBon.lstad          = poBody:GetCharacter("lstad":u).
+        IF poBody:Has("vrtgw":u)         THEN pbBon.vrtgw          = poBody:GetCharacter("vrtgw":u).
+        IF poBody:Has("project":u)       THEN pbBon.project        = poBody:GetCharacter("project":u).
 
     END METHOD.
 
@@ -352,6 +358,11 @@ CLASS Luna.BusinessLogic.BonBE:
                  or an open bon is being moved to V, B or D.
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateBon( INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject ):
+        RETURN UpdateBon(piBonnr, poBody, TRUE, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC HANDLE UpdateBon( INPUT piBonnr AS INTEGER, INPUT poBody AS JsonObject,
+        INPUT plAdmin AS LOGICAL, INPUT plEnforceRights AS LOGICAL ):
 
         DEFINE VARIABLE cOldStempel AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iOldKlnr    AS INTEGER   NO-UNDO.
@@ -365,6 +376,13 @@ CLASS Luna.BusinessLogic.BonBE:
                 UNDO, THROW NEW Progress.Lang.AppError("bon is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE bon THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Bon &1 not found":u, piBonnr), 404).
+
+            IF plEnforceRights AND NOT Luna.BusinessLogic.AuthBE:CanEditAdminHeaderFields(plAdmin) THEN
+            DO:
+                IF (poBody:Has("vrtgw":u) AND TRIM(poBody:GetCharacter("vrtgw":u)) NE TRIM(IF bon.vrtgw EQ ? THEN "":u ELSE bon.vrtgw))
+                    OR (poBody:Has("project":u) AND TRIM(poBody:GetCharacter("project":u)) NE TRIM(IF bon.project EQ ? THEN "":u ELSE bon.project)) THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("Alleen beheerders mogen vrtgw of project op een bon wijzigen.":u, 403).
+            END.
 
             ASSIGN
                 cOldStempel = bon.stempel

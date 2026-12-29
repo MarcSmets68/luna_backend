@@ -75,25 +75,25 @@ CLASS Luna.BusinessLogic.AuthGuard:
 
     END METHOD.
 
-    /* Writes the 401 in the standard error format
-       {"error": {"message": ..., "code": 401}} - same as the handlers. */
-    METHOD PRIVATE STATIC VOID WriteUnauthorized( INPUT pcMessage AS CHARACTER ):
+    /* Writes a JSON error response in the standard format
+       {"error": {"message": ..., "code": <status>}} - same as the handlers. */
+    METHOD PRIVATE STATIC VOID WriteError( INPUT piStatusCode AS INTEGER, INPUT pcMessage AS CHARACTER ):
 
-        DEFINE VARIABLE oError    AS JsonObject  NO-UNDO.
-        DEFINE VARIABLE oBody     AS JsonObject  NO-UNDO.
-        DEFINE VARIABLE oResponse AS WebResponse NO-UNDO.
+        DEFINE VARIABLE oError    AS JsonObject        NO-UNDO.
+        DEFINE VARIABLE oBody     AS JsonObject        NO-UNDO.
+        DEFINE VARIABLE oResponse AS WebResponse       NO-UNDO.
         DEFINE VARIABLE oWriter   AS WebResponseWriter NO-UNDO.
 
         oError = NEW JsonObject().
         oError:Add("message":u, pcMessage).
-        oError:Add("code":u, INTEGER(StatusCodeEnum:Unauthorized)).
+        oError:Add("code":u, piStatusCode).
 
         oBody = NEW JsonObject().
         oBody:Add("error":u, oError).
 
         ASSIGN
             oResponse             = NEW WebResponse()
-            oResponse:StatusCode  = INTEGER(StatusCodeEnum:Unauthorized)
+            oResponse:StatusCode  = piStatusCode
             oResponse:Entity      = oBody
             oResponse:ContentType = "application/json":u
             .
@@ -102,6 +102,14 @@ CLASS Luna.BusinessLogic.AuthGuard:
         oWriter:Open().
         oWriter:Close().
 
+    END METHOD.
+
+    METHOD PRIVATE STATIC VOID WriteUnauthorized( INPUT pcMessage AS CHARACTER ):
+        WriteError(INTEGER(StatusCodeEnum:Unauthorized), pcMessage).
+    END METHOD.
+
+    METHOD PRIVATE STATIC VOID WriteForbidden( INPUT pcMessage AS CHARACTER ):
+        WriteError(INTEGER(StatusCodeEnum:Forbidden), pcMessage).
     END METHOD.
 
     /* Validates the request's X-Auth-Token.
@@ -137,6 +145,159 @@ CLASS Luna.BusinessLogic.AuthGuard:
     METHOD PUBLIC STATIC LOGICAL CheckReadOnly( INPUT poRequest AS IWebRequest, OUTPUT pcKode AS CHARACTER ):
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
         RETURN CheckToken(poRequest, TRUE, FALSE, OUTPUT pcKode, OUTPUT iNiveau).
+    END METHOD.
+
+    /* Strict token guard that also resolves V12 syspara.admin membership. */
+    METHOD PUBLIC STATIC LOGICAL CheckAdmin( INPUT poRequest AS IWebRequest,
+        OUTPUT pcKode AS CHARACTER, OUTPUT plAdmin AS LOGICAL ):
+        DEFINE VARIABLE iNiveau       AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lSwControle   AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSwProductie  AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSwPlanning   AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lAuth         AS LOGICAL NO-UNDO.
+        RETURN CheckTokenWithRights(poRequest, TRUE, TRUE,
+            OUTPUT pcKode, OUTPUT iNiveau, OUTPUT plAdmin,
+            OUTPUT lSwControle, OUTPUT lSwProductie, OUTPUT lSwPlanning, OUTPUT lAuth).
+    END METHOD.
+
+    /* Warn-only when AUTH_ENFORCE=false and no token is sent; whenever a
+       valid token IS sent, resolves kode + syspara.admin so BEs can enforce
+       V12 admin-only field rules without breaking unauthenticated smoke runs. */
+    METHOD PUBLIC STATIC LOGICAL CheckOptionalAdmin( INPUT poRequest AS IWebRequest,
+        OUTPUT pcKode AS CHARACTER, OUTPUT plAdmin AS LOGICAL, OUTPUT plAuthenticated AS LOGICAL ):
+        DEFINE VARIABLE iNiveau       AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lSwControle   AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSwProductie  AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSwPlanning   AS LOGICAL NO-UNDO.
+        RETURN CheckTokenWithRights(poRequest, FALSE, TRUE,
+            OUTPUT pcKode, OUTPUT iNiveau, OUTPUT plAdmin,
+            OUTPUT lSwControle, OUTPUT lSwProductie, OUTPUT lSwPlanning, OUTPUT plAuthenticated).
+    END METHOD.
+
+    /* V12 Menu.w:4928-4934: Facturatie is enkel toegankelijk voor niveau 1 of 2. */
+    METHOD PUBLIC STATIC LOGICAL RequireFacturatie( INPUT poRequest AS IWebRequest ):
+        DEFINE VARIABLE cKode   AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iNiveau AS INTEGER   NO-UNDO.
+        DEFINE VARIABLE lAdmin  AS LOGICAL   NO-UNDO.
+        DEFINE VARIABLE lAuth   AS LOGICAL   NO-UNDO.
+        RETURN RequireFacturatie(poRequest, FALSE, TRUE,
+            OUTPUT cKode, OUTPUT iNiveau, OUTPUT lAdmin, OUTPUT lAuth).
+    END METHOD.
+
+    METHOD PUBLIC STATIC LOGICAL RequireFacturatie( INPUT poRequest AS IWebRequest, OUTPUT pcKode AS CHARACTER ):
+        DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lAdmin  AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lAuth   AS LOGICAL NO-UNDO.
+        RETURN RequireFacturatie(poRequest, TRUE, TRUE,
+            OUTPUT pcKode, OUTPUT iNiveau, OUTPUT lAdmin, OUTPUT lAuth).
+    END METHOD.
+
+    METHOD PUBLIC STATIC LOGICAL RequireFacturatieReadOnly( INPUT poRequest AS IWebRequest ):
+        DEFINE VARIABLE cKode   AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iNiveau AS INTEGER   NO-UNDO.
+        DEFINE VARIABLE lAdmin  AS LOGICAL   NO-UNDO.
+        DEFINE VARIABLE lAuth   AS LOGICAL   NO-UNDO.
+        RETURN RequireFacturatie(poRequest, TRUE, FALSE,
+            OUTPUT cKode, OUTPUT iNiveau, OUTPUT lAdmin, OUTPUT lAuth).
+    END METHOD.
+
+    METHOD PUBLIC STATIC LOGICAL RequireFacturatieReadOnly( INPUT poRequest AS IWebRequest, OUTPUT pcKode AS CHARACTER ):
+        DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lAdmin  AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lAuth   AS LOGICAL NO-UNDO.
+        RETURN RequireFacturatie(poRequest, TRUE, FALSE,
+            OUTPUT pcKode, OUTPUT iNiveau, OUTPUT lAdmin, OUTPUT lAuth).
+    END METHOD.
+
+    METHOD PUBLIC STATIC LOGICAL RequireFacturatie( INPUT poRequest AS IWebRequest,
+        INPUT plRequireToken AS LOGICAL, INPUT plPruneExpired AS LOGICAL,
+        OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER,
+        OUTPUT plAdmin AS LOGICAL, OUTPUT plAuthenticated AS LOGICAL ):
+        DEFINE VARIABLE lSwControle   AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSwProductie  AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSwPlanning   AS LOGICAL NO-UNDO.
+
+        IF NOT CheckTokenWithRights(poRequest, plRequireToken, plPruneExpired,
+            OUTPUT pcKode, OUTPUT piNiveau, OUTPUT plAdmin,
+            OUTPUT lSwControle, OUTPUT lSwProductie, OUTPUT lSwPlanning, OUTPUT plAuthenticated) THEN
+            RETURN FALSE.
+
+        IF plAuthenticated AND NOT AuthBE:IsFacturatieNiveau(piNiveau) THEN
+        DO:
+            LOG-MANAGER:WRITE-MESSAGE(
+                SUBSTITUTE("AuthGuard: &1 &2 geweigerd (Facturatie vereist niveau <= 2, gebruiker &3 heeft niveau &4)":u,
+                           poRequest:Method, poRequest:PathInfo, pcKode, piNiveau), "AuthGuard":u).
+            WriteForbidden("Geen toegang tot Facturatie (niveau <= 2 vereist).":u).
+            RETURN FALSE.
+        END.
+
+        RETURN TRUE.
+
+    END METHOD.
+
+    METHOD PRIVATE STATIC LOGICAL CheckTokenWithRights( INPUT poRequest AS IWebRequest,
+        INPUT plRequireToken AS LOGICAL, INPUT plPruneExpired AS LOGICAL,
+        OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER,
+        OUTPUT plAdmin AS LOGICAL, OUTPUT plSwControle AS LOGICAL,
+        OUTPUT plSwProductie AS LOGICAL, OUTPUT plSwPlanning AS LOGICAL,
+        OUTPUT plAuthenticated AS LOGICAL ):
+        DEFINE VARIABLE cToken  AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lValid  AS LOGICAL   NO-UNDO INITIAL FALSE.
+        DEFINE VARIABLE cReason AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE oAuthBE AS AuthBE    NO-UNDO.
+
+        ASSIGN
+            pcKode          = "":u
+            piNiveau        = 0
+            plAdmin         = FALSE
+            plSwControle    = FALSE
+            plSwProductie   = FALSE
+            plSwPlanning    = FALSE
+            plAuthenticated = FALSE
+            .
+
+        IF NOT plRequireToken AND poRequest:Method EQ "OPTIONS":u THEN
+            RETURN TRUE.
+
+        cToken = GetAuthToken(poRequest).
+
+        IF cToken EQ "":u THEN
+            cReason = "ontbrekende token":u.
+        ELSE
+        DO ON ERROR UNDO, LEAVE:
+            oAuthBE = NEW AuthBE().
+            lValid  = oAuthBE:ValidateTokenWithRights(cToken, plPruneExpired,
+                OUTPUT pcKode, OUTPUT piNiveau, OUTPUT plAdmin,
+                OUTPUT plSwControle, OUTPUT plSwProductie, OUTPUT plSwPlanning).
+            CATCH oError AS Progress.Lang.Error:
+                lValid = FALSE.
+            END CATCH.
+        END.
+
+        IF lValid THEN
+        DO:
+            plAuthenticated = TRUE.
+            RETURN TRUE.
+        END.
+
+        IF cReason EQ "":u THEN
+            cReason = "ongeldige of verlopen token":u.
+
+        IF plRequireToken OR IsEnforced() THEN
+        DO:
+            LOG-MANAGER:WRITE-MESSAGE(
+                SUBSTITUTE("AuthGuard: &1 &2 geweigerd (&3)":u,
+                           poRequest:Method, poRequest:PathInfo, cReason), "AuthGuard":u).
+            WriteUnauthorized("Ongeldige of verlopen sessie":u).
+            RETURN FALSE.
+        END.
+
+        LOG-MANAGER:WRITE-MESSAGE(
+            SUBSTITUTE("AuthGuard WARNING (AUTH_ENFORCE=false, verzoek toegelaten): &1 &2 - &3":u,
+                       poRequest:Method, poRequest:PathInfo, cReason), "AuthGuard":u).
+
+        RETURN TRUE.
+
     END METHOD.
 
     METHOD PRIVATE STATIC LOGICAL CheckToken( INPUT poRequest AS IWebRequest,

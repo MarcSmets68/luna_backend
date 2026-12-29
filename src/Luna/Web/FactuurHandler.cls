@@ -384,10 +384,10 @@ CLASS Luna.Web.FactuurHandler INHERITS Luna.Web.LunaWebHandler:
 
         cRemainder = GetPathRemainder(poRequest).
         IF cRemainder EQ "boekhoudexport":u THEN DO:
-            IF AuthGuard:CheckReadOnly(poRequest) THEN WriteBoekhoudExport(poRequest).
+            IF AuthGuard:RequireFacturatieReadOnly(poRequest) THEN WriteBoekhoudExport(poRequest).
             RETURN 0.
         END.
-        IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
+        IF NOT AuthGuard:RequireFacturatie(poRequest) THEN RETURN 0.
         iSegCount  = SegmentCount(cRemainder).
 
         IF iSegCount EQ 3 AND ENTRY(2, cRemainder, "/":u) EQ "pakbon":u
@@ -600,9 +600,9 @@ CLASS Luna.Web.FactuurHandler INHERITS Luna.Web.LunaWebHandler:
         lPakbon = (iSegCount EQ 2 AND ENTRY(1, cRemainder, "/":u) EQ "pakbon":u)
             OR (iSegCount EQ 3 AND ENTRY(2, cRemainder, "/":u) EQ "pakbon":u).
         IF lPakbon THEN DO:
-            IF NOT AuthGuard:Check(poRequest, OUTPUT cKode) THEN RETURN 0.
+            IF NOT AuthGuard:RequireFacturatie(poRequest, OUTPUT cKode) THEN RETURN 0.
         END.
-        ELSE IF NOT AuthGuard:Check(poRequest) THEN RETURN 0.
+        ELSE IF NOT AuthGuard:RequireFacturatie(poRequest) THEN RETURN 0.
         oReqBody   = GetJsonBody(poRequest).
 
         IF iSegCount EQ 2 AND ENTRY(1, cRemainder, "/":u) EQ "pakbon":u THEN DO:
@@ -703,8 +703,13 @@ CLASS Luna.Web.FactuurHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE hResult    AS HANDLE     NO-UNDO.
         DEFINE VARIABLE oBody      AS JsonObject NO-UNDO.
         DEFINE VARIABLE oItems     AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE cKode      AS CHARACTER  NO-UNDO.
+        DEFINE VARIABLE iNiveau    AS INTEGER    NO-UNDO.
+        DEFINE VARIABLE lAdmin     AS LOGICAL    NO-UNDO.
+        DEFINE VARIABLE lAuth      AS LOGICAL    NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
+        IF NOT AuthGuard:RequireFacturatie(poRequest, FALSE, TRUE,
+            OUTPUT cKode, OUTPUT iNiveau, OUTPUT lAdmin, OUTPUT lAuth) THEN
             RETURN 0.
 
         cRemainder = GetPathRemainder(poRequest).
@@ -760,7 +765,7 @@ CLASS Luna.Web.FactuurHandler INHERITS Luna.Web.LunaWebHandler:
         iFacnr = ParseFacnr(cRemainder).
 
         oFactuurBE = NEW FactuurBE().
-        hResult    = oFactuurBE:UpdateFactuur(iFacnr, oReqBody).
+        hResult    = oFactuurBE:UpdateFactuur(iFacnr, oReqBody, lAdmin, lAuth).
         oBody      = ResultHandleToJson(hResult).
         oItems     = oBody:GetJsonArray("items":u).
 
@@ -796,7 +801,7 @@ CLASS Luna.Web.FactuurHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE iLedLijn   AS INTEGER    NO-UNDO.
         DEFINE VARIABLE oBody      AS JsonObject NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
+        IF NOT AuthGuard:RequireFacturatie(poRequest) THEN
             RETURN 0.
 
         cRemainder = GetPathRemainder(poRequest).

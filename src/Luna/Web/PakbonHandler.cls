@@ -466,8 +466,11 @@ CLASS Luna.Web.PakbonHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE hResult     AS HANDLE     NO-UNDO.
         DEFINE VARIABLE oBody       AS JsonObject NO-UNDO.
         DEFINE VARIABLE oItems      AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE cKode       AS CHARACTER  NO-UNDO.
+        DEFINE VARIABLE lAdmin      AS LOGICAL    NO-UNDO.
+        DEFINE VARIABLE lAuth       AS LOGICAL    NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
+        IF NOT AuthGuard:CheckOptionalAdmin(poRequest, OUTPUT cKode, OUTPUT lAdmin, OUTPUT lAuth) THEN
             RETURN 0.
 
         cRemainder = GetPathRemainder(poRequest).
@@ -503,7 +506,7 @@ CLASS Luna.Web.PakbonHandler INHERITS Luna.Web.LunaWebHandler:
         iPaknr = ParsePaknr(cRemainder).
 
         oService = NEW PakbonBE().
-        hResult  = oService:UpdatePakbon(iPaknr, oReqBody).
+        hResult  = oService:UpdatePakbon(iPaknr, oReqBody, lAdmin, lAuth).
         oBody    = ResultHandleToJson(hResult).
         oItems   = oBody:GetJsonArray("items":u).
 

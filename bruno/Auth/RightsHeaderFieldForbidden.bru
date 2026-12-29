@@ -1,0 +1,46 @@
+meta {
+  name: Rights Admin Header Field Forbidden (non-admin)
+  type: http
+  seq: 14
+}
+
+put {
+  url: {{baseUrl}}/web/bon/{{testBonnr}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-Auth-Token: {{nonAdminToken}}
+}
+
+body:json {
+  {
+    "vrtgw": "TEST"
+  }
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  V12 Bon.w:115-118,12175-12187 (analoog Offerte.w, Factuur.w, Pakbon.w):
+  het wijzigen van vrtgw/project (en opvolging op offerte) op een bestaand
+  document vereist lidmaatschap van syspara.admin (tenzij syspara.swVrtgw = true).
+  Aanmaken (POST) en het wijzigen van andere kopvelden blijven toegelaten.
+
+  Voorbeeldrespons 403:
+
+  ```json
+  {
+    "error": {
+      "message": "Alleen beheerders mogen vrtgw of project op een bon wijzigen.",
+      "code": 403
+    }
+  }
+  ```
+}

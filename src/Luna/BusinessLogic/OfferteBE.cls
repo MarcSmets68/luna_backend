@@ -87,6 +87,9 @@ CLASS Luna.BusinessLogic.OfferteBE:
         FIELD uRef          AS CHARACTER SERIALIZE-NAME "uRef":u
         FIELD besteldatum   AS DATE      SERIALIZE-NAME "besteldatum":u
         FIELD verkochtdatum AS DATE      SERIALIZE-NAME "verkochtdatum":u
+        FIELD vrtgw         AS CHARACTER SERIALIZE-NAME "vrtgw":u
+        FIELD project       AS CHARACTER SERIALIZE-NAME "project":u
+        FIELD opvolging     AS CHARACTER SERIALIZE-NAME "opvolging":u
         FIELD opm           AS CHARACTER SERIALIZE-NAME "opm":u
         INDEX idx-offnr IS PRIMARY offnr DESCENDING versie DESCENDING.
 
@@ -124,6 +127,9 @@ CLASS Luna.BusinessLogic.OfferteBE:
             pbTt.uRef          = pbOfferte.u-ref
             pbTt.besteldatum   = pbOfferte.besteldatum
             pbTt.verkochtdatum = pbOfferte.verkochtdatum
+            pbTt.vrtgw         = pbOfferte.vrtgw
+            pbTt.project       = pbOfferte.project
+            pbTt.opvolging     = pbOfferte.opvolging
             pbTt.opm           = pbOfferte.opm
             .
 
@@ -164,6 +170,9 @@ CLASS Luna.BusinessLogic.OfferteBE:
         IF poBody:Has("uRef":u)          THEN pbOfferte.u-ref         = poBody:GetCharacter("uRef":u).
         IF poBody:Has("besteldatum":u)   THEN pbOfferte.besteldatum   = poBody:GetDate("besteldatum":u).
         IF poBody:Has("verkochtdatum":u) THEN pbOfferte.verkochtdatum = poBody:GetDate("verkochtdatum":u).
+        IF poBody:Has("vrtgw":u)         THEN pbOfferte.vrtgw         = poBody:GetCharacter("vrtgw":u).
+        IF poBody:Has("project":u)       THEN pbOfferte.project       = poBody:GetCharacter("project":u).
+        IF poBody:Has("opvolging":u)     THEN pbOfferte.opvolging     = poBody:GetCharacter("opvolging":u).
         IF poBody:Has("opm":u)           THEN pbOfferte.opm           = poBody:GetCharacter("opm":u).
 
     END METHOD.
@@ -383,6 +392,11 @@ CLASS Luna.BusinessLogic.OfferteBE:
         Errors : AppError code 404 - offnr/versie not found.
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateOfferte( INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER, INPUT poBody AS JsonObject ):
+        RETURN UpdateOfferte(piOffnr, piVersie, poBody, TRUE, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC HANDLE UpdateOfferte( INPUT piOffnr AS INTEGER, INPUT piVersie AS INTEGER, INPUT poBody AS JsonObject,
+        INPUT plAdmin AS LOGICAL, INPUT plEnforceRights AS LOGICAL ):
 
         DEFINE BUFFER bKlant FOR klant.
         DEFINE VARIABLE lWasVerloren AS LOGICAL   NO-UNDO.
@@ -400,6 +414,14 @@ CLASS Luna.BusinessLogic.OfferteBE:
             IF NOT AVAILABLE offerte THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
                     SUBSTITUTE("Offerte &1/&2 not found":u, piOffnr, piVersie), 404).
+
+            IF plEnforceRights AND NOT Luna.BusinessLogic.AuthBE:CanEditAdminHeaderFields(plAdmin) THEN
+            DO:
+                IF (poBody:Has("vrtgw":u) AND TRIM(poBody:GetCharacter("vrtgw":u)) NE TRIM(IF offerte.vrtgw EQ ? THEN "":u ELSE offerte.vrtgw))
+                    OR (poBody:Has("project":u) AND TRIM(poBody:GetCharacter("project":u)) NE TRIM(IF offerte.project EQ ? THEN "":u ELSE offerte.project))
+                    OR (poBody:Has("opvolging":u) AND TRIM(poBody:GetCharacter("opvolging":u)) NE TRIM(IF offerte.opvolging EQ ? THEN "":u ELSE offerte.opvolging)) THEN
+                    UNDO, THROW NEW Progress.Lang.AppError("Alleen beheerders mogen vrtgw, project of opvolging op een offerte wijzigen.":u, 403).
+            END.
 
             lWasVerloren = offerte.verloren.
             iOldKlnr = offerte.klnr.
