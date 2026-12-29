@@ -270,7 +270,8 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                  `offnr`/`versie`/`lijnnr` are never touched here - they are
                  set once on create and are immutable.
     ------------------------------------------------------------------------------*/
-    METHOD PRIVATE VOID ApplyFields( INPUT poBody AS JsonObject, BUFFER pbOfflijn FOR offlijn ):
+    METHOD PRIVATE VOID ApplyFields( INPUT poBody AS JsonObject, BUFFER pbOfflijn FOR offlijn,
+        INPUT plCreate AS LOGICAL ):
 
         DEFINE VARIABLE cOldArtnr AS CHARACTER NO-UNDO.
 
@@ -282,7 +283,9 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         IF poBody:Has("omschrijving":u)        THEN pbOfflijn.omschr     = poBody:GetCharacter("omschrijving":u).
         IF poBody:Has("omschrijvingOfferte":u) THEN pbOfflijn.omschr-off = poBody:GetCharacter("omschrijvingOfferte":u).
         IF poBody:Has("aantal":u)              THEN pbOfflijn.aantal     = poBody:GetDecimal("aantal":u).
-        IF poBody:Has("teLeveren":u)            THEN pbOfflijn.te-leveren = poBody:GetDecimal("teLeveren":u).
+        IF plCreate AND (NOT poBody:Has("teLeveren":u) OR poBody:IsNull("teLeveren":u)) THEN
+            pbOfflijn.te-leveren = pbOfflijn.aantal.
+        ELSE IF poBody:Has("teLeveren":u)       THEN pbOfflijn.te-leveren = poBody:GetDecimal("teLeveren":u).
         IF poBody:Has("verkoopprijs":u)         THEN pbOfflijn.vprijs     = poBody:GetDecimal("verkoopprijs":u).
         IF poBody:Has("brutoVerkoopprijs":u)    THEN pbOfflijn.bprijs     = poBody:GetDecimal("brutoVerkoopprijs":u).
         IF poBody:Has("korting":u)              THEN pbOfflijn.korting    = poBody:GetDecimal("korting":u).
@@ -478,7 +481,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                 offlijn.lijnnr = iLijnnr
                 .
 
-            ApplyFields( INPUT poBody, BUFFER offlijn ).
+            ApplyFields( INPUT poBody, BUFFER offlijn, INPUT TRUE ).
             IF lVolgtGroep THEN HerberekenSubtotaal(BUFFER bSubtotaal, lAankoop).
             FormPricingBE:RefreshOfferte(BUFFER bPricingOfferte).
 
@@ -549,7 +552,7 @@ CLASS Luna.BusinessLogic.OfflijnBE:
                     BUFFER bNieuwSubtotaal, OUTPUT lNieuweAankoop).
 
             iOudGroepnr = offlijn.groepnr.
-            ApplyFields( INPUT poBody, BUFFER offlijn ).
+            ApplyFields( INPUT poBody, BUFFER offlijn, INPUT FALSE ).
 
             IF HasConflictingFlags(offlijn.subtotaal, offlijn.kolomtitel, offlijn.infolijn) THEN
                 UNDO, THROW NEW Progress.Lang.AppError(
