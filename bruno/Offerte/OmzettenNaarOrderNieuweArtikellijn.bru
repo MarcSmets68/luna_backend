@@ -1,0 +1,118 @@
+meta {
+  name: OmzettenNaarOrderNieuweArtikellijn
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{baseUrl}}/web/offerte
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "klnr": 6584201,
+    "naam": "ZTEST OFFLIJN OVERDRACHT",
+    "munt": "EUR"
+  }
+}
+
+script:pre-request {
+  if (bru.getEnvVar("convertTestQuoteWithNewArticleLine") !== "true" ||
+      bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:post-response {
+  if (res.status !== 201) throw new Error("Testofferte aanmaken mislukt");
+  const api = require("axios").create({
+    baseURL: bru.getEnvVar("baseUrl") + "/web",
+    headers: { "X-Auth-Token": bru.getVar("authToken") },
+    validateStatus: () => true
+  });
+  const offerte = "/offerte/" + res.body.offnr + "/" + res.body.versie;
+  const line = { artnr: "100%.100913110", aantal: 2, verkoopprijs: 271.42 };
+  let bon;
+  try {
+    const zero = await api.post(offerte + "/lijn", { ...line, groepnr: 1, teLeveren: 0 });
+    if (zero.status !== 201 || zero.data.teLeveren !== 0) {
+      throw new Error("Expliciet teLeveren: 0 moet behouden blijven: " + JSON.stringify(zero.data));
+    }
+    const subtotals = [];
+    for (const groepnr of [0, 1]) {
+      const subtotal = await api.post(offerte + "/lijn", { groepnr, subtotaal: true, aantal: 2 });
+      if (subtotal.status !== 201 || subtotal.data.teLeveren !== 0) {
+        throw new Error("Een subtotaal mag het aantal niet als te leveren overnemen: " + JSON.stringify(subtotal.data));
+      }
+      subtotals.push(subtotal);
+    }
+    const refused = await api.post(offerte + "/omzetten-naar-order", {});
+    if (refused.status === 200) bon = "/bon/" + refused.data.bonnr;
+    if (refused.status !== 400 || !refused.data.error?.message?.includes("no overdraagbare")) {
+      throw new Error("Een offerte met alleen regels met te leveren 0 moet niet overdraagbaar zijn: " + JSON.stringify(refused.data));
+    }
+    const nullLine = await api.post(offerte + "/lijn", { ...line, teLeveren: null });
+    for (const pending of [...subtotals, zero, nullLine].filter(response => response.status === 201)) {
+      const deleted = await api.delete(offerte + "/lijn/" + pending.data.lijnnr);
+      if (deleted.status !== 200) throw new Error("Voorbereidende offertelijn verwijderen mislukt");
+    }
+    const created = await api.post(offerte + "/lijn", line);
+    if (created.status !== 201) throw new Error("Offertelijn aanmaken mislukt: " + JSON.stringify(created.data));
+    const converted = await api.post(offerte + "/omzetten-naar-order", {});
+    if (converted.status === 200 && Number(converted.data.bonnr) > 0) bon = "/bon/" + converted.data.bonnr;
+    if (!bon) {
+      throw new Error("Offerte omzetten mislukt: " + JSON.stringify(converted.data));
+    }
+    const lines = await api.get(bon + "/lijn");
+    if (created.data.teLeveren !== line.aantal || converted.data.aantalLijnenOvergenomen !== 1 ||
+        lines.status !== 200 || lines.data.items.length !== 1 ||
+        lines.data.items[0].artnr !== line.artnr ||
+        lines.data.items[0].aantal !== line.aantal || lines.data.items[0].teLeveren !== line.aantal) {
+      throw new Error("Verwacht één orderlijn met hetzelfde artikel, aantal en te leveren");
+    }
+    if (nullLine.status !== 201 || nullLine.data.teLeveren !== line.aantal) {
+      throw new Error("teLeveren: null moet het aantal overnemen: " + JSON.stringify(nullLine.data));
+    }
+  } finally {
+    try {
+      if (bon) {
+        const lines = await api.get(bon + "/lijn");
+        if (lines.status !== 200) throw new Error("Orderlijnen lezen voor opruimen mislukt: " + bon);
+        for (const line of lines.data.items) {
+          const deleted = await api.delete(bon + "/lijn/" + line.lijnnr);
+          if (deleted.status !== 200) throw new Error("Orderlijn verwijderen mislukt: " + bon + "/lijn/" + line.lijnnr);
+        }
+        const deleted = await api.delete(bon);
+        if (deleted.status !== 200 || (await api.get(bon)).status !== 404) {
+          throw new Error("Order verwijderen of controleren mislukt: " + bon);
+        }
+      }
+    } finally {
+      const deleted = await api.delete(offerte);
+      if (deleted.status !== 200 || (await api.get(offerte)).status !== 404) {
+        throw new Error("Offerte verwijderen of controleren mislukt: " + offerte);
+      }
+    }
+  }
+}
+
+docs {
+  Schrijvende regressietest, uitsluitend op TEST 4500. Zet
+  convertTestQuoteWithNewArticleLine=true op MarcTest (localhost:8080)
+  nadat de databaseverbinding met TEST 4500 en de schrijfgoedkeuring zijn bevestigd.
+  Een ontbrekende of null teLeveren neemt bij een gewone lijn het aantal over.
+  Expliciet 0 blijft 0. Subtotalen zonder teLeveren maken een offerte niet
+  overdraagbaar. De nieuw aangemaakte offerte en order worden opgeruimd.
+}
