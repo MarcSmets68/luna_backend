@@ -68,6 +68,12 @@ CLASS Luna.BusinessLogic.AuthBE:
         RETURN piNiveau NE ? AND (piNiveau EQ 1 OR piNiveau EQ 2).
     END METHOD.
 
+    /* V12 Menu.w:4928-4934 blokkeert Facturatie met `ws-niv > 2`,
+       dus niveau <= 2 (inclusief 0) is toegelaten. */
+    METHOD PUBLIC STATIC LOGICAL IsFacturatieNiveau(INPUT piNiveau AS INTEGER):
+        RETURN piNiveau NE ? AND piNiveau LE 2.
+    END METHOD.
+
     METHOD PUBLIC STATIC LOGICAL IsNiveau1(INPUT piNiveau AS INTEGER):
         RETURN piNiveau NE ? AND piNiveau EQ 1.
     END METHOD.

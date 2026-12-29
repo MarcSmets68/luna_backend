@@ -222,12 +222,12 @@ CLASS Luna.BusinessLogic.AuthGuard:
             OUTPUT lSwControle, OUTPUT lSwProductie, OUTPUT lSwPlanning, OUTPUT plAuthenticated) THEN
             RETURN FALSE.
 
-        IF plAuthenticated AND NOT AuthBE:IsAdminNiveau(piNiveau) THEN
+        IF plAuthenticated AND NOT AuthBE:IsFacturatieNiveau(piNiveau) THEN
         DO:
             LOG-MANAGER:WRITE-MESSAGE(
-                SUBSTITUTE("AuthGuard: &1 &2 geweigerd (Facturatie vereist niveau 1 of 2, gebruiker &3 heeft niveau &4)":u,
+                SUBSTITUTE("AuthGuard: &1 &2 geweigerd (Facturatie vereist niveau <= 2, gebruiker &3 heeft niveau &4)":u,
                            poRequest:Method, poRequest:PathInfo, pcKode, piNiveau), "AuthGuard":u).
-            WriteForbidden("Geen toegang tot Facturatie (niveau 1 of 2 vereist).":u).
+            WriteForbidden("Geen toegang tot Facturatie (niveau <= 2 vereist).":u).
             RETURN FALSE.
         END.
 
