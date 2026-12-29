@@ -1,0 +1,44 @@
+meta {
+  name: Rights Artikel Overheadkost Forbidden (non-admin)
+  type: http
+  seq: 15
+}
+
+put {
+  url: {{baseUrl}}/web/artikel/{{testArtnr}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-Auth-Token: {{nonAdminToken}}
+}
+
+body:json {
+  {
+    "overheadkost": 1.25
+  }
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  V12 Update/UpdArtikel.w:6953-6955,7811-7813: artikel.overheadkost instellen
+  of wijzigen vereist lidmaatschap van syspara.admin.
+
+  Voorbeeldrespons 403:
+
+  ```json
+  {
+    "error": {
+      "message": "Alleen beheerders mogen overheadkost wijzigen.",
+      "code": 403
+    }
+  }
+  ```
+}

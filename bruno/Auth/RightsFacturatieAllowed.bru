@@ -1,0 +1,38 @@
+meta {
+  name: Rights Facturatie Allowed (niveau <= 2)
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/web/factuur?page=1&pageSize=1
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  X-Auth-Token: {{authToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+}
+
+docs {
+  V12 Menu.w:4928-4934: Facturatie is enkel toegankelijk voor niveau 1 of 2.
+  Met een sessietoken van een gebruiker met niveau 1 of 2 geeft GET /web/factuur
+  200 OK terug.
+
+  Voorbeeldrespons 200:
+
+  ```json
+  {
+    "items": [],
+    "page": 1,
+    "pageSize": 1,
+    "hasMore": false
+  }
+  ```
+}

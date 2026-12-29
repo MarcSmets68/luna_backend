@@ -116,11 +116,12 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE oService AS ProjectPlaatsingBE NO-UNDO.
         DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lAdmin AS LOGICAL NO-UNDO.
         DEFINE VARIABLE cRest AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNr AS INTEGER NO-UNDO.
         DEFINE VARIABLE iStatus AS INTEGER NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest, OUTPUT cUser) THEN RETURN 0.
+        IF NOT AuthGuard:CheckAdmin(poRequest, OUTPUT cUser, OUTPUT lAdmin) THEN RETURN 0.
         ProjectPlaatsingBE:RequireWrites().
         cRest = Remainder(poRequest).
         IF plCreate THEN DO:
@@ -133,7 +134,7 @@ CLASS Luna.Web.ProjectPlaatsingHandler INHERITS Luna.Web.LunaWebHandler:
         oBody = GetJsonBody(poRequest).
         oService = NEW ProjectPlaatsingBE().
         iStatus = (IF plCreate THEN 201 ELSE 200).
-        IF IsProject(poRequest) THEN Respond(iStatus, oService:SaveProject(iNr, oBody, cUser)).
+        IF IsProject(poRequest) THEN Respond(iStatus, oService:SaveProject(iNr, oBody, cUser, lAdmin)).
         ELSE Respond(iStatus, oService:SavePlaatsing(iNr, oBody, cUser)).
         RETURN 0.
 

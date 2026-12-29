@@ -1,0 +1,54 @@
+meta {
+  name: Rights Project Intern ID Forbidden (non-admin)
+  type: http
+  seq: 16
+}
+
+put {
+  url: {{baseUrl}}/web/project/{{testProjectnr}}
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-Auth-Token: {{nonAdminToken}}
+}
+
+body:json {
+  {
+    "version": "{{testProjectVersion}}",
+    "kop": {},
+    "uren": [
+      {
+        "datum": "2026-12-29",
+        "opm": "Test",
+        "aantal_uren": 1,
+        "id": "ANDER"
+      }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  V12 Project.w:169-170,7269-7273: enkel leden van syspara.admin mogen bij
+  interne projecturen (proj_intern) een andere gebruiker in het veld `id`
+  invullen of wijzigen. Vereist PROJECT_PLAATSING_WRITES_ENABLED=true op TEST 4500.
+
+  Voorbeeldrespons 403:
+
+  ```json
+  {
+    "error": {
+      "message": "Alleen beheerders mogen de gebruiker van interne uren wijzigen.",
+      "code": 403
+    }
+  }
+  ```
+}

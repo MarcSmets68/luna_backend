@@ -934,8 +934,11 @@ CLASS Luna.Web.BonHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE oLedBE      AS BonLedBE           NO-UNDO.
         DEFINE VARIABLE oLedQcBE    AS BonLedQcBE         NO-UNDO.
         DEFINE VARIABLE oHerstelBE  AS BonHerstelBE       NO-UNDO.
+        DEFINE VARIABLE cKode       AS CHARACTER          NO-UNDO.
+        DEFINE VARIABLE lAdmin      AS LOGICAL            NO-UNDO.
+        DEFINE VARIABLE lAuth       AS LOGICAL            NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
+        IF NOT AuthGuard:CheckOptionalAdmin(poRequest, OUTPUT cKode, OUTPUT lAdmin, OUTPUT lAuth) THEN
             RETURN 0.
 
         cRemainder = GetPathRemainder(poRequest).
@@ -957,7 +960,7 @@ CLASS Luna.Web.BonHandler INHERITS Luna.Web.LunaWebHandler:
             iBonnr = ParseBonnr(cRemainder).
 
             oService = NEW BonBE().
-            hResult  = oService:UpdateBon(iBonnr, oReqBody).
+            hResult  = oService:UpdateBon(iBonnr, oReqBody, lAdmin, lAuth).
             oBody    = ResultHandleToJson(hResult).
             oItems   = oBody:GetJsonArray("items":u).
 

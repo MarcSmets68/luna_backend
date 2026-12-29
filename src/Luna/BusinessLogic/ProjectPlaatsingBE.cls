@@ -235,6 +235,11 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
 
     METHOD PUBLIC JsonObject SaveProject(INPUT piNr AS INTEGER, INPUT poBody AS JsonObject,
                                            INPUT pcUser AS CHARACTER):
+        RETURN SaveProject(piNr, poBody, pcUser, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC JsonObject SaveProject(INPUT piNr AS INTEGER, INPUT poBody AS JsonObject,
+                                           INPUT pcUser AS CHARACTER, INPUT plAdmin AS LOGICAL):
         DEFINE BUFFER bHeader FOR project.
         DEFINE BUFFER bLast FOR project.
         DEFINE BUFFER bKlant FOR klant.
@@ -332,7 +337,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
                     oState:GetJsonArray("contacten":u)).
             IF poBody:Has("uren":u) THEN
                 Saveproj_intern(iNr, poBody:GetJsonArray("uren":u),
-                    oState:GetJsonArray("uren":u), pcUser).
+                    oState:GetJsonArray("uren":u), pcUser, plAdmin).
 
             VALIDATE bHeader.
             oResult = ProjectState(BUFFER bHeader, FALSE).
@@ -458,7 +463,7 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
     END METHOD.
 
     METHOD PRIVATE VOID Saveproj_intern(INPUT piNr AS INTEGER, INPUT poRows AS JsonArray,
-        INPUT poCurrent AS JsonArray, INPUT pcUser AS CHARACTER):
+        INPUT poCurrent AS JsonArray, INPUT pcUser AS CHARACTER, INPUT plAdmin AS LOGICAL):
         DEFINE BUFFER bRow FOR proj_intern.
         DEFINE VARIABLE oRow AS JsonObject NO-UNDO.
         DEFINE VARIABLE oOld AS JsonObject NO-UNDO.
@@ -505,6 +510,9 @@ CLASS Luna.BusinessLogic.ProjectPlaatsingBE:
                 CREATE bRow.
                 ASSIGN bRow.projectnr = piNr bRow.lijnnr = iNr bRow.datum = TODAY bRow.id = pcUser.
             END.
+            IF NOT plAdmin AND oRow:Has("id":u)
+                AND TRIM(oRow:GetCharacter("id":u)) NE TRIM(IF bRow.id EQ ? THEN "":u ELSE bRow.id) THEN
+                UNDO, THROW NEW AppError("Alleen beheerders mogen de gebruiker van interne uren wijzigen.":u, 403).
             ApplyFields(BUFFER bRow:HANDLE, oRow, cIntern).
 
             VALIDATE bRow.

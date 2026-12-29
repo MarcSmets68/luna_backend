@@ -1,0 +1,38 @@
+meta {
+  name: Rights Facturatie Forbidden (niveau > 2)
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/web/factuur?page=1&pageSize=1
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  X-Auth-Token: {{nonFacturatieToken}}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+  res.body.error.message: isString
+}
+
+docs {
+  V12 Menu.w:4928-4934: gebruikers met niveau > 2 (bv. niveau 3) krijgen 403
+  op alle /web/factuur-routes.
+
+  Voorbeeldrespons 403:
+
+  ```json
+  {
+    "error": {
+      "message": "Geen toegang tot Facturatie (niveau 1 of 2 vereist).",
+      "code": 403
+    }
+  }
+  ```
+}

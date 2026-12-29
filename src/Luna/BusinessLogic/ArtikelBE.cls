@@ -98,6 +98,7 @@ CLASS Luna.BusinessLogic.ArtikelBE:
         FIELD swExtern           AS LOGICAL   SERIALIZE-NAME "swExtern":u
         FIELD swExProductie      AS LOGICAL   SERIALIZE-NAME "swExProductie":u
         FIELD isSamengesteld     AS LOGICAL   SERIALIZE-NAME "isSamengesteld":u        /* EXISTS artlijn */
+        FIELD overheadkost       AS DECIMAL   SERIALIZE-NAME "overheadkost":u
         INDEX idx-artnr IS PRIMARY artnr.
 
     /*------------------------------------------------------------------------------
@@ -148,6 +149,7 @@ CLASS Luna.BusinessLogic.ArtikelBE:
                design §1.3. Enkel uitgevoerd op de al-beperkte resultaatpagina/rij,
                niet op de volledige 1.8M-rij scan. */
             pbTt.isSamengesteld     = CAN-FIND(FIRST artlijn WHERE artlijn.artnr EQ pbArtikel.artnr)
+            pbTt.overheadkost       = pbArtikel.overheadkost
             .
 
     END METHOD.
@@ -178,7 +180,8 @@ CLASS Luna.BusinessLogic.ArtikelBE:
         IF poBody:Has("leverancierNr":u)    THEN pbArtikel.levnr     = poBody:GetInteger("leverancierNr":u).
         IF poBody:Has("gewicht":u)          THEN pbArtikel.gewicht   = poBody:GetDecimal("gewicht":u).
         IF poBody:Has("type":u)             THEN pbArtikel.type      = poBody:GetCharacter("type":u).
-        IF poBody:Has("datum":u)            THEN pbArtikel.datum     = poBody:GetDate("datum":u).
+        IF poBody:Has("datum":u)            THEN pbArtikel.datum        = poBody:GetDate("datum":u).
+        IF poBody:Has("overheadkost":u)     THEN pbArtikel.overheadkost = poBody:GetDecimal("overheadkost":u).
 
     END METHOD.
 
@@ -629,6 +632,11 @@ CLASS Luna.BusinessLogic.ArtikelBE:
                  AppError code 409 - artnr already exists.
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE CreateArtikel( INPUT poBody AS JsonObject ):
+        RETURN CreateArtikel(poBody, TRUE, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC HANDLE CreateArtikel( INPUT poBody AS JsonObject,
+        INPUT plAdmin AS LOGICAL, INPUT plEnforceRights AS LOGICAL ):
 
         DEFINE VARIABLE cArtnr AS CHARACTER NO-UNDO.
 
@@ -636,6 +644,10 @@ CLASS Luna.BusinessLogic.ArtikelBE:
 
         IF NOT poBody:Has("artnr":u) OR TRIM(poBody:GetCharacter("artnr":u)) EQ "":u THEN
             UNDO, THROW NEW Progress.Lang.AppError("artnr is required":u, 400).
+
+        IF plEnforceRights AND NOT plAdmin AND poBody:Has("overheadkost":u)
+            AND poBody:GetDecimal("overheadkost":u) NE 0 THEN
+            UNDO, THROW NEW Progress.Lang.AppError("Alleen beheerders mogen overheadkost instellen.":u, 403).
 
         cArtnr = TRIM(poBody:GetCharacter("artnr":u)).
 
@@ -665,6 +677,11 @@ CLASS Luna.BusinessLogic.ArtikelBE:
         Errors : AppError code 404 - artnr not found.
     ------------------------------------------------------------------------------*/
     METHOD PUBLIC HANDLE UpdateArtikel( INPUT pcArtnr AS CHARACTER, INPUT poBody AS JsonObject ):
+        RETURN UpdateArtikel(pcArtnr, poBody, TRUE, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC HANDLE UpdateArtikel( INPUT pcArtnr AS CHARACTER, INPUT poBody AS JsonObject,
+        INPUT plAdmin AS LOGICAL, INPUT plEnforceRights AS LOGICAL ):
 
         EMPTY TEMP-TABLE ttArtikel.
 
@@ -674,6 +691,10 @@ CLASS Luna.BusinessLogic.ArtikelBE:
                 UNDO, THROW NEW Progress.Lang.AppError("artikel is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT AVAILABLE artikel THEN
                 UNDO, THROW NEW Progress.Lang.AppError(SUBSTITUTE("Artikel &1 not found":u, pcArtnr), 404).
+
+            IF plEnforceRights AND NOT plAdmin AND poBody:Has("overheadkost":u)
+                AND poBody:GetDecimal("overheadkost":u) NE (IF artikel.overheadkost EQ ? THEN 0 ELSE artikel.overheadkost) THEN
+                UNDO, THROW NEW Progress.Lang.AppError("Alleen beheerders mogen overheadkost wijzigen.":u, 403).
 
             ApplyFields( INPUT poBody, BUFFER artikel ).
 

@@ -68,6 +68,23 @@ CLASS Luna.BusinessLogic.AuthBE:
         RETURN piNiveau NE ? AND (piNiveau EQ 1 OR piNiveau EQ 2).
     END METHOD.
 
+    METHOD PUBLIC STATIC LOGICAL IsNiveau1(INPUT piNiveau AS INTEGER):
+        RETURN piNiveau NE ? AND piNiveau EQ 1.
+    END METHOD.
+
+    /* V12 Bon/Offerte/Factuur/Pakbon kopvelden: syspara.swVrtgw = TRUE
+       ("Vrtgw verbeterbaar") opent vrtgw/project/opvolging voor iedereen;
+       anders zijn ze op wijzigen enkel voor syspara.admin. */
+    METHOD PUBLIC STATIC LOGICAL CanEditAdminHeaderFields(INPUT plAdmin AS LOGICAL):
+        DEFINE BUFFER bSys FOR syspara.
+
+        IF plAdmin THEN
+            RETURN TRUE.
+
+        FIND FIRST bSys NO-LOCK NO-ERROR.
+        RETURN AVAILABLE bSys AND bSys.swVrtgw EQ TRUE.
+    END METHOD.
+
     /* Central "iedereen admin" override point (ontwerp paragraaf 3) -
        called by both Login() and ValidateToken() so a flag toggle applies
        to brand-new logins and to every already-open sessions next
@@ -88,7 +105,7 @@ CLASS Luna.BusinessLogic.AuthBE:
         IF IsEveryoneAdminActive() THEN
             RETURN TRUE.
 
-        RETURN pcAdminList NE ? AND LOOKUP(pcKode, pcAdminList) GT 0.
+        RETURN pcAdminList NE ? AND LOOKUP(TRIM(pcKode), REPLACE(pcAdminList, " ":u, "":u)) GT 0.
 
     END METHOD.
 
@@ -308,6 +325,54 @@ CLASS Luna.BusinessLogic.AuthBE:
         ASSIGN
             pcKode   = gebruiker.kode
             piNiveau = GetEffectiveNiveau(gebruiker.niveau)
+            .
+
+        RETURN TRUE.
+
+    END METHOD.
+
+    /* Valideert een sessietoken en levert naast kode en effectief niveau
+       ook de V12-rechtencontext (syspara.admin en gebruiker.sw*-vlaggen).
+       Strictly NO-LOCK when plPruneExpired = FALSE. */
+    METHOD PUBLIC LOGICAL ValidateTokenWithRights(
+        INPUT  pcToken        AS CHARACTER,
+        INPUT  plPruneExpired AS LOGICAL,
+        OUTPUT pcKode         AS CHARACTER,
+        OUTPUT piNiveau       AS INTEGER,
+        OUTPUT plAdmin        AS LOGICAL,
+        OUTPUT plSwControle   AS LOGICAL,
+        OUTPUT plSwProductie  AS LOGICAL,
+        OUTPUT plSwPlanning   AS LOGICAL ):
+
+        DEFINE BUFFER bGebr FOR gebruiker.
+        DEFINE BUFFER bSys  FOR syspara.
+        DEFINE VARIABLE cAdmins AS CHARACTER NO-UNDO.
+
+        ASSIGN
+            pcKode        = "":u
+            piNiveau      = 0
+            plAdmin       = FALSE
+            plSwControle  = FALSE
+            plSwProductie = FALSE
+            plSwPlanning  = FALSE
+            .
+
+        IF NOT ValidateToken(pcToken, plPruneExpired, OUTPUT pcKode, OUTPUT piNiveau) THEN
+            RETURN FALSE.
+
+        FIND FIRST bGebr NO-LOCK WHERE bGebr.kode EQ pcKode NO-ERROR.
+        IF NOT AVAILABLE bGebr THEN
+            RETURN FALSE.
+
+        FIND FIRST bSys NO-LOCK NO-ERROR.
+        IF AVAILABLE bSys THEN
+            cAdmins = bSys.admin.
+
+        ASSIGN
+            plAdmin       = IsAdminKode(pcKode, cAdmins)
+            plSwControle  = bGebr.swControle EQ TRUE
+            plSwProductie = bGebr.swProductie EQ TRUE
+            plSwPlanning  = bGebr.swPlanning EQ TRUE
             .
 
         RETURN TRUE.

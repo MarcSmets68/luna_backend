@@ -260,7 +260,7 @@ CLASS Luna.Web.OfferteHandler INHERITS Luna.Web.LunaWebHandler:
 
         iStatus = poError:GetMessageNum(1).
 
-        IF LOOKUP(STRING(iStatus), "400,404,409":u) EQ 0 THEN
+        IF LOOKUP(STRING(iStatus), "400,403,404,409":u) EQ 0 THEN
             iStatus = INTEGER(StatusCodeEnum:InternalServerError).
 
         WriteErrorResponse(iStatus, poError:GetMessage(1)).
@@ -567,8 +567,11 @@ CLASS Luna.Web.OfferteHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE hResult         AS HANDLE     NO-UNDO.
         DEFINE VARIABLE oBody           AS JsonObject NO-UNDO.
         DEFINE VARIABLE oItems          AS JsonArray  NO-UNDO.
+        DEFINE VARIABLE cKode           AS CHARACTER  NO-UNDO.
+        DEFINE VARIABLE lAdmin          AS LOGICAL    NO-UNDO.
+        DEFINE VARIABLE lAuth           AS LOGICAL    NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest) THEN
+        IF NOT AuthGuard:CheckOptionalAdmin(poRequest, OUTPUT cKode, OUTPUT lAdmin, OUTPUT lAuth) THEN
             RETURN 0.
 
         cRemainder = GetPathRemainder(poRequest).
@@ -603,7 +606,7 @@ CLASS Luna.Web.OfferteHandler INHERITS Luna.Web.LunaWebHandler:
 
         /* PUT /offerte/{offnr}/{versie} (update offerte) */
         oOfferteService = NEW OfferteBE().
-        hResult = oOfferteService:UpdateOfferte(iOffnr, iVersie, oReqBody).
+        hResult = oOfferteService:UpdateOfferte(iOffnr, iVersie, oReqBody, lAdmin, lAuth).
         oBody   = ResultHandleToJson(hResult).
         oItems  = oBody:GetJsonArray("items":u).
 

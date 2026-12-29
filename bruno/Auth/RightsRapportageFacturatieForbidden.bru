@@ -1,0 +1,37 @@
+meta {
+  name: Rights Rapportage Facturatie Forbidden (niveau > 2)
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/web/rapportage/vervaldagbalans
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+  X-Auth-Token: {{nonFacturatieToken}}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  V12 Menu.w:474,506,4928-4934: Facturatie-rapporten (vervaldagbalans en
+  omzet-marge/Statistieklijst) vereisen niveau 1 of 2.
+
+  Voorbeeldrespons 403:
+
+  ```json
+  {
+    "error": {
+      "message": "Geen toegang tot Facturatie (niveau 1 of 2 vereist).",
+      "code": 403
+    }
+  }
+  ```
+}
