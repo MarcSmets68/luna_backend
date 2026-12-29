@@ -1,0 +1,61 @@
+meta {
+  name: Get
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/web/gebruiker
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+}
+
+tests {
+  test("Geeft alleen de velden van de gebruikerslijst terug", function () {
+    const body = res.getBody();
+    expect(Object.keys(body)).to.deep.equal(["items"]);
+    for (const item of body.items) {
+      expect(item).to.have.all.keys(
+        "kode", "naam", "niveau", "swControle", "swProductie", "swPlanning", "passief"
+      );
+      expect(item.kode).to.be.a("string");
+      expect(item.naam).to.be.a("string");
+      expect(Number.isInteger(item.niveau)).to.equal(true);
+      for (const key of ["swControle", "swProductie", "swPlanning", "passief"]) {
+        expect(item[key]).to.be.a("boolean");
+      }
+    }
+  });
+}
+
+docs {
+  Leest alle gebruikers, inclusief passieve gebruikers, in volgorde van kode.
+  Vereist een geldig X-Auth-Token. Wachtwoorden worden nooit meegegeven.
+
+  Voorbeeldrespons:
+  {
+    "items": [
+      {
+        "kode": "DEMO",
+        "naam": "Voorbeeldgebruiker",
+        "niveau": 3,
+        "swControle": false,
+        "swProductie": true,
+        "swPlanning": false,
+        "passief": false
+      }
+    ]
+  }
+
+  Lege lijst: {"items":[]}.
+}
