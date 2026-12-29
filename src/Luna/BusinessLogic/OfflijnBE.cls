@@ -265,8 +265,8 @@ CLASS Luna.BusinessLogic.OfflijnBE:
     /*------------------------------------------------------------------------------
         Purpose: Applies every field present in the JSON request body onto
                  the given `offlijn` buffer. Fields absent from the body are
-                 left untouched except that btw-kode is re-defaulted if
-                 blank or if the article changes without an explicit code.
+                 left untouched except for the delivery quantity on new
+                 ordinary lines and the resolved btw-kode.
                  `offnr`/`versie`/`lijnnr` are never touched here - they are
                  set once on create and are immutable.
     ------------------------------------------------------------------------------*/
@@ -283,9 +283,6 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         IF poBody:Has("omschrijving":u)        THEN pbOfflijn.omschr     = poBody:GetCharacter("omschrijving":u).
         IF poBody:Has("omschrijvingOfferte":u) THEN pbOfflijn.omschr-off = poBody:GetCharacter("omschrijvingOfferte":u).
         IF poBody:Has("aantal":u)              THEN pbOfflijn.aantal     = poBody:GetDecimal("aantal":u).
-        IF plCreate AND (NOT poBody:Has("teLeveren":u) OR poBody:IsNull("teLeveren":u)) THEN
-            pbOfflijn.te-leveren = pbOfflijn.aantal.
-        ELSE IF poBody:Has("teLeveren":u)       THEN pbOfflijn.te-leveren = poBody:GetDecimal("teLeveren":u).
         IF poBody:Has("verkoopprijs":u)         THEN pbOfflijn.vprijs     = poBody:GetDecimal("verkoopprijs":u).
         IF poBody:Has("brutoVerkoopprijs":u)    THEN pbOfflijn.bprijs     = poBody:GetDecimal("brutoVerkoopprijs":u).
         IF poBody:Has("korting":u)              THEN pbOfflijn.korting    = poBody:GetDecimal("korting":u).
@@ -303,6 +300,13 @@ CLASS Luna.BusinessLogic.OfflijnBE:
         IF poBody:Has("subtotaal":u)             THEN pbOfflijn.subtotaal  = poBody:GetLogical("subtotaal":u).
         IF poBody:Has("kolomtitel":u)            THEN pbOfflijn.kolomtitel = poBody:GetLogical("kolomtitel":u).
         IF poBody:Has("infolijn":u)              THEN pbOfflijn.infolijn   = poBody:GetLogical("infolijn":u).
+
+        IF plCreate AND (NOT poBody:Has("teLeveren":u) OR poBody:IsNull("teLeveren":u)) THEN
+        DO:
+            IF NOT (pbOfflijn.subtotaal OR pbOfflijn.kolomtitel OR pbOfflijn.infolijn) THEN
+                pbOfflijn.te-leveren = pbOfflijn.aantal.
+        END.
+        ELSE IF poBody:Has("teLeveren":u) THEN pbOfflijn.te-leveren = poBody:GetDecimal("teLeveren":u).
 
         pbOfflijn.btw-kode = ResolveBtwKode(pbOfflijn.artnr, pbOfflijn.btw-kode).
 

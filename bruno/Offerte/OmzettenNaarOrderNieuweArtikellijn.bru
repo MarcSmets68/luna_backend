@@ -46,17 +46,25 @@ script:post-response {
   const line = { artnr: "100%.100913110", aantal: 2, verkoopprijs: 271.42 };
   let bon;
   try {
-    const zero = await api.post(offerte + "/lijn", { ...line, teLeveren: 0 });
+    const zero = await api.post(offerte + "/lijn", { ...line, groepnr: 1, teLeveren: 0 });
     if (zero.status !== 201 || zero.data.teLeveren !== 0) {
       throw new Error("Expliciet teLeveren: 0 moet behouden blijven: " + JSON.stringify(zero.data));
+    }
+    const subtotals = [];
+    for (const groepnr of [0, 1]) {
+      const subtotal = await api.post(offerte + "/lijn", { groepnr, subtotaal: true, aantal: 2 });
+      if (subtotal.status !== 201 || subtotal.data.teLeveren !== 0) {
+        throw new Error("Een subtotaal mag het aantal niet als te leveren overnemen: " + JSON.stringify(subtotal.data));
+      }
+      subtotals.push(subtotal);
     }
     const refused = await api.post(offerte + "/omzetten-naar-order", {});
     if (refused.status === 200) bon = "/bon/" + refused.data.bonnr;
     if (refused.status !== 400 || !refused.data.error?.message?.includes("no overdraagbare")) {
-      throw new Error("Een offerte met alleen een regel met te leveren 0 moet niet overdraagbaar zijn: " + JSON.stringify(refused.data));
+      throw new Error("Een offerte met alleen regels met te leveren 0 moet niet overdraagbaar zijn: " + JSON.stringify(refused.data));
     }
     const nullLine = await api.post(offerte + "/lijn", { ...line, teLeveren: null });
-    for (const pending of [zero, nullLine].filter(response => response.status === 201)) {
+    for (const pending of [...subtotals, zero, nullLine].filter(response => response.status === 201)) {
       const deleted = await api.delete(offerte + "/lijn/" + pending.data.lijnnr);
       if (deleted.status !== 200) throw new Error("Voorbereidende offertelijn verwijderen mislukt");
     }
@@ -104,6 +112,7 @@ docs {
   Schrijvende regressietest, uitsluitend op TEST 4500. Zet
   convertTestQuoteWithNewArticleLine=true op MarcTest (localhost:8080)
   nadat de databaseverbinding met TEST 4500 en de schrijfgoedkeuring zijn bevestigd.
-  Een ontbrekende of null teLeveren neemt het aantal over; expliciet 0 blijft 0
-  en is niet overdraagbaar. De nieuw aangemaakte offerte en order worden opgeruimd.
+  Een ontbrekende of null teLeveren neemt bij een gewone lijn het aantal over.
+  Expliciet 0 blijft 0. Subtotalen zonder teLeveren maken een offerte niet
+  overdraagbaar. De nieuw aangemaakte offerte en order worden opgeruimd.
 }
