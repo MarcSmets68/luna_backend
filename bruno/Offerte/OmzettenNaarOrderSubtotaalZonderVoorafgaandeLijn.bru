@@ -1,0 +1,91 @@
+meta {
+  name: OmzettenNaarOrderSubtotaalZonderVoorafgaandeLijn
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{baseUrl}}/web/offerte
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Content-Type: application/json
+  Accept: application/json
+}
+
+body:json {
+  {
+    "klnr": 6584201,
+    "naam": "ZTEST OFFLIJN SUBTOTAAL",
+    "munt": "EUR"
+  }
+}
+
+script:pre-request {
+  if (bru.getEnvVar("convertTestQuoteWithSubtotalOnly") !== "true" ||
+      bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+script:post-response {
+  if (res.status !== 201) throw new Error("Could not create a test offerte");
+  const api = require("axios").create({
+    baseURL: bru.getEnvVar("baseUrl") + "/web",
+    headers: { "X-Auth-Token": bru.getVar("authToken") },
+    validateStatus: () => true
+  });
+  const offerte = "/offerte/" + res.body.offnr + "/" + res.body.versie;
+  const check = (response, status, step) => {
+    if (response.status !== status) {
+      throw new Error(step + ": HTTP " + response.status + " " + JSON.stringify(response.data));
+    }
+    return response.data;
+  };
+  let bon;
+  try {
+    const item = check(await api.post(offerte + "/lijn", {
+      artnr: "123.206227", groepnr: 1, aantal: 1, teLeveren: 1, btwKode: "1"
+    }), 201, "Create prerequisite quote item");
+    check(await api.post(offerte + "/lijn", {
+      omschrijving: "Test subtotal", groepnr: 1, subtotaal: true,
+      aantal: 1, teLeveren: 1, btwKode: "1"
+    }), 201, "Create grouped subtotal");
+    check(await api.delete(offerte + "/lijn/" + item.lijnnr), 200, "Remove prerequisite quote item");
+
+    const converted = check(await api.post(offerte + "/omzetten-naar-order", {}), 200, "Convert quote");
+    bon = "/bon/" + converted.bonnr;
+    const lines = check(await api.get(bon + "/lijn"), 200, "Read converted lines").items;
+    if (lines.length !== 1 || !lines[0].subtotaal || lines[0].groepnr !== 1) {
+      throw new Error("Expected exactly one grouped subtotal on the order");
+    }
+  } finally {
+    try {
+      if (bon) {
+        const lines = check(await api.get(bon + "/lijn"), 200, "Read lines for cleanup").items;
+        for (const line of lines.slice().reverse()) {
+          check(await api.delete(bon + "/lijn/" + line.lijnnr), 200, "Remove order line");
+        }
+        check(await api.delete(bon), 200, "Remove order");
+        check(await api.get(bon), 404, "Verify order cleanup");
+      }
+    } finally {
+      check(await api.delete(offerte), 200, "Remove quote");
+      check(await api.get(offerte), 404, "Verify quote cleanup");
+    }
+  }
+}
+
+docs {
+  Opt-in schrijftest: zet convertTestQuoteWithSubtotalOnly=true alleen op
+  MarcTest (localhost:8080) na bevestiging van TEST 4500.
+  De offertelijn-API vereist een voorafgaand artikel bij het aanmaken
+  van het subtotaal. De test verwijdert dat artikel vóór het omzetten.
+}
