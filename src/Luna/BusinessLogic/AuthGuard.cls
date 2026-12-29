@@ -268,7 +268,7 @@ CLASS Luna.BusinessLogic.AuthGuard:
             oAuthBE = NEW AuthBE().
             lValid  = oAuthBE:ValidateTokenWithRights(cToken, plPruneExpired,
                 OUTPUT pcKode, OUTPUT piNiveau, OUTPUT plAdmin,
-                OUTPUT lSwControle, OUTPUT lSwProductie, OUTPUT lSwPlanning).
+                OUTPUT plSwControle, OUTPUT plSwProductie, OUTPUT plSwPlanning).
             CATCH oError AS Progress.Lang.Error:
                 lValid = FALSE.
             END CATCH.
