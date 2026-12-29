@@ -395,9 +395,11 @@ Shut down with:
 ## Token guard (AuthGuard, `AUTH_ENFORCE`)
 `Luna.BusinessLogic.AuthGuard:Check(poRequest)` is called at the top of every
 `HandleGet/HandlePost/HandlePut/HandleDelete` of all handlers except
-`LoginHandler` and `TestHandler` (`LogoutHandler`, `NPPStockBewegingHandler`
-and `NPPKwaliteitscontroleHandler` already validate the token themselves and
-always enforce it). It reads the `X-Auth-Token` header, calls
+`LoginHandler`, `TestHandler` (public smoke check) and `LogoutHandler`
+(`AuthBE:Logout` validates and deletes the token itself).
+`NPPStockBewegingHandler` and `NPPKwaliteitscontroleHandler` use the strict
+`Check(poRequest, OUTPUT cKode)` overload, which requires a valid token even
+when `AUTH_ENFORCE=false`. The guard reads the `X-Auth-Token` header, calls
 `AuthBE:ValidateToken` and, controlled by the OS environment variable
 `AUTH_ENFORCE` (default `false`, only `true` enables it; read on every call):
 - `false`: a missing/invalid token only writes a warning to the PASOE agent
@@ -1459,11 +1461,15 @@ cryptographic random source. The client sends the session token in
 
 | Method | Path         | Purpose                                          |
 |--------|--------------|---------------------------------------------------|
-| POST   | `/web/login`  | Body `{"kode": "...", "password": "..."}`. 200 with `{token, kode, naam, niveau, everyoneAdminActive, expiresAt}` on success. 400 (empty field), 401 (unknown kode/wrong password, identical generic message), 403 (passief account, after the password check). |
+| POST   | `/web/login`  | Body `{"kode": "...", "password": "..."}`. 200 with `{token, kode, naam, niveau, everyoneAdminActive, swControle, swProductie, swPlanning, admin, klant, expiresAt}` on success. 400 (empty field), 401 (unknown kode/wrong password, identical generic message), 403 (passief account, after the password check). |
 | POST   | `/web/logout` | Requires `X-Auth-Token: <token>` header (not `Authorization` - see deviation note above). 200 `{"message": "Uitgelogd"}` on success, 401 if the token is missing/unknown/expired, 409 if a valid token is locked. Deletes the `authenticationToken` row on success. |
 
 - **Admin levels**: only `gebruiker.niveau` 1 or 2 grants admin capabilities
   in inventory and supplier price-list import, following the LunaV12 scale.
+- **Login `admin` / `klant`**: `admin` is true when the kode is in the
+  comma-separated `syspara.admin` list (or `AUTH_EVERYONE_ADMIN` is on);
+  `klant` is `syspara.klant`. Both are informational and do not change
+  server-side rights.
 - **`AUTH_EVERYONE_ADMIN` feature flag**: an OS-environment variable read
   fresh (no caching) via `OS-GETENV()` on every `AuthBE:GetEffectiveNiveau()`
   call (used by both `Login()` and `ValidateToken()`), so a flag change

@@ -71,5 +71,4 @@ MarcTest gebruikt de test-DB `LunaNew` op poort 4500. Env-vars via `scripts/luna
 
 - Wachtwoorden in plaintext (`AuthBE.cls`) — **blocker** vóór publieke toegang (tunnel/Vercel).
 - Geen gedeelde handler-basisklasse (28× `WriteJsonResponse`/`WriteErrorResponse`).
-- Drie handlers doen eigen tokencontrole i.p.v. `AuthGuard`.
 - Geen ABLUnit-tests; CI = compile + smoke.

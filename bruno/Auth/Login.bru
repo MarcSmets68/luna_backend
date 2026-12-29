@@ -25,6 +25,12 @@ body:json {
 assert {
   res.status: eq 200
   res.body.kode: eq ABNA
+  res.body.niveau: isNumber
+  res.body.swControle: isBoolean
+  res.body.swProductie: isBoolean
+  res.body.swPlanning: isBoolean
+  res.body.admin: isBoolean
+  res.body.klant: isString
 }
 
 script:post-response {
@@ -34,8 +40,31 @@ script:post-response {
 docs {
   Logs in with a seeded test account (see Backend/scripts/SeedTestPasswords.ps1;
   the password is the secret environment variable {{testPassword}} - set it
-  in the Bruno environment, it is not stored in the repo). Returns
-  {token, kode, naam, niveau, everyoneAdminActive, expiresAt}. The
+  in the Bruno environment, it is not stored in the repo). The
   post-response script stores the token into the {{authToken}} runtime
   variable so "Logout" can use it - run this request first.
+
+  - niveau: gebruiker.niveau, LunaV12 scale (1 = highest).
+  - swControle, swProductie, swPlanning: the gebruiker flags.
+  - admin: true when kode is in the comma-separated syspara.admin list
+    (or AUTH_EVERYONE_ADMIN is on). Not derived from niveau.
+  - klant: syspara.klant ("" when not set).
+
+  Example response 200 (fictitious values):
+
+  ```json
+  {
+    "token": "0123456789abcdef0123456789abcdef0123456789ab",
+    "kode": "ABNA",
+    "naam": "Testgebruiker",
+    "niveau": 1,
+    "everyoneAdminActive": false,
+    "swControle": true,
+    "swProductie": false,
+    "swPlanning": true,
+    "admin": true,
+    "klant": "Lichthuis",
+    "expiresAt": "2026-01-15T17:00:00.000+01:00"
+  }
+  ```
 }

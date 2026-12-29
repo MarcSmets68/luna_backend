@@ -18,9 +18,10 @@
                   The standard Authorization header is intercepted by
                   PASOE/Tomcat, hence the custom X-Auth-Token header (see
                   Luna.Web.LogoutHandler).
-                  The strict Check overload also returns the session's
-                  kode for auditing. Authorization per niveau is not
-                  part of this guard.
+                  The overloads with OUTPUT pcKode (and CheckReadOnly)
+                  require a valid token regardless of AUTH_ENFORCE and
+                  return the session's kode. Authorization per niveau is
+                  not part of this guard.
                   CORS preflight (OPTIONS) requests carry no token and are
                   always let through.
     Author(s)   : Devin
