@@ -3,6 +3,7 @@ USING Progress.Json.ObjectModel.JsonDataType.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Lang.AppError.
 USING Progress.Lang.SysError.
+USING Luna.BusinessLogic.CodeLijstHelper.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
