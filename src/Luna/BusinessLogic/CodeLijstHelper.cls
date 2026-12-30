@@ -6,11 +6,17 @@ BLOCK-LEVEL ON ERROR UNDO, THROW.
 CLASS Luna.BusinessLogic.CodeLijstHelper:
 
     METHOD PUBLIC STATIC LOGICAL CanWrite(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL, INPUT pcPolicy AS CHARACTER):
+        RETURN CanWrite(piNiveau, plAdmin, pcPolicy, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC STATIC LOGICAL CanWrite(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL,
+        INPUT pcPolicy AS CHARACTER, INPUT plSwProductie AS LOGICAL):
         DEFINE VARIABLE cReadOnly AS CHARACTER NO-UNDO.
 
         cReadOnly = OS-GETENV("LUNA_READ_ONLY":u).
         IF cReadOnly NE ? AND CAPS(TRIM(cReadOnly)) EQ "TRUE":u THEN RETURN FALSE.
         CASE pcPolicy:
+            WHEN "sikta":u THEN RETURN plAdmin EQ TRUE OR AuthBE:IsNiveau1(piNiveau) OR plSwProductie EQ TRUE.
             WHEN "admin_1_2":u THEN RETURN AuthBE:IsAdminNiveau(piNiveau).
             WHEN "admin":u OR WHEN "public_read_admin_write":u THEN RETURN plAdmin EQ TRUE OR AuthBE:IsNiveau1(piNiveau).
         END CASE.
@@ -18,7 +24,12 @@ CLASS Luna.BusinessLogic.CodeLijstHelper:
     END METHOD.
 
     METHOD PUBLIC STATIC VOID RequireWriteAccess(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL, INPUT pcPolicy AS CHARACTER):
-        IF NOT CanWrite(piNiveau, plAdmin, pcPolicy) THEN
+        RequireWriteAccess(piNiveau, plAdmin, pcPolicy, FALSE).
+    END METHOD.
+
+    METHOD PUBLIC STATIC VOID RequireWriteAccess(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL,
+        INPUT pcPolicy AS CHARACTER, INPUT plSwProductie AS LOGICAL):
+        IF NOT CanWrite(piNiveau, plAdmin, pcPolicy, plSwProductie) THEN
             UNDO, THROW NEW AppError("U mag deze codelijst niet wijzigen.":u, 403).
     END METHOD.
 

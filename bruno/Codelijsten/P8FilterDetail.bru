@@ -1,0 +1,37 @@
+meta {
+  name: P8FilterDetail
+  type: http
+  seq: 187
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktafilters?kode={{p8FilterKey3Encoded}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+script:pre-request {
+  if (!bru.getEnvVar("p8FilterKey3Encoded")) {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("FilterDetail", function () {
+    expect(res.getBody()).to.include({waarde: bru.getEnvVar("p8FilterWaarde"),
+      SiktaType: bru.getEnvVar("p8FilterType"), IPwaarde: bru.getEnvVar("p8FilterIp"), artnr: ""});
+  });
+}
+
+docs {
+  Fixture na aanmaak. Gebruik `p8FilterKey3Encoded`: de eenmaal URL-gecodeerde JSON-array met waarde, type en IP-waarde. Representatief: `{"waarde":"1","SiktaType":"S40M","IPwaarde":"20","artnr":""}`.
+}

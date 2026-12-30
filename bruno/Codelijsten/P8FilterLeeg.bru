@@ -1,0 +1,31 @@
+meta {
+  name: P8FilterLeeg
+  type: http
+  seq: 193
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktafilters?q=__P8_NO_SIKTA_MATCH__
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("FilterLeeg", function () {
+    expect(res.getBody()).to.include({total: 0, canDelete: false});
+    expect(res.getBody().items).to.deep.equal([]);
+  });
+}
+
+docs {
+  Lege zoekrespons; geen DB-mutatie.
+}

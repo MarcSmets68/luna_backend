@@ -1,0 +1,36 @@
+meta {
+  name: P8FilterDeleteGeblokkeerd
+  type: http
+  seq: 194
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/siktafilters?kode=%5B%220%22%2C%220%22%2C%220%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 405
+}
+
+tests {
+  test("FilterDeleteGeblokkeerd", function () {
+    expect(res.getBody().error).to.include({code: 405});
+  });
+}
+
+docs {
+  Ongeacht of de rij bestaat, wordt verwijderen geblokkeerd. Geen DB-mutatie.
+}

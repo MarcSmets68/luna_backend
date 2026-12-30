@@ -1,0 +1,38 @@
+meta {
+  name: P8DriversLijst
+  type: http
+  seq: 181
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktadrivers
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("DriversLijst", function () {
+    const body = res.getBody();
+    expect(body.lijst).to.equal("siktadrivers");
+    expect(body.canWrite).to.be.a("boolean");
+    expect(body.canDelete).to.equal(false);
+    expect(body.items).to.be.an("array");
+    expect(body.total).to.equal(body.items.length);
+    for (const item of body.items) {
+      for (const key of ["waarde","lichtkleur"]) expect(item).to.have.property(key);
+    }
+  });
+}
+
+docs {
+  Voorbeeld: `{"lijst":"siktadrivers","items":[{"waarde":"1","lichtkleur":"27","artnr":""}],"total":1,"canWrite":true,"canDelete":false}`.
+}

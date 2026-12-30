@@ -1,0 +1,38 @@
+meta {
+  name: P8BasisArtikelLijst
+  type: http
+  seq: 183
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktabasis_artikel
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("BasisArtikelLijst", function () {
+    const body = res.getBody();
+    expect(body.lijst).to.equal("siktabasis_artikel");
+    expect(body.canWrite).to.be.a("boolean");
+    expect(body.canDelete).to.equal(false);
+    expect(body.items).to.be.an("array");
+    expect(body.total).to.equal(body.items.length);
+    for (const item of body.items) {
+      for (const key of ["SiktaCode","artnr"]) expect(item).to.have.property(key);
+    }
+  });
+}
+
+docs {
+  Voorbeeld: `{"lijst":"siktabasis_artikel","items":[{"SiktaCode":"S40M20271","artnr":"DEMO-ART","soort":"LED","aantal":1,"swException":false,"swNaked":false}],"total":1,"canWrite":true,"canDelete":false}`.
+}

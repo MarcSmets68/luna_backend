@@ -1,0 +1,38 @@
+meta {
+  name: P8MontagesLijst
+  type: http
+  seq: 179
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktamontages
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("MontagesLijst", function () {
+    const body = res.getBody();
+    expect(body.lijst).to.equal("siktamontages");
+    expect(body.canWrite).to.be.a("boolean");
+    expect(body.canDelete).to.equal(false);
+    expect(body.items).to.be.an("array");
+    expect(body.total).to.equal(body.items.length);
+    for (const item of body.items) {
+      for (const key of ["waarde","SiktaType"]) expect(item).to.have.property(key);
+    }
+  });
+}
+
+docs {
+  Voorbeeld: `{"lijst":"siktamontages","items":[{"waarde":"R10","SiktaType":"S40M","artnr":"","swKleurVariant":false}],"total":1,"canWrite":true,"canDelete":false}`.
+}

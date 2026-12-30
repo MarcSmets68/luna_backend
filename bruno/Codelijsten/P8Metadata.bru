@@ -1,0 +1,45 @@
+meta {
+  name: P8Metadata
+  type: http
+  seq: 185
+}
+
+get {
+  url: {{baseUrl}}/web/codes
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Metadata", function () {
+    const all = res.getBody().lijsten;
+    const lists = all.filter((item) => item.category === "sikta");
+    const expected = {"siktasoort":["waarde"],"siktaspot":["categorie","waarde"],"siktamontages":["waarde","SiktaType"],"siktafilters":["waarde","SiktaType","IPwaarde"],"siktadrivers":["waarde","lichtkleur"],"siktaextra":["waarde","SiktaType"],"siktabasis_artikel":["SiktaCode","artnr"],"siktaspot_artikel":["categorie","type","waarde"]};
+    expect(Object.fromEntries(lists.map((item) => [item.key, item.keyFields]))).to.deep.equal(expected);
+    for (const list of lists) {
+      expect(list.canWrite).to.be.a("boolean");
+      expect(list).to.include({canDelete: false, supportsUpdate: true});
+      for (const key of list.keyFields) expect(list.fields.find((field) => field.key === key).editable).to.equal(false);
+    }
+    const field = (key, name) => lists.find((item) => item.key === key).fields.find((item) => item.key === name);
+    expect(field("siktaextra", "montagewaarde")).to.include({editable: false, createOnly: true, requiredOnCreate: true, maxLength: 4});
+    expect(field("siktaspot", "UniekNr")).to.include({editable: false, type: "integer"});
+    expect(field("siktabasis_artikel", "aantal")).to.include({type: "decimal", decimals: 3, requiredOnCreate: true});
+    expect(field("siktaspot_artikel", "artnr")).to.include({type: "string", maxLength: 50, requiredOnCreate: true});
+    expect(all.find((item) => item.key === "post").keyFields).to.deep.equal(["land", "postnr"]);
+    expect(all.find((item) => item.key === "aanmaan").keyFields).to.deep.equal(["kode", "taal"]);
+  });
+}
+
+docs {
+  Voorbeeld: `{"key":"siktafilters","category":"sikta","keyField":"waarde","keyFields":["waarde","SiktaType","IPwaarde"],"canWrite":true,"canDelete":false}`.
+}

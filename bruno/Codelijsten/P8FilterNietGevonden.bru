@@ -1,0 +1,30 @@
+meta {
+  name: P8FilterNietGevonden
+  type: http
+  seq: 192
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktafilters?kode=%5B%22~P8%22%2C%22~P8%22%2C%22~P8%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 404
+}
+
+tests {
+  test("FilterNietGevonden", function () {
+    expect(res.getBody().error).to.include({code: 404});
+  });
+}
+
+docs {
+  Leesproef met een niet-bestaande synthetische triple. Controleer vooraf dat die niet bestaat.
+}

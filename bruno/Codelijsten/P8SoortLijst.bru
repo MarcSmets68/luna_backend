@@ -1,0 +1,38 @@
+meta {
+  name: P8SoortLijst
+  type: http
+  seq: 177
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktasoort
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("SoortLijst", function () {
+    const body = res.getBody();
+    expect(body.lijst).to.equal("siktasoort");
+    expect(body.canWrite).to.be.a("boolean");
+    expect(body.canDelete).to.equal(false);
+    expect(body.items).to.be.an("array");
+    expect(body.total).to.equal(body.items.length);
+    for (const item of body.items) {
+      for (const key of ["waarde"]) expect(item).to.have.property(key);
+    }
+  });
+}
+
+docs {
+  Voorbeeld: `{"lijst":"siktasoort","items":[{"waarde":"0","SiktaTypes":"S40M,S50M"}],"total":1,"canWrite":true,"canDelete":false}`.
+}

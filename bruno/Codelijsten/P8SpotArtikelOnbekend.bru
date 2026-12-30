@@ -1,0 +1,40 @@
+meta {
+  name: P8SpotArtikelOnbekend
+  type: http
+  seq: 195
+}
+
+post {
+  url: {{baseUrl}}/web/codes/siktaspot_artikel
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"categorie":"BODY","type":"S40M","waarde":"~P8","artnr":"__P8_NONEXISTENT_ARTICLE__"}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("SpotArtikelOnbekend", function () {
+    expect(res.getBody().error).to.include({code: 400, message: "Onbekend artikelnummer."});
+  });
+}
+
+docs {
+  Geen DB-mutatie. Controleer vooraf dat dit synthetische artikelnummer niet bestaat.
+}
