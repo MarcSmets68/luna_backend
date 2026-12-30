@@ -1,0 +1,30 @@
+meta {
+  name: P2HerstelstatusToevoegen
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{baseUrl}}/web/codes/herstelstatus
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"stempel":"ZZ P2 TEST","volgnr":900,"controletijd":2.5}
+}
+
+assert {
+  res.status: eq 201
+  res.body.stempel: eq ZZ P2 TEST
+  res.body.controletijd: eq 2.5
+}
+
+docs {
+  Alleen op TEST met een bevestigde schrijfslot; controleer vooraf dat de code niet bestaat en verwijder de fixture na afloop. Voorbeeld: `{"stempel":"ZZ P2 TEST","volgnr":900,"swVast":false,"swMagazijn":false,"swTerPlaatse":false,"controletijd":2.5}`.
+}

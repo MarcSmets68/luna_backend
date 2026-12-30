@@ -1,0 +1,29 @@
+meta {
+  name: P2VasteHerstelstatusWijzigenGeweigerd
+  type: http
+  seq: 19
+}
+
+put {
+  url: {{baseUrl}}/web/codes/herstelstatus/{{p2FixedStatusPath}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"swVast":false}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Alleen op TEST met een bevestigde schrijfslot. Stel p2FixedStatusPath in op de URL-gecodeerde stempel van een vooraf gecontroleerde vaste status. Voorbeeld: `{"error":{"code":400,"message":"Vaste herstelstatus kan niet ongedaan gemaakt worden."}}`.
+}

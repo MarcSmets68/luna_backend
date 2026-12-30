@@ -1,0 +1,25 @@
+meta {
+  name: P2HerstelstatusLeeg
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/web/codes/herstelstatus?q=ZZ-DIT-BESTAAT-NIET-PR-P2
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.total: eq 0
+}
+
+docs {
+  Voorbeeld: `{"lijst":"herstelstatus","items":[],"total":0,"canWrite":true}`.
+}

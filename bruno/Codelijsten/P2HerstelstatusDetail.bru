@@ -1,0 +1,25 @@
+meta {
+  name: P2HerstelstatusDetail
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/web/codes/herstelstatus/IN%20HERSTELLING
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.stempel: eq IN HERSTELLING
+}
+
+docs {
+  Op een TEST-dataset met de V12-status IN HERSTELLING. Voorbeeld: `{"stempel":"IN HERSTELLING","volgnr":5,"swVast":true,"swMagazijn":true,"swTerPlaatse":false,"controletijd":2.5}`.
+}

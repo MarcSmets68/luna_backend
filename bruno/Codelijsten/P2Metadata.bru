@@ -1,0 +1,35 @@
+meta {
+  name: P2Metadata
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/web/codes
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("P2 levert vijf lijsten met de juiste sleutel en veldtypes", () => {
+    const lists = res.getBody().lijsten.filter((list) => list.category === "voorwaarden");
+    expect(lists.map((list) => list.key).sort()).to.deep.equal(["btermijn", "bwijze", "herstelstatus", "transport", "vwde"]);
+    expect(lists.find((list) => list.key === "herstelstatus").keyField).to.equal("stempel");
+    expect(lists.find((list) => list.key === "herstelstatus").fields.find((field) => field.key === "volgnr").type).to.equal("integer");
+    expect(lists.find((list) => list.key === "btermijn").fields.find((field) => field.key === "termijn")).to.include({ type: "decimal", min: 0 });
+    expect(lists.find((list) => list.key === "vwde").fields.find((field) => field.key === "opm")).to.include({ arrayLength: 4, maxLength: 2000, multiline: true });
+  });
+}
+
+docs {
+  Voorbeeld van veldmetadata: `{"key":"termijn","label":"Termijn","type":"decimal","min":0,"editable":true}`.
+}

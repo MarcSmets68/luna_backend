@@ -126,7 +126,7 @@ required.
   via the implicit trailing wildcard, `/web/artikel/{artnr}`) to the artikel
   CRUD WebHandler.
 - `handlerN=Luna.Web.CodeLijstHandler: /codes` — use the next free handler
-  number. See [Beheer · Commerciële stamcodes](#beheer--commerciële-stamcodes-webcodes).
+  number. See [Beheer · Codelijsten](#beheer--codelijsten-webcodes).
 - `handlerN=Luna.Web.ArtikelBeheerHandler: /artikelbeheer` — use the next free
   handler number. Separate, write-gated article master data;
   see [Artikelbeheer](docs/modules/artikelbeheer.md) for routes and preflight.
@@ -1062,15 +1062,15 @@ needed) - the handler only gained path-segment routing for the extra
 `/reorder` suffix; all swap/guard logic lives in
 `Luna.BusinessLogic.OfflijnBE`.
 
-## Beheer · Commerciële stamcodes (`/web/codes`)
+## Beheer · Codelijsten (`/web/codes`)
 
 | Methode | Pad | Resultaat |
 |---|---|---|
-| GET | `/web/codes` | `{ lijsten }`: sleutel, label, categorie, mogelijkheden, schrijfrechten en veldmetadata |
+| GET | `/web/codes` | `{ lijsten }`: sleutel, label, categorie, `keyField`, mogelijkheden, schrijfrechten en veldmetadata |
 | GET | `/web/codes/{lijst}?q=tekst` | `{ lijst, items, total, canWrite }`; filter is hoofdletterongevoelig |
 | GET | `/web/codes/{lijst}/{kode}` | Code als JSON-object |
-| POST | `/web/codes/{lijst}` | 201; aangemaakte code, de body vereist `kode` |
-| PUT | `/web/codes/{lijst}/{kode}` | 200; gewijzigde code. Alleen aangeleverde velden wijzigen; geen `kode` in de body |
+| POST | `/web/codes/{lijst}` | 201; aangemaakte code, de body vereist het veld uit `keyField` |
+| PUT | `/web/codes/{lijst}/{kode}` | 200; gewijzigde code. Alleen aangeleverde velden wijzigen; geen primaire sleutel in de body |
 | DELETE | `/web/codes/{lijst}/{kode}` | 200; `{ "deleted": true }` |
 
 Stuur `X-Auth-Token`; schrijven vereist niveau 1 of 2. Gebruik éénmalige
@@ -1079,8 +1079,16 @@ doorlaat (bv. een slash), kan detail/PUT/DELETE ook met
 `/web/codes/{lijst}?kode=...`. Gebruik daar geen tweede queryparameter.
 Ongeldige invoer: 400; geen geldige sessie: 401; onvoldoende rechten: 403;
 onbekende lijst/code: 404; dubbel, vergrendeld of in gebruik: 409.
+De primaire sleutel heet `kode`, behalve bij `herstelstatus` (`stempel`);
+gebruik bijvoorbeeld `/web/codes/herstelstatus/IN%20HERSTELLING`. De vijf
+P2-lijsten (`btermijn`, `bwijze`, `transport`, `vwde` en `herstelstatus`)
+staan in categorie `voorwaarden` (Voorwaarden & Statussen). Numerieke
+velden hebben type `integer` of `decimal` en verwachten JSON-getallen;
+`min` geeft een eventuele ondergrens aan. `multiline: true` duidt op
+meerdere regels per element van de tekstarray. Op een vaste herstelstatus
+is `swVast: false` niet toegestaan (400) en verwijderen geeft 409.
 Zie [de module](docs/modules/codelijsten.md) en
-[`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige P1-contract.
+[`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige contract.
 
 ## SIKTA-configurator (`/web/offerte/{offnr}/{versie}/sikta`, `/web/bon/{bonnr}/sikta`)
 

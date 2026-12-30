@@ -1,0 +1,36 @@
+meta {
+  name: P2HerstelstatusLijst
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/web/codes/herstelstatus
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq herstelstatus
+}
+
+tests {
+  test("Herstelstatussen zijn gesorteerd op volgnummer en dragen stempel als sleutel", () => {
+    const { items, total } = res.getBody();
+    expect(items).to.have.lengthOf(total);
+    for (let i = 0; i < items.length; i += 1) {
+      expect(items[i].stempel).to.be.a("string");
+      if (i > 0) expect(items[i].volgnr).to.be.at.least(items[i - 1].volgnr);
+    }
+  });
+}
+
+docs {
+  Voorbeeld: `{"lijst":"herstelstatus","items":[{"stempel":"IN HERSTELLING","volgnr":5,"swVast":true,"swMagazijn":true,"swTerPlaatse":false,"controletijd":2.5}],"total":1,"canWrite":true}`.
+}
