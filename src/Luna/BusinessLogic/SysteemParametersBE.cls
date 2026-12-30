@@ -26,7 +26,7 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
         FIELD lReadOnly AS LOGICAL
         FIELD cReferentie AS CHARACTER
         INDEX pk IS PRIMARY UNIQUE iGroep iVolgorde
-        INDEX naam UNIQUE cNaam.
+        INDEX naam IS UNIQUE cNaam.
 
     DEFINE PRIVATE TEMP-TABLE ttWijziging NO-UNDO
         FIELD cNaam AS CHARACTER CASE-SENSITIVE
