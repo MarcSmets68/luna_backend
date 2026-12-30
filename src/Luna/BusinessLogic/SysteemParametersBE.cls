@@ -10,31 +10,31 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
     DEFINE PRIVATE VARIABLE lGroup3Writable AS LOGICAL NO-UNDO INITIAL TRUE.
 
     DEFINE PRIVATE TEMP-TABLE ttGroep NO-UNDO
-        FIELD volgorde AS INTEGER
-        FIELD sleutel AS CHARACTER
-        FIELD label AS CHARACTER
-        INDEX pk IS PRIMARY UNIQUE volgorde.
+        FIELD iVolgorde AS INTEGER
+        FIELD cSleutel AS CHARACTER
+        FIELD cLabel AS CHARACTER
+        INDEX pk IS PRIMARY UNIQUE iVolgorde.
 
     DEFINE PRIVATE TEMP-TABLE ttVeld NO-UNDO
-        FIELD groep AS INTEGER
-        FIELD volgorde AS INTEGER
-        FIELD veldnaam AS CHARACTER CASE-SENSITIVE
-        FIELD label AS CHARACTER
-        FIELD veldtype AS CHARACTER
-        FIELD maxLength AS INTEGER
-        FIELD multiline AS LOGICAL
-        FIELD readOnly AS LOGICAL
-        FIELD referentie AS CHARACTER
-        INDEX pk IS PRIMARY UNIQUE groep volgorde
-        INDEX naam UNIQUE veldnaam.
+        FIELD iGroep AS INTEGER
+        FIELD iVolgorde AS INTEGER
+        FIELD cNaam AS CHARACTER CASE-SENSITIVE
+        FIELD cLabel AS CHARACTER
+        FIELD cType AS CHARACTER
+        FIELD iMaxLen AS INTEGER
+        FIELD lMultiline AS LOGICAL
+        FIELD lReadOnly AS LOGICAL
+        FIELD cReferentie AS CHARACTER
+        INDEX pk IS PRIMARY UNIQUE iGroep iVolgorde
+        INDEX naam UNIQUE cNaam.
 
     DEFINE PRIVATE TEMP-TABLE ttWijziging NO-UNDO
-        FIELD veldnaam AS CHARACTER CASE-SENSITIVE
-        FIELD veldtype AS CHARACTER
-        FIELD tekstwaarde AS CHARACTER
-        FIELD getalwaarde AS DECIMAL
-        FIELD vlagwaarde AS LOGICAL
-        INDEX pk IS PRIMARY UNIQUE veldnaam.
+        FIELD cNaam AS CHARACTER CASE-SENSITIVE
+        FIELD cType AS CHARACTER
+        FIELD cTekstwaarde AS CHARACTER
+        FIELD dGetalwaarde AS DECIMAL
+        FIELD lVlagwaarde AS LOGICAL
+        INDEX pk IS PRIMARY UNIQUE cNaam.
 
     CONSTRUCTOR PUBLIC SysteemParametersBE():
         AddGroup(1, "bedrijfsgegevens":u, "Bedrijfsgegevens":u).
@@ -182,9 +182,9 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
 
     METHOD PRIVATE VOID AddGroup(INPUT piGroep AS INTEGER, INPUT pcKey AS CHARACTER, INPUT pcLabel AS CHARACTER):
         CREATE ttGroep.
-        ASSIGN ttGroep.volgorde = piGroep
-               ttGroep.sleutel = pcKey
-               ttGroep.label = pcLabel.
+        ASSIGN ttGroep.iVolgorde = piGroep
+               ttGroep.cSleutel = pcKey
+               ttGroep.cLabel = pcLabel.
     END METHOD.
 
     METHOD PRIVATE VOID AddField(INPUT piGroep AS INTEGER, INPUT pcName AS CHARACTER, INPUT pcLabel AS CHARACTER,
@@ -193,18 +193,18 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
         DEFINE BUFFER bLast FOR ttVeld.
         DEFINE VARIABLE iVolgorde AS INTEGER NO-UNDO.
 
-        FIND LAST bLast WHERE bLast.groep EQ piGroep USE-INDEX pk NO-ERROR.
-        iVolgorde = IF AVAILABLE bLast THEN bLast.volgorde + 1 ELSE 1.
+        FIND LAST bLast WHERE bLast.iGroep EQ piGroep USE-INDEX pk NO-ERROR.
+        iVolgorde = IF AVAILABLE bLast THEN bLast.iVolgorde + 1 ELSE 1.
         CREATE ttVeld.
-        ASSIGN ttVeld.groep = piGroep
-               ttVeld.volgorde = iVolgorde
-               ttVeld.veldnaam = pcName
-               ttVeld.label = pcLabel
-               ttVeld.veldtype = pcType
-               ttVeld.maxLength = piMaxLength
-               ttVeld.multiline = plMultiline
-               ttVeld.readOnly = plReadOnly
-               ttVeld.referentie = pcReferentie.
+        ASSIGN ttVeld.iGroep = piGroep
+               ttVeld.iVolgorde = iVolgorde
+               ttVeld.cNaam = pcName
+               ttVeld.cLabel = pcLabel
+               ttVeld.cType = pcType
+               ttVeld.iMaxLen = piMaxLength
+               ttVeld.lMultiline = plMultiline
+               ttVeld.lReadOnly = plReadOnly
+               ttVeld.cReferentie = pcReferentie.
     END METHOD.
 
     METHOD PRIVATE VOID RequireDirectie(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL):
@@ -229,32 +229,32 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
 
         aGroepen = NEW JsonArray().
         oWaarden = NEW JsonObject().
-        FOR EACH ttGroep BY ttGroep.volgorde:
+        FOR EACH ttGroep BY ttGroep.iVolgorde:
             oGroep = NEW JsonObject().
             aVelden = NEW JsonArray().
-            FOR EACH ttVeld WHERE ttVeld.groep EQ ttGroep.volgorde BY ttVeld.volgorde:
+            FOR EACH ttVeld WHERE ttVeld.iGroep EQ ttGroep.iVolgorde BY ttVeld.iVolgorde:
                 oVeld = NEW JsonObject().
-                oVeld:Add("name":u, ttVeld.veldnaam).
-                oVeld:Add("label":u, ttVeld.label).
-                oVeld:Add("type":u, ttVeld.veldtype).
-                IF ttVeld.maxLength GT 0 THEN oVeld:Add("maxLength":u, ttVeld.maxLength).
-                IF ttVeld.multiline THEN oVeld:Add("multiline":u, TRUE).
-                oVeld:Add("readOnly":u, ttVeld.readOnly).
+                oVeld:Add("name":u, ttVeld.cNaam).
+                oVeld:Add("label":u, ttVeld.cLabel).
+                oVeld:Add("type":u, ttVeld.cType).
+                IF ttVeld.iMaxLen GT 0 THEN oVeld:Add("maxLength":u, ttVeld.iMaxLen).
+                IF ttVeld.lMultiline THEN oVeld:Add("multiline":u, TRUE).
+                oVeld:Add("readOnly":u, ttVeld.lReadOnly).
                 aVelden:Add(oVeld).
 
-                hField = BUFFER bSys:BUFFER-FIELD(ttVeld.veldnaam).
-                IF hField:BUFFER-VALUE EQ ? THEN oWaarden:AddNull(ttVeld.veldnaam).
+                hField = BUFFER bSys:BUFFER-FIELD(ttVeld.cNaam).
+                IF hField:BUFFER-VALUE EQ ? THEN oWaarden:AddNull(ttVeld.cNaam).
                 ELSE DO:
-                    CASE ttVeld.veldtype:
-                        WHEN "string":u THEN oWaarden:Add(ttVeld.veldnaam, STRING(hField:BUFFER-VALUE)).
-                        WHEN "integer":u THEN oWaarden:Add(ttVeld.veldnaam, INTEGER(hField:BUFFER-VALUE)).
-                        WHEN "decimal":u THEN oWaarden:Add(ttVeld.veldnaam, DECIMAL(hField:BUFFER-VALUE)).
-                        WHEN "boolean":u THEN oWaarden:Add(ttVeld.veldnaam, LOGICAL(hField:BUFFER-VALUE)).
+                    CASE ttVeld.cType:
+                        WHEN "string":u THEN oWaarden:Add(ttVeld.cNaam, STRING(hField:BUFFER-VALUE)).
+                        WHEN "integer":u THEN oWaarden:Add(ttVeld.cNaam, INTEGER(hField:BUFFER-VALUE)).
+                        WHEN "decimal":u THEN oWaarden:Add(ttVeld.cNaam, DECIMAL(hField:BUFFER-VALUE)).
+                        WHEN "boolean":u THEN oWaarden:Add(ttVeld.cNaam, LOGICAL(hField:BUFFER-VALUE)).
                     END CASE.
                 END.
             END.
-            oGroep:Add("key":u, ttGroep.sleutel).
-            oGroep:Add("label":u, ttGroep.label).
+            oGroep:Add("key":u, ttGroep.cSleutel).
+            oGroep:Add("label":u, ttGroep.cLabel).
             oGroep:Add("velden":u, aVelden).
             aGroepen:Add(oGroep).
         END.
@@ -301,70 +301,70 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
 
         DO iIndex = 1 TO EXTENT(cNames):
             cName = cNames[iIndex].
-            FIND ttVeld WHERE ttVeld.veldnaam EQ cName NO-ERROR.
-            IF NOT AVAILABLE ttVeld OR NOT COMPARE(ttVeld.veldnaam, "EQ":u, cName, "RAW":u)
-                OR LENGTH(ttVeld.veldnaam) NE LENGTH(cName) THEN
+            FIND ttVeld WHERE ttVeld.cNaam EQ cName NO-ERROR.
+            IF NOT AVAILABLE ttVeld OR NOT COMPARE(ttVeld.cNaam, "EQ":u, cName, "RAW":u)
+                OR LENGTH(ttVeld.cNaam) NE LENGTH(cName) THEN
                 UNDO, THROW NEW AppError("Onbekend systeemparameterveld.":u, 400).
-            IF ttVeld.readOnly THEN
+            IF ttVeld.lReadOnly THEN
                 UNDO, THROW NEW AppError(SUBSTITUTE("&1 is alleen-lezen.":u, cName), 400).
 
             CREATE ttWijziging.
-            ASSIGN ttWijziging.veldnaam = ttVeld.veldnaam
-                   ttWijziging.veldtype = ttVeld.veldtype
+            ASSIGN ttWijziging.cNaam = ttVeld.cNaam
+                   ttWijziging.cType = ttVeld.cType
                    iValue = 0.
-            CASE ttVeld.veldtype:
+            CASE ttVeld.cType:
                 WHEN "string":u THEN DO:
                     IF poBody:GetType(cName) NE JsonDataType:STRING THEN
                         UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet tekst zijn.":u, cName), 400).
-                    ttWijziging.tekstwaarde = poBody:GetCharacter(cName) NO-ERROR.
-                    IF ERROR-STATUS:NUM-MESSAGES GT 0 OR LENGTH(ttWijziging.tekstwaarde) GT ttVeld.maxLength THEN
-                        UNDO, THROW NEW AppError(SUBSTITUTE("&1 mag maximaal &2 tekens bevatten.":u, cName, ttVeld.maxLength), 400).
+                    ttWijziging.cTekstwaarde = poBody:GetCharacter(cName) NO-ERROR.
+                    IF ERROR-STATUS:NUM-MESSAGES GT 0 OR LENGTH(ttWijziging.cTekstwaarde) GT ttVeld.iMaxLen THEN
+                        UNDO, THROW NEW AppError(SUBSTITUTE("&1 mag maximaal &2 tekens bevatten.":u, cName, ttVeld.iMaxLen), 400).
                 END.
                 WHEN "integer":u OR WHEN "decimal":u THEN DO:
                     IF poBody:GetType(cName) NE JsonDataType:NUMBER THEN
                         UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet een getal zijn.":u, cName), 400).
-                    ttWijziging.getalwaarde = poBody:GetDecimal(cName) NO-ERROR.
-                    IF ERROR-STATUS:NUM-MESSAGES GT 0 OR ttWijziging.getalwaarde EQ ? THEN
+                    ttWijziging.dGetalwaarde = poBody:GetDecimal(cName) NO-ERROR.
+                    IF ERROR-STATUS:NUM-MESSAGES GT 0 OR ttWijziging.dGetalwaarde EQ ? THEN
                         UNDO, THROW NEW AppError(SUBSTITUTE("&1 is geen geldig getal.":u, cName), 400).
-                    IF ttVeld.veldtype EQ "integer":u THEN DO:
+                    IF ttVeld.cType EQ "integer":u THEN DO:
                         iValue = poBody:GetInteger(cName) NO-ERROR.
-                        IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iValue EQ ? OR ttWijziging.getalwaarde NE iValue OR iValue LT 0 THEN
+                        IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iValue EQ ? OR ttWijziging.dGetalwaarde NE iValue OR iValue LT 0 THEN
                             UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet een niet-negatief geheel getal zijn.":u, cName), 400).
                     END.
-                    ELSE IF ttWijziging.getalwaarde NE ROUND(ttWijziging.getalwaarde, 2) THEN
+                    ELSE IF ttWijziging.dGetalwaarde NE ROUND(ttWijziging.dGetalwaarde, 2) THEN
                         UNDO, THROW NEW AppError(SUBSTITUTE("&1 mag maximaal twee decimalen hebben.":u, cName), 400).
                 END.
                 WHEN "boolean":u THEN DO:
                     IF poBody:GetType(cName) NE JsonDataType:BOOLEAN THEN
                         UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet true of false zijn.":u, cName), 400).
-                    ttWijziging.vlagwaarde = poBody:GetLogical(cName).
+                    ttWijziging.lVlagwaarde = poBody:GetLogical(cName).
                 END.
             END CASE.
-            ValidateReference(cName, ttVeld.referentie, ttWijziging.tekstwaarde, iValue).
+            ValidateReference(cName, ttVeld.cReferentie, ttWijziging.cTekstwaarde, iValue).
         END.
     END METHOD.
 
     METHOD PRIVATE LOGICAL ApplyChange(INPUT phField AS HANDLE, BUFFER pbWijziging FOR ttWijziging):
         DEFINE VARIABLE cOriginal AS CHARACTER NO-UNDO.
 
-        CASE pbWijziging.veldtype:
+        CASE pbWijziging.cType:
             WHEN "string":u THEN DO:
                 cOriginal = STRING(phField:BUFFER-VALUE).
-                IF cOriginal NE ? AND LENGTH(cOriginal) EQ LENGTH(pbWijziging.tekstwaarde)
-                    AND COMPARE(cOriginal, "EQ":u, pbWijziging.tekstwaarde, "RAW":u) THEN RETURN FALSE.
-                phField:BUFFER-VALUE = pbWijziging.tekstwaarde.
+                IF cOriginal NE ? AND LENGTH(cOriginal) EQ LENGTH(pbWijziging.cTekstwaarde)
+                    AND COMPARE(cOriginal, "EQ":u, pbWijziging.cTekstwaarde, "RAW":u) THEN RETURN FALSE.
+                phField:BUFFER-VALUE = pbWijziging.cTekstwaarde.
             END.
             WHEN "integer":u THEN DO:
-                IF INTEGER(phField:BUFFER-VALUE) EQ INTEGER(pbWijziging.getalwaarde) THEN RETURN FALSE.
-                phField:BUFFER-VALUE = INTEGER(pbWijziging.getalwaarde).
+                IF INTEGER(phField:BUFFER-VALUE) EQ INTEGER(pbWijziging.dGetalwaarde) THEN RETURN FALSE.
+                phField:BUFFER-VALUE = INTEGER(pbWijziging.dGetalwaarde).
             END.
             WHEN "decimal":u THEN DO:
-                IF DECIMAL(phField:BUFFER-VALUE) EQ pbWijziging.getalwaarde THEN RETURN FALSE.
-                phField:BUFFER-VALUE = pbWijziging.getalwaarde.
+                IF DECIMAL(phField:BUFFER-VALUE) EQ pbWijziging.dGetalwaarde THEN RETURN FALSE.
+                phField:BUFFER-VALUE = pbWijziging.dGetalwaarde.
             END.
             WHEN "boolean":u THEN DO:
-                IF LOGICAL(phField:BUFFER-VALUE) EQ pbWijziging.vlagwaarde THEN RETURN FALSE.
-                phField:BUFFER-VALUE = pbWijziging.vlagwaarde.
+                IF LOGICAL(phField:BUFFER-VALUE) EQ pbWijziging.lVlagwaarde THEN RETURN FALSE.
+                phField:BUFFER-VALUE = pbWijziging.lVlagwaarde.
             END.
         END CASE.
         RETURN TRUE.
@@ -390,9 +390,9 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
                 UNDO, THROW NEW AppError("Systeemparameters niet gevonden.":u, 404).
 
             FOR EACH ttWijziging:
-                hField = BUFFER bSys:BUFFER-FIELD(ttWijziging.veldnaam).
+                hField = BUFFER bSys:BUFFER-FIELD(ttWijziging.cNaam).
                 IF ApplyChange(hField, BUFFER ttWijziging) THEN
-                    cChanged = cChanged + (IF cChanged EQ "":u THEN "":u ELSE ",":u) + ttWijziging.veldnaam.
+                    cChanged = cChanged + (IF cChanged EQ "":u THEN "":u ELSE ",":u) + ttWijziging.cNaam.
             END.
             RELEASE bSys.
         END.

@@ -32,6 +32,11 @@ CLASS Luna.Web.SysteemParametersHandler INHERITS Luna.Web.LunaWebHandler:
         RETURN 0.
     END METHOD.
 
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotImplemented(INPUT poRequest AS IWebRequest):
+        RespondError(501, "Deze methode is niet geïmplementeerd.":u).
+        RETURN 0.
+    END METHOD.
+
     METHOD PRIVATE INTEGER Dispatch(INPUT poRequest AS IWebRequest, INPUT plUpdate AS LOGICAL):
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
