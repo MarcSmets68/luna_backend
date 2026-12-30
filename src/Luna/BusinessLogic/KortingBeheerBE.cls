@@ -523,6 +523,7 @@ CLASS Luna.BusinessLogic.KortingBeheerBE:
         DEFINE BUFFER bBron FOR korting.
         DEFINE BUFFER bDoelRead FOR korting.
         DEFINE BUFFER bDoel FOR korting.
+        DEFINE BUFFER bDoelKlant FOR klant.
         DEFINE VARIABLE iVan AS INTEGER NO-UNDO.
         DEFINE VARIABLE iNaar AS INTEGER NO-UNDO.
         DEFINE VARIABLE cVan AS CHARACTER NO-UNDO.
@@ -561,6 +562,11 @@ CLASS Luna.BusinessLogic.KortingBeheerBE:
         END.
 
         DO TRANSACTION:
+            FIND bDoelKlant WHERE bDoelKlant.klnr EQ iNaar EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
+            IF LOCKED bDoelKlant THEN
+                UNDO, THROW NEW AppError("Record is in gebruik door een andere gebruiker.":u, 409).
+            IF NOT AVAILABLE bDoelKlant THEN
+                UNDO, THROW NEW AppError("Klant niet gevonden.":u, 404).
             FOR EACH bDoelRead WHERE bDoelRead.klnr EQ cNaar NO-LOCK:
                 FIND bDoel WHERE ROWID(bDoel) EQ ROWID(bDoelRead) EXCLUSIVE-LOCK NO-WAIT NO-ERROR.
                 IF LOCKED bDoel THEN
@@ -577,6 +583,7 @@ CLASS Luna.BusinessLogic.KortingBeheerBE:
                 RELEASE bDoel.
                 iBron = iBron + 1.
             END.
+            RELEASE bDoelKlant.
             CATCH oError AS SysError:
                 RethrowWriteError(oError).
             END CATCH.
