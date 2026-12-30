@@ -8,6 +8,10 @@ BLOCK-LEVEL ON ERROR UNDO, THROW.
 
 CLASS Luna.BusinessLogic.KleurLakBeheerBE:
 
+    DEFINE PRIVATE TEMP-TABLE ttQcArtikel NO-UNDO
+        FIELD artnr AS CHARACTER
+        INDEX idxArtikel IS PRIMARY UNIQUE artnr.
+
     METHOD PRIVATE CHARACTER TableName(INPUT pcList AS CHARACTER):
         CASE pcList:
             WHEN "afwerkingen":u THEN RETURN "led_kleurafwerking":u.
@@ -402,8 +406,37 @@ CLASS Luna.BusinessLogic.KleurLakBeheerBE:
                 IF CAN-FIND(FIRST led_technieklever WHERE led_technieklever.laktechniek EQ cKode NO-LOCK) THEN
                     RETURN "led_technieklever":u.
             END.
+            WHEN "qc-controlepunten":u THEN DO:
+                IF QcResultExists(poKey:GetCharacter("profielgroep":u), poKey:GetLogical("swComplex":u),
+                    poKey:GetInteger("lijnnr":u)) THEN RETURN "bon_led_qc":u.
+            END.
         END CASE.
         RETURN "":u.
+    END METHOD.
+
+    METHOD PRIVATE LOGICAL QcResultExists(INPUT pcGroep AS CHARACTER, INPUT plComplex AS LOGICAL,
+        INPUT piLijn AS INTEGER):
+        DEFINE BUFFER bComplex FOR bon_led.
+
+        FOR EACH art_profiel NO-LOCK WHERE art_profiel.profielgroep EQ pcGroep:
+            CREATE ttQcArtikel.
+            ttQcArtikel.artnr = art_profiel.artnr.
+        END.
+        IF NOT CAN-FIND(FIRST ttQcArtikel) THEN RETURN FALSE.
+
+        FOR EACH bon_led NO-LOCK WHERE bon_led.led_lijn EQ 1:
+            IF NOT CAN-FIND(FIRST ttQcArtikel WHERE ttQcArtikel.artnr EQ bon_led.artnr) THEN NEXT.
+            IF NOT CAN-FIND(FIRST bon_led_qc WHERE bon_led_qc.bonnr EQ bon_led.bonnr
+                AND bon_led_qc.groepnr EQ bon_led.groepnr AND bon_led_qc.lijnnr EQ piLijn NO-LOCK) THEN NEXT.
+            FIND FIRST bComplex NO-LOCK WHERE bComplex.bonnr EQ bon_led.bonnr
+                AND bComplex.groepnr EQ bon_led.groepnr AND bComplex.led_lijn EQ 0
+                AND bComplex.lijnnr EQ 32 NO-ERROR.
+            IF plComplex EQ (IF AVAILABLE bComplex THEN bComplex.switch1 ELSE FALSE) THEN RETURN TRUE.
+        END.
+        RETURN FALSE.
+        FINALLY:
+            EMPTY TEMP-TABLE ttQcArtikel.
+        END FINALLY.
     END METHOD.
 
 END CLASS.

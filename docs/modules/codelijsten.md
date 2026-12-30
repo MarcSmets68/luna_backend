@@ -28,14 +28,31 @@ wordt gebruikt, blijven beschermd wanneer die korte codes over meerdere
 samengestelde sleutels voorkomen. De controles lezen zonder locks; ze
 introduceren geen database-FK of garantie tegen gelijktijdig schrijven vanuit V12.
 
-P4 scant bij verwijderen geen documenthistoriek of werktabellen zonder
-bruikbare index voor de referentie:
+De volgende controles zijn hersteld op basis van alleen-lezen metingen
+op TEST 4500:
 
-| Niet gecontroleerd bij DELETE | Waarom |
+| Lijst | Gemeten controle per tabel |
 |---|---|
-| `SiktaKleurKodes` in `bonlijn`, `bon_led`, `faclijn`, `fac_led`, `offlijn`, `off_led`, `paklijn`, `proflijn` en `tmp-lijn` | Ongeïndexeerde array van samengestelde tekstwaarden. Voor `led_sp` en `led_sc` waren dit de enige verwijdercontroles. |
-| `bonlijn` en `weborder` op `profielkleur` of `profielgroep` | Geen index op die velden. Voor `led_profkleur` waren dit de enige verwijdercontroles. |
-| Opgeslagen `bon_led_qc`-resultaten bij `qc-controlepunten` | De profielgroep loopt via `art_profiel` naar `bon_led.artnr`, zonder index op dat veld; `bon_led_qc` heeft geen index die met `lijnnr` begint. |
+| `QC_controlepunten` | `art_profiel` 1 ms; `bon_led` 2.382 ms; `bon_led_qc` 1 ms. De verwijdercontrole zoekt profielartikelen per groep op en loopt `bon_led` hoogstens eenmaal door, ook als de groep meerdere artikelen heeft. |
+| `led_profielgroep` | `bonlijn.profielgroep` 2.000 ms; `weborder.profielgroep` 18 ms. |
+| `led_profkleur` | `bonlijn.profielkleur` 2.689 ms; `weborder.profielkleur` 174 ms. |
+
+De ongeïndexeerde `SiktaKleurKodes`-arrays blijven uitgesloten. De zeven
+grote scans namen op TEST 4500 samen **88,3 s voor 4,95 miljoen rijen**:
+
+| Tabel | Gemeten duur |
+|---|---:|
+| `offlijn` | 25,7 s |
+| `off_led` | 15,4 s |
+| `bonlijn` | 11,9 s |
+| `paklijn` | 11,6 s |
+| `faclijn` | 10,2 s |
+| `bon_led` | 7,3 s |
+| `fac_led` | 6,3 s |
+
+Ook de arrays in `proflijn` en `tmp-lijn` blijven uitgesloten; ze zijn niet
+in de bovenstaande meetcijfers opgenomen. Voor `led_sp` en `led_sc` zijn
+de arrays de enige bekende verwijderreferenties.
 
 Een code die alleen in deze niet-gecontroleerde records voorkomt, kan dus
 worden verwijderd; historische records worden niet gewijzigd.
