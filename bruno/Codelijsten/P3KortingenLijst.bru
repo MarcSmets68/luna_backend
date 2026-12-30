@@ -1,0 +1,24 @@
+meta {
+  name: P3KortingenLijst
+  type: http
+  seq: 30
+}
+
+get {
+  url: {{baseUrl}}/web/korting?klnr=12345&swGroep=false&limit=50
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"items":[{"klnr":"12345","artnr":"TEST-VZ","korting":12.5,"swGroep":false,"klantNaam":"Testklant","artikelOmschr":""}],"total":1,"limit":50,"offset":0,"canWrite":true}`.
+}

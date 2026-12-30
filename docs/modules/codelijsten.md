@@ -1,4 +1,4 @@
-# Beheer · Codelijsten (P1 en P2)
+# Beheer · Codelijsten (P1–P3)
 
 P1 ontsluit de eerste elf commerciële lijsten uit V12. Latere pakketten
 kunnen dezelfde route, metadata en rechtencontrole hergebruiken. Geen schemawijziging.
@@ -85,3 +85,33 @@ geeft 409. Beide guards controleren de actuele rij onder
 | `transport` | `transport` in `bon`, `offerte`, `pakbon`, `lever`, `order`, `proforma`, `factuur` |
 | `vwde` | `offerte.vwde` |
 | `herstelstatus` | `bon_herstel.stempel` (niet het afzonderlijke documentstempel `herstel.stempel`) |
+
+## P3 · Kortingen & Acties
+
+| Functie | V12-bron | Gedrag in Luna Web |
+|---|---|---|
+| Basiskortingen | `Update/UpdBasisKort.w:395–398,744–773`, `Update/GetVoorz.w:213–230` | Maak een set aan met standaardkorting 0. Korting 0–100; regels zijn bestaande voorzetsels uit `lever-voorzet`, zonder dubbels. Bewaren vervangt de regels; verwijderen verwijdert de eigen regels mee. |
+| Basiskorting toepassen | `Update/UpdBasisKort.w:464–479` | Preview, dan bevestigen. Maak ontbrekende kortingsregels aan met `swGroep = false`; sla bestaande regels voor hetzelfde klantnummer en voorzetsel over, ook als `swGroep = true`. |
+| Actieprijzen | `Update/UpdActie.w:656–675`, `ActiePrijs.p:8–14` | Maximaal één actie per artikel. Beide datums tellen mee in het actieve venster. V12 had in `UpdActie.w` geen UI-guard op niet-negatieve prijzen, ingevulde datums of de volgorde van datums; de web-API valideert die bij bewaren. Bestaande rijen met ontbrekende datums blijven leesbaar en zijn niet actief. |
+| Globaal overzicht | `Update/UpdKort.w` | Alleen lezen, met filters op klant/soort, artikel/voorzetsel, tekst en groepsvlag. De klantfiche blijft de plaats voor individueel onderhoud; de bulkhernoeming uit `ChangeKort.w` hoort niet bij P3. |
+| Klantkortingen kopiëren | `Update/CopieKort.w:244–267` | De preview telt bron- en doelregels. Na bevestiging eerst alle doelregels wissen en dan alle bronregels kopiëren, inclusief groepskortingen. Een lege bron maakt het doel leeg. Bron en doel mogen niet dezelfde klant zijn. |
+
+De primaire sleutels `basis.kode` en `actie.artnr` staan vast.
+`basis-lijn` is eigendom van de basiskorting; toegepaste
+`korting`-regels bevatten geen verwijzing naar de basiskortingscode en
+blijven na verwijdering behouden. Een actieprijs is geen stamcode waar
+orders naar verwijzen; verwijderen beëindigt alleen het gebruik als
+actieprijs bij nieuwe berekeningen. De prijsberekening en het schema
+zijn niet gewijzigd.
+
+Beide preview-acties schrijven niets. Bevestigen herberekent de selectie
+op dat moment; een preview reserveert geen records. Schrijven vereist
+niveau 1 of 2, respecteert `LUNA_READ_ONLY` en gebruikt de bestaande
+codelijstaudit. Elke mutatie is transactioneel; locks geven 409. De
+NO-LOCK-selecties en controles maken geen nieuwe FK- of
+cross-client-lockgaranties tegenover V12.
+
+Zie [het API-contract](../../README.md#beheer--kortingen--acties) en
+[`bruno/Codelijsten`](../../bruno/Codelijsten). Schrijfproef alleen binnen
+een goedgekeurd TEST 4500-slot, met volledige rollback; gebruik
+uitsluitend gecontroleerde testfixtures voor de bevestigde kopie.

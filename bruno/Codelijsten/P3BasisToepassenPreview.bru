@@ -1,0 +1,29 @@
+meta {
+  name: P3BasisToepassenPreview
+  type: http
+  seq: 37
+}
+
+post {
+  url: {{baseUrl}}/web/korting/basis/toepassen?kode={{p3BasisKode}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"klnr":{{p3DoelKlnr}},"confirm":false}
+}
+
+assert {
+  res.status: eq 200
+  res.body.confirmed: eq false
+}
+
+docs {
+  Geen schrijfactie. Voorbeeld: `{"kode":"ZZP3TEST","klnr":12345,"klantNaam":"Testklant","korting":12.5,"toCreate":1,"toSkip":0,"total":1,"confirmed":false}`.
+}

@@ -1,0 +1,29 @@
+meta {
+  name: P3BasisToepassenBevestigen
+  type: http
+  seq: 38
+}
+
+post {
+  url: {{baseUrl}}/web/korting/basis/toepassen?kode={{p3BasisKode}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"klnr":{{p3DoelKlnr}},"confirm":true}
+}
+
+assert {
+  res.status: eq 200
+  res.body.confirmed: eq true
+}
+
+docs {
+  Gebruik uitsluitend vooraf gecontroleerde TEST 4500-fixtures binnen een goedgekeurd schrijfslot. De schrijfproef vereist volledige rollback. Begin met een preview; dit kan nieuwe klantkortingen aanmaken. Voorbeeld: `{"kode":"ZZP3TEST","klnr":12345,"klantNaam":"Testklant","korting":12.5,"createdCount":1,"skippedCount":0,"total":1,"confirmed":true}`.
+}

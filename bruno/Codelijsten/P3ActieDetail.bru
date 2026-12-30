@@ -1,0 +1,24 @@
+meta {
+  name: P3ActieDetail
+  type: http
+  seq: 43
+}
+
+get {
+  url: {{baseUrl}}/web/actie?artnr={{p3ArtnrUrl}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"artnr":"TEST-ART","omschr":"Testartikel","basisVprijs":100,"vprijs":40,"vdatum":"2000-01-01","tdatum":"2000-01-31","actief":false}`.
+}

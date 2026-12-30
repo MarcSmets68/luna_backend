@@ -1,0 +1,24 @@
+meta {
+  name: P3BasisLijst
+  type: http
+  seq: 32
+}
+
+get {
+  url: {{baseUrl}}/web/korting/basis
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"items":[{"kode":"ZZP3TEST","korting":12.5,"lijnen":["TEST-VZ"]}],"total":1,"canWrite":true}`.
+}

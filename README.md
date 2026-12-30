@@ -127,6 +127,9 @@ required.
   CRUD WebHandler.
 - `handlerN=Luna.Web.CodeLijstHandler: /codes` — use the next free handler
   number. See [Beheer · Codelijsten](#beheer--codelijsten-webcodes).
+- `handlerN=Luna.Web.KortingBeheerHandler: /korting` and
+  `handlerM=Luna.Web.KortingBeheerHandler: /actie` — use two free handler
+  numbers. The MarcTest deploy script registers both routes.
 - `handlerN=Luna.Web.ArtikelBeheerHandler: /artikelbeheer` — use the next free
   handler number. Separate, write-gated article master data;
   see [Artikelbeheer](docs/modules/artikelbeheer.md) for routes and preflight.
@@ -1089,6 +1092,41 @@ meerdere regels per element van de tekstarray. Op een vaste herstelstatus
 is `swVast: false` niet toegestaan (400) en verwijderen geeft 409.
 Zie [de module](docs/modules/codelijsten.md) en
 [`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige contract.
+
+## Beheer · Kortingen & Acties
+
+| Methode | Pad | Invoer en resultaat |
+|---|---|---|
+| GET | `/web/korting` | Filters `klnr` en `artnr` (deeltekst), `q` (ook naam en omschrijving), `swGroep=true\|false`, `limit` (standaard 200, max. 500), `offset` (standaard 0). Geeft `{ items, total, limit, offset, canWrite }`; `klnr` is tekst. |
+| POST | `/web/korting/kopieer` | `{ vanKlnr, naarKlnr, confirm? }` met gehele klantnummers. Preview: `bronAantal`, `doelAantal`; bevestigd: `deletedCount`, `copiedCount`. Beide geven ook beide klantnummers, `vanNaam`, `naarNaam` en `confirmed`. |
+| GET | `/web/korting/basis` | `{ items, total, canWrite }`, op code gesorteerd. |
+| POST | `/web/korting/basis` | `{ kode, korting?, lijnen? }` → 201 en `{ kode, korting, lijnen }`; standaardkorting 0 en lege lijst. |
+| GET / PUT / DELETE | `/web/korting/basis/{kode}` | Detail; vervangen met `{ korting, lijnen }`; of verwijderen met `{ "deleted": true }`. |
+| POST | `/web/korting/basis/{kode}/toepassen` | `{ klnr, confirm? }` met een geheel klantnummer. Preview: `toCreate`, `toSkip`; bevestigd: `createdCount`, `skippedCount`. Beide geven ook `kode`, `klnr`, `klantNaam`, `korting`, `total` en `confirmed`. |
+| GET | `/web/actie` | `q` zoekt in artikelnummer en omschrijving; `alleenActief=true` filtert op het huidige datumvenster. Geeft `{ items, total, canWrite }`. |
+| POST | `/web/actie` | `{ artnr, vprijs, vdatum, tdatum }` → 201 en de actieprijs. |
+| GET / PUT / DELETE | `/web/actie/{artnr}` | Detail; vervangen met `{ vprijs, vdatum, tdatum }`; of verwijderen met `{ "deleted": true }`. |
+
+Kortingsregels bevatten `klnr`, `artnr`, `korting`, `swGroep`,
+`klantNaam` en `artikelOmschr`. Actieprijzen bevatten `artnr`,
+`omschr`, `basisVprijs`, `vprijs`, `vdatum`, `tdatum` en `actief`;
+ontbrekende legacy-datums en ontbrekende basisprijzen zijn `null`.
+Gebruik ISO-datums (`YYYY-MM-DD`) en JSON-getallen voor prijzen,
+percentages en klantnummers in beide POST-acties. Basisregels bevatten
+bestaande voorzetsels. Primaire sleutels zijn niet wijzigbaar.
+
+Bij speciale tekens kunnen detail, wijziging en verwijdering ook via
+`/web/korting/basis?kode=...` of `/web/actie?artnr=...`, en toepassen via
+`/web/korting/basis/toepassen?kode=...`. Gebruik dan één queryparameter.
+Verstuur eerst een preview (zonder `confirm` of met `false`) en vraag de
+gebruiker om bevestiging voor `confirm: true`. Kopiëren **vervangt alle**
+kortingen van de doelklant; toepassen slaat bestaande regels over.
+
+Stuur `X-Auth-Token`; schrijven vereist niveau 1 of 2 en is niet
+toegestaan op een alleen-lezen instantie. Validatie geeft 400, onvoldoende
+rechten 403, niet gevonden 404, en een dubbele code of lock 409. Zie de
+[pariteitsnotities](docs/modules/codelijsten.md#p3--kortingen--acties) en
+[`bruno/Codelijsten`](bruno/Codelijsten).
 
 ## SIKTA-configurator (`/web/offerte/{offnr}/{versie}/sikta`, `/web/bon/{bonnr}/sikta`)
 

@@ -1,0 +1,29 @@
+meta {
+  name: P3BasisWijzigen
+  type: http
+  seq: 35
+}
+
+put {
+  url: {{baseUrl}}/web/korting/basis?kode={{p3BasisKode}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"korting":12.5,"lijnen":["{{p3Voorzetsel}}"," {{p3Voorzetsel}} "]}
+}
+
+assert {
+  res.status: eq 200
+  res.body.korting: eq 12.5
+}
+
+docs {
+  Gebruik uitsluitend vooraf gecontroleerde TEST 4500-fixtures binnen een goedgekeurd schrijfslot. De schrijfproef vereist volledige rollback. p3Voorzetsel moet bestaan in lever-voorzet. De dubbele regel wordt gededupliceerd. Voorbeeld: `{"kode":"ZZP3TEST","korting":12.5,"lijnen":["TEST-VZ"]}`.
+}

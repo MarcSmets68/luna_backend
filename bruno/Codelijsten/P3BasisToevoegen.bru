@@ -1,0 +1,29 @@
+meta {
+  name: P3BasisToevoegen
+  type: http
+  seq: 33
+}
+
+post {
+  url: {{baseUrl}}/web/korting/basis
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"{{p3BasisKode}}"}
+}
+
+assert {
+  res.status: eq 201
+  res.body.korting: eq 0
+}
+
+docs {
+  Gebruik uitsluitend vooraf gecontroleerde TEST 4500-fixtures binnen een goedgekeurd schrijfslot. De schrijfproef vereist volledige rollback. p3BasisKode is een nieuwe testcode. Voorbeeld: `{"kode":"ZZP3TEST","korting":0,"lijnen":[]}`.
+}

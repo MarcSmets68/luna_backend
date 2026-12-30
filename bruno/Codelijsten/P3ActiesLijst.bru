@@ -1,0 +1,24 @@
+meta {
+  name: P3ActiesLijst
+  type: http
+  seq: 40
+}
+
+get {
+  url: {{baseUrl}}/web/actie?q=Test&alleenActief=true
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"items":[{"artnr":"TEST-ART","omschr":"Testartikel","basisVprijs":100,"vprijs":40,"vdatum":"2026-01-01","tdatum":"2026-12-31","actief":true}],"total":1,"canWrite":true}`.
+}

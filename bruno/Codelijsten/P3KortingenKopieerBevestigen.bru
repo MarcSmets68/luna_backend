@@ -1,0 +1,29 @@
+meta {
+  name: P3KortingenKopieerBevestigen
+  type: http
+  seq: 48
+}
+
+post {
+  url: {{baseUrl}}/web/korting/kopieer
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"vanKlnr":{{p3BronKlnr}},"naarKlnr":{{p3DoelKlnr}},"confirm":true}
+}
+
+assert {
+  res.status: eq 200
+  res.body.confirmed: eq true
+}
+
+docs {
+  Gebruik uitsluitend vooraf gecontroleerde TEST 4500-fixtures binnen een goedgekeurd schrijfslot. De schrijfproef vereist volledige rollback. Begin met een preview. Let op: alle bestaande kortingen van de doelklant worden gewist. Voorbeeld: `{"vanKlnr":12344,"vanNaam":"Bronklant","naarKlnr":12345,"naarNaam":"Testklant","deletedCount":1,"copiedCount":2,"confirmed":true}`.
+}
