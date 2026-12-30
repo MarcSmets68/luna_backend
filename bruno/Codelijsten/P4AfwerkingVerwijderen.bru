@@ -16,10 +16,10 @@ headers {
 }
 
 assert {
-  res.status: eq 200
-  res.body.deleted: eq true
+  res.status: eq 405
+  res.body.error.code: eq 405
 }
 
 docs {
-  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Vereist proefkleursoort ZP4KS. Voorbeeld: `{"deleted":true}`.
+  Geen bestaande rij vereist. Alleen uitvoeren tegen een versie met de verwijderblokkade. Voorbeeld: `{"error":{"code":405,"message":"Verwijderen van deze codelijst is uitgeschakeld tot de databasefase (ongeïndexeerde historische referenties)."}}`.
 }

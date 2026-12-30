@@ -20,12 +20,10 @@ voor sleutels, veldtypes en JSON-voorbeelden.
 | `Led_TechniekLever.w:189,541–561` | Sleutel op techniekcode, kleursoort, LED-type en leverancier. `instelkost` en `vprijs` worden zonder ondergrens bewaard; `kleursupplement` blijft ongewijzigd. |
 | `Led_QCcontrolepunten.w:473–530` | Server genereert het lijnnummer per groep/complex; append in stappen van 100 of invoegen op het afgeronde midden. Alleen `omschr` en `swInfo` zijn wijzigbaar. |
 
-Verwijderen via Beheer geeft 409 bij referenties in parameterlijsten en
-bij geïndexeerde stamgegevens. P4 controleert ook de kleursoorttokens in
-`led_laktechniek`. Een laktechniek die door een leverancier op techniekcode
-wordt gebruikt en een afwerking die door een techniek op afwerkingscode
-wordt gebruikt, blijven beschermd wanneer die korte codes over meerdere
-samengestelde sleutels voorkomen. De controles lezen zonder locks; ze
+Waar verwijderen is toegestaan, geeft Beheer 409 bij gevonden referenties.
+Een laktechniek die door een leverancier op techniekcode wordt gebruikt,
+blijft beschermd wanneer die korte code over meerdere samengestelde
+sleutels voorkomt. De controles lezen zonder locks; ze
 introduceren geen database-FK of garantie tegen gelijktijdig schrijven vanuit V12.
 
 De volgende controles zijn hersteld op basis van alleen-lezen metingen
@@ -54,14 +52,23 @@ Ook de arrays in `proflijn` en `tmp-lijn` blijven uitgesloten; ze zijn niet
 in de bovenstaande meetcijfers opgenomen. Voor `led_sp` en `led_sc` zijn
 de arrays de enige bekende verwijderreferenties.
 
-Een code die alleen in deze niet-gecontroleerde records voorkomt, kan dus
-worden verwijderd; historische records worden niet gewijzigd.
+Om verwijdering van gebruikte codes zonder deze scans te voorkomen, is
+DELETE tot de databasefase uitgeschakeld voor `led_kleursoort`, `led_sp`,
+`led_sc` en `led_kleurafwerking` (`/web/kleur-lak/afwerkingen`).
+Deze lijsten melden `canDelete: false` en Beheer verbergt Verwijderen.
+Een geldig DELETE-verzoek van een bevoegde gebruiker geeft HTTP 405,
+ook op de bestaande route `/web/led-kleurafwerking/{kleursoort}/{kode}`
+en als de code niet in gebruik is. Toevoegen en wijzigen blijven
+beschikbaar volgens de bestaande schrijfrechten.
 
 Schrijven vereist niveau 1–2 en respecteert `LUNA_READ_ONLY`.
 `NO-WAIT`-locks geven 409; geslaagde mutaties worden met gebruiker
 in de PASOE-log vastgelegd. De bestaande RAL-, NCS- en afwerkinghandlers
 blijven staan voor bestaande afnemers. Voer schrijvende Bruno-verzoeken
 alleen uit in een goedgekeurd TEST 4500-slot, met volledige rollback.
+Voor nieuwe fixtures in de vier geblokkeerde lijsten is API-DELETE geen
+rollbackoptie; voer de aanmaakproeven alleen uit met vooraf geregelde
+opruiming buiten die API.
 
 ## P1 · V12-pariteit
 

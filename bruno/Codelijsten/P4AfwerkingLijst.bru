@@ -17,8 +17,9 @@ headers {
 
 assert {
   res.status: eq 200
+  res.body.canDelete: eq false
 }
 
 docs {
-  Voorbeeld: `{"items":[{"kleursoort":"ZP4KS","kode":"ZP4AF","omschr":"Testafwerking","standaard":false}],"total":1,"canWrite":true}`.
+  Voorbeeld: `{"items":[{"kleursoort":"ZP4KS","kode":"ZP4AF","omschr":"Testafwerking","standaard":false}],"total":1,"canWrite":true,"canDelete":false}`.
 }

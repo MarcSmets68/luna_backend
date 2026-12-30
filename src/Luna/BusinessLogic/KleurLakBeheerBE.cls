@@ -12,6 +12,10 @@ CLASS Luna.BusinessLogic.KleurLakBeheerBE:
         FIELD artnr AS CHARACTER
         INDEX idxArtikel IS PRIMARY UNIQUE artnr.
 
+    METHOD PRIVATE LOGICAL DeleteDisabled(INPUT pcList AS CHARACTER):
+        RETURN pcList EQ "afwerkingen":u.
+    END METHOD.
+
     METHOD PRIVATE CHARACTER TableName(INPUT pcList AS CHARACTER):
         CASE pcList:
             WHEN "afwerkingen":u THEN RETURN "led_kleurafwerking":u.
@@ -202,6 +206,7 @@ CLASS Luna.BusinessLogic.KleurLakBeheerBE:
         oResult:Add("items":u, aItems).
         oResult:Add("total":u, aItems:Length).
         oResult:Add("canWrite":u, CodeLijstHelper:CanWrite(piNiveau, plAdmin, "admin_1_2":u)).
+        oResult:Add("canDelete":u, NOT DeleteDisabled(pcList)).
         RETURN oResult.
         FINALLY:
             IF VALID-HANDLE(hQuery) THEN DELETE OBJECT hQuery.
@@ -374,6 +379,7 @@ CLASS Luna.BusinessLogic.KleurLakBeheerBE:
         DEFINE VARIABLE cUsed AS CHARACTER NO-UNDO.
 
         CodeLijstHelper:RequireWriteAccess(piNiveau, plAdmin, "admin_1_2":u).
+        IF DeleteDisabled(pcList) THEN CodeLijstHelper:DeleteDisabledUntilDatabasePhase().
         cWhere = KeyWhere(pcList, poKey).
         cUsed = ReferencesFor(pcList, poKey).
         IF cUsed NE "":u THEN

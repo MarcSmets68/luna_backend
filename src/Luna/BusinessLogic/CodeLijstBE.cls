@@ -153,6 +153,10 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         RETURN CAN-FIND(FIRST ttVeld WHERE ttVeld.lijst EQ pcLijst AND ttVeld.volgorde GT 0).
     END METHOD.
 
+    METHOD PRIVATE LOGICAL DeleteDisabled(INPUT pcLijst AS CHARACTER):
+        RETURN LOOKUP(pcLijst, "led_kleursoort,led_sp,led_sc":u) GT 0.
+    END METHOD.
+
     METHOD PUBLIC JsonObject GetMetadata(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL):
         DEFINE VARIABLE oResult AS JsonObject NO-UNDO.
         DEFINE VARIABLE oList AS JsonObject NO-UNDO.
@@ -173,6 +177,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
             oList:Add("supportsPassief":u,
                 CAN-FIND(FIRST ttVeld WHERE ttVeld.lijst EQ ttLijst.lijst AND ttVeld.veld EQ "passief":u)).
             oList:Add("canWrite":u, CodeLijstHelper:CanWrite(piNiveau, plAdmin, ttLijst.policy)).
+            oList:Add("canDelete":u, ttLijst.policy NE "read_only":u AND NOT DeleteDisabled(ttLijst.lijst)).
             aFields = NEW JsonArray().
             FOR EACH ttVeld WHERE ttVeld.lijst EQ ttLijst.lijst BY ttVeld.volgorde:
                 oField = NEW JsonObject().
@@ -279,6 +284,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         oResult:Add("items":u, aItems).
         oResult:Add("total":u, aItems:Length).
         oResult:Add("canWrite":u, CodeLijstHelper:CanWrite(piNiveau, plAdmin, cPolicy)).
+        oResult:Add("canDelete":u, cPolicy NE "read_only":u AND NOT DeleteDisabled(pcLijst)).
         RETURN oResult.
         FINALLY:
             IF VALID-HANDLE(hQuery) THEN DELETE OBJECT hQuery.
@@ -529,6 +535,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         pcLijst = LC(pcLijst).
         ResolveLijst(pcLijst, OUTPUT cPolicy, OUTPUT cKeyField, OUTPUT cSort).
         CodeLijstHelper:RequireWriteAccess(piNiveau, plAdmin, cPolicy).
+        IF DeleteDisabled(pcLijst) THEN CodeLijstHelper:DeleteDisabledUntilDatabasePhase().
         cUsed = Referenties(pcLijst, pcKode).
         IF pcLijst NE "herstelstatus":u AND cUsed NE "":u THEN
             UNDO, THROW NEW AppError(SUBSTITUTE("De code is in gebruik in: &1.":u, LEFT-TRIM(cUsed, ", ":u)), 409).

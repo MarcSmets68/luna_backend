@@ -1,7 +1,7 @@
 /*------------------------------------------------------------------------
     File        : LedKleurafwerkingBE.cls
     Purpose     : Business Entity for led_kleurafwerking (kleurafwerkingen,
-                  15 rijen). Full CRUD, NO-LOCK reads, EXCLUSIVE-LOCK in a
+                  15 rijen). NO-LOCK reads, EXCLUSIVE-LOCK in a
                   transaction for writes. Added as the 10th LED
                   reference-data table (see
                   docs/architecture/coating-fase1-afronding-ontwerp.md
@@ -13,18 +13,13 @@
                   kode       -> kode       (PK2, char 5)
                   omschr     -> omschr     (char 30, writable)
                   standaard  -> standaard  (logical, default no, writable)
-    Delete-block check performed: searched docs/database-analysis.md and
-                  docs/db-analysis/schema_dump.txt for any other table with
-                  a field referencing led_kleurafwerking's key
-                  (kleursoort+kode) - none found. DELETE is therefore NOT
-                  blocked (no known FK-referencing table exists), unlike
-                  led_kenmerk's block-on-delete precedent.
     Author(s)   : Devin (backend-coder)
     Created     : 2026-09-20
   ----------------------------------------------------------------------*/
 
 USING Progress.Lang.*.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.CodeLijstHelper.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
@@ -202,28 +197,8 @@ CLASS Luna.BusinessLogic.LedKleurafwerkingBE:
 
     END METHOD.
 
-    /*------------------------------------------------------------------------------
-        Purpose: Deletes a led_kleurafwerking row. No referential block:
-                 no other table's field referencing this table's key was
-                 found (see class header) - unlike led_kenmerk.
-        Errors : AppError 404 - row not found.
-    ------------------------------------------------------------------------------*/
     METHOD PUBLIC VOID DeleteItem( INPUT pcKleursoort AS CHARACTER, INPUT pcKode AS CHARACTER ):
-
-        DO TRANSACTION:
-            FIND FIRST led_kleurafwerking EXCLUSIVE-LOCK
-                WHERE led_kleurafwerking.kleursoort EQ pcKleursoort
-                  AND led_kleurafwerking.kode       EQ pcKode
-                NO-WAIT NO-ERROR.
-            IF LOCKED led_kleurafwerking THEN
-                UNDO, THROW NEW Progress.Lang.AppError("led_kleurafwerking is in gebruik. Probeer opnieuw.":u, 409).
-            IF NOT AVAILABLE led_kleurafwerking THEN
-                UNDO, THROW NEW Progress.Lang.AppError(
-                    SUBSTITUTE("led_kleurafwerking &1/&2 not found":u, pcKleursoort, pcKode), 404).
-
-            DELETE led_kleurafwerking.
-        END.
-
+        CodeLijstHelper:DeleteDisabledUntilDatabasePhase().
     END METHOD.
 
 END CLASS.

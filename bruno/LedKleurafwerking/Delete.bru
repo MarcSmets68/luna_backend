@@ -16,10 +16,10 @@ headers {
 }
 
 assert {
-  res.status: eq 200
+  res.status: eq 405
 }
 
 docs {
-  Deletes the test row created by Create/updated by Update - run last to
-  clean up. Response: {"status":"deleted","kleursoort":"TQ","kode":"BRUNO_TEST"}.
+  Geen bestaande rij vereist. Alleen uitvoeren tegen een versie met de
+  verwijderblokkade. Response: {"error":{"code":405,"message":"Verwijderen van deze codelijst is uitgeschakeld tot de databasefase (ongeïndexeerde historische referenties)."}}.
 }

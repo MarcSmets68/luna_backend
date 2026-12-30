@@ -84,7 +84,7 @@ CLASS Luna.Web.KleurLakBeheerHandler INHERITS Luna.Web.LunaWebHandler:
 
         CATCH oError AS Progress.Lang.Error:
             iStatus = oError:GetMessageNum(1).
-            IF NOT TYPE-OF(oError, AppError) OR LOOKUP(STRING(iStatus), "400,403,404,409":u) EQ 0 THEN DO:
+            IF NOT TYPE-OF(oError, AppError) OR LOOKUP(STRING(iStatus), "400,403,404,405,409":u) EQ 0 THEN DO:
                 LOG-MANAGER:WRITE-MESSAGE(oError:GetMessage(1), "KleurLakBeheer":u).
                 iStatus = 500.
             END.

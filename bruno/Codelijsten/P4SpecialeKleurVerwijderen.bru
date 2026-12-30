@@ -1,0 +1,25 @@
+meta {
+  name: P4SpecialeKleurVerwijderen
+  type: http
+  seq: 105
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/led_sc/ZP4SC
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 405
+  res.body.error.code: eq 405
+}
+
+docs {
+  Geen bestaande rij vereist. Alleen uitvoeren tegen een versie met de verwijderblokkade. Voorbeeld: `{"error":{"code":405,"message":"Verwijderen van deze codelijst is uitgeschakeld tot de databasefase (ongeïndexeerde historische referenties)."}}`.
+}
