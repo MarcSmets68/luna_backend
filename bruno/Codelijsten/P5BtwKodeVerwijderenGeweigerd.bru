@@ -1,0 +1,25 @@
+meta {
+  name: P5BtwKodeVerwijderenGeweigerd
+  type: http
+  seq: 120
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/btw-kode/Z
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 405
+  res.body.error.code: eq 405
+}
+
+docs {
+  Gebruik een Directie/Beheer-token op TEST; deze route mag nooit een rij verwijderen. Voorbeeld: `{"error":{"code":405,"message":"Verwijderen van deze codelijst is uitgeschakeld tot de databasefase (ongeïndexeerde historische referenties)."}}`.
+}

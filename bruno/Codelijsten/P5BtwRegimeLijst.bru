@@ -1,0 +1,25 @@
+meta {
+  name: P5BtwRegimeLijst
+  type: http
+  seq: 114
+}
+
+get {
+  url: {{baseUrl}}/web/codes/btw-regime
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq btw-regime
+}
+
+docs {
+  Voorbeeld: `{"lijst":"btw-regime","items":[{"kode":98765,"omschr":"Test","sw1":true,"boekhouding":"","reknr":0,"reknr-recup":0,"vomschr":["","","",""],"standaard":false}],"total":1,"canWrite":true,"canDelete":true}`.
+}

@@ -1,7 +1,37 @@
-# Beheer · Codelijsten (P1–P4)
+# Beheer · Codelijsten (P1–P5)
 
 P1 ontsluit de eerste elf commerciële lijsten uit V12. Latere pakketten
 kunnen dezelfde route, metadata en rechtencontrole hergebruiken. Geen schemawijziging.
+
+## P5 · Fiscale en financiële parameters
+
+De categorie `financieel` bevat `btw-kode`, `btw-regime`, `recupel`,
+`munt`, `rekening` en `bank`. Lezen: Directie/Beheer of Facturatie.
+Schrijven: alleen de sessievlag `admin`, niet alleen op basis van niveau, en
+niet bij `LUNA_READ_ONLY=TRUE`. PASOE logt actie, lijst, sleutel en gebruiker
+na elke geslaagde wijziging. Er zijn geen schemawijzigingen.
+
+V12-pariteit: primaire sleutels blijven vast. `standaard=true` wist de
+standaardvlag van andere rijen voor BTW-code, BTW-regime en munt, maar niet
+voor rekening. De vier BTW-regimeteksten blijven meerregelig. De
+BTW-rekeningnummers zijn, net als in V12, geen gevalideerde lookups.
+`bank.volgnr` is niet bewerkbaar in V12 en wordt niet opgenomen in de API.
+De P5-validatie begrenst het BTW-percentage en vereist een positieve koers.
+Een wijziging van een Recupel-categorie wijzigt geen artikelen; de aparte
+V12-bulkactie `RecupArtikel` valt buiten deze CRUD.
+
+| Lijst | Verwijderen |
+|---|---|
+| `btw-kode` | 405 tot de databasefase: historische BTW-regels zijn ongeïndexeerd. |
+| `btw-regime` | 409 bij `btw-reg` in klant, lever, bon, factuur, offerte, order, pakbon, proforma of project. |
+| `recupel` | 409 bij `artikel.recup-categorie`. |
+| `munt` | 409 bij `munt` in klant, lever, artikel, bon, factuur, offerte, order, pakbon, proforma, betaal, voorschot, artlog of leverlijn. |
+| `rekening` | 409 bij `reknr`/`reknr-recup` in BTW-code of BTW-regime, of `klant.reknr`. |
+| `bank` | 409 als een niet-lege `bicnr` voorkomt in `lever.bicnr`. `syspara.bank` is het eigen IBAN, geen bankcode; `syspara.bicnr` is de eigen BIC, geen lookup naar de banklijst. |
+
+Zie [het P5-contract](../../README.md#p5--fiscale-en-financiële-parameters) en
+[`bruno/Codelijsten`](../../bruno/Codelijsten). Schrijfproef alleen in een
+bevestigd schrijfslot op TEST 4500 met rollback van alle wijzigingen.
 
 ## P4 · Kleur-, lak- en productie-/QC-codes
 

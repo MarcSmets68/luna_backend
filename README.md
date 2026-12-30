@@ -1078,7 +1078,7 @@ needed) - the handler only gained path-segment routing for the extra
 | PUT | `/web/codes/{lijst}/{kode}` | 200; gewijzigde code. Alleen aangeleverde velden wijzigen; geen primaire sleutel in de body |
 | DELETE | `/web/codes/{lijst}/{kode}` | 200; `{ "deleted": true }` |
 
-Stuur `X-Auth-Token`; schrijven vereist niveau 1 of 2. Gebruik éénmalige
+Stuur `X-Auth-Token`; schrijven vereist niveau 1 of 2, behalve voor P5 (zie hieronder). Gebruik éénmalige
 URL-encoding, bv. `T%2B%207` voor `T+ 7`. Als PASOE een teken in het pad niet
 doorlaat (bv. een slash), kan detail/PUT/DELETE ook met
 `/web/codes/{lijst}?kode=...`. Gebruik daar geen tweede queryparameter.
@@ -1095,6 +1095,31 @@ meerdere regels per element van de tekstarray. Op een vaste herstelstatus
 is `swVast: false` niet toegestaan (400) en verwijderen geeft 409.
 Zie [de module](docs/modules/codelijsten.md) en
 [`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige contract.
+
+### P5 · Fiscale en financiële parameters
+
+De zes lijsten gebruiken `/web/codes/{lijst}` en categorie `financieel`.
+Lezen mag als Directie/Beheer (sessievlag `admin`) of Facturatie (niveau ≤ 2);
+andere sessies zien deze lijsten niet in de metadata en krijgen 403 op lijst en detail.
+Schrijven vereist `admin`, ook voor Facturatie, en is uitgeschakeld bij
+`LUNA_READ_ONLY=TRUE`. Elke geslaagde wijziging wordt gelogd in PASOE.
+
+| Lijst | Sleutel | Overige velden |
+|---|---|---|
+| `btw-kode` | `kode` (tekst, 1 teken) | `omschr`, `btw` (0–100, 2 decimalen), `boekhouding`, `reknr`, `reknr-recup`, `vomschr` (4 teksten), `standaard` |
+| `btw-regime` | `kode` (geheel getal) | `omschr`, `sw1` (BTW berekenen), `boekhouding`, `reknr`, `reknr-recup`, `vomschr` (4 meertalige teksten van max. 2000 tekens, meerdere regels), `standaard` |
+| `recupel` | `kode` (tekst, max. 8) | `omschr`, `recupel` (≥ 0, 2 decimalen) |
+| `munt` | `kode` (tekst, max. 3) | `omschr`, `koers` (> 0, 4 decimalen, verplicht bij POST), `afrond`, `standaard` |
+| `rekening` | `reknr` (geheel getal) | `omschr`, `standaard` |
+| `bank` | `kode` (tekst, max. 8) | `naam`, `bicnr` |
+
+Gehele getallen zijn niet-negatief; stuur ze als JSON-getal in de body en
+als cijfers in het pad of in `?kode=...`. Primaire sleutels blijven onveranderlijk.
+Numerieke metadata vermeldt waar van toepassing `min`, `max`,
+`exclusiveMin` en `decimals` (maximaal aantal decimalen). DELETE geeft 409
+bij gebruik; voor `btw-kode` is DELETE uitgeschakeld (`canDelete: false`, 405).
+Zie [V12-pariteit en referenties](docs/modules/codelijsten.md#p5--fiscale-en-financiële-parameters)
+en [Bruno](bruno/Codelijsten).
 
 ### P4 · Kleur, lak, productie en QC
 

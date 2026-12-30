@@ -1,0 +1,29 @@
+meta {
+  name: P5MuntKoersPrecisieOngeldig
+  type: http
+  seq: 123
+}
+
+post {
+  url: {{baseUrl}}/web/codes/munt
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"ZP5","koers":1.23456}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Voorbeeld: `{"error":{"code":400,"message":"koers mag maximaal 4 decimalen hebben."}}`.
+}

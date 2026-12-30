@@ -1,0 +1,25 @@
+meta {
+  name: P5RekeningLijst
+  type: http
+  seq: 117
+}
+
+get {
+  url: {{baseUrl}}/web/codes/rekening
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq rekening
+}
+
+docs {
+  Voorbeeld: `{"lijst":"rekening","items":[{"reknr":987654,"omschr":"Test","standaard":false}],"total":1,"canWrite":true,"canDelete":true}`.
+}

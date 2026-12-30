@@ -1,0 +1,25 @@
+meta {
+  name: P5RekeningInGebruik
+  type: http
+  seq: 133
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/rekening/{{p5UsedAccountCode}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 409
+  res.body.error.code: eq 409
+}
+
+docs {
+  Alleen op TEST in het bevestigde schrijfslot binnen de rollbackproef. Stel p5UsedAccountCode in op een synthetische rekening die aantoonbaar gebruikt wordt door een synthetisch BTW-regime. Voorbeeld: `{"error":{"code":409,"message":"De code is in gebruik in: btw-regime."}}`.
+}

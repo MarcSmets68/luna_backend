@@ -1,0 +1,25 @@
+meta {
+  name: P5MuntLijst
+  type: http
+  seq: 116
+}
+
+get {
+  url: {{baseUrl}}/web/codes/munt
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq munt
+}
+
+docs {
+  Voorbeeld: `{"lijst":"munt","items":[{"kode":"ZP5","omschr":"Test","koers":1.2345,"afrond":2,"standaard":false}],"total":1,"canWrite":true,"canDelete":true}`.
+}

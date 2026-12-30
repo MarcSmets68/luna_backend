@@ -1,0 +1,25 @@
+meta {
+  name: P5RecupelLijst
+  type: http
+  seq: 115
+}
+
+get {
+  url: {{baseUrl}}/web/codes/recupel
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq recupel
+}
+
+docs {
+  Voorbeeld: `{"lijst":"recupel","items":[{"kode":"ZZP5","omschr":"Test","recupel":0.12}],"total":1,"canWrite":true,"canDelete":true}`.
+}

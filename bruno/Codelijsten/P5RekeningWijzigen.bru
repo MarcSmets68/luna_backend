@@ -1,0 +1,29 @@
+meta {
+  name: P5RekeningWijzigen
+  type: http
+  seq: 129
+}
+
+put {
+  url: {{baseUrl}}/web/codes/rekening/987654
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"omschr":"Test gewijzigd"}
+}
+
+assert {
+  res.status: eq 200
+  res.body.omschr: eq Test gewijzigd
+}
+
+docs {
+  Alleen op TEST in een bevestigd schrijfslot, met een vooraf afwezige synthetische sleutel en binnen de rollbackproef; niet tegen productie uitvoeren. Voorbeeld: `{"reknr":987654,"omschr":"Test gewijzigd","standaard":false}`.
+}

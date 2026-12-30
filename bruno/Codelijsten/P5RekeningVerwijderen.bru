@@ -1,0 +1,25 @@
+meta {
+  name: P5RekeningVerwijderen
+  type: http
+  seq: 130
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/rekening/987654
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.deleted: eq true
+}
+
+docs {
+  Alleen op TEST in een bevestigd schrijfslot, met een vooraf afwezige synthetische sleutel en binnen de rollbackproef; niet tegen productie uitvoeren. Voorbeeld: `{"deleted":true}`.
+}

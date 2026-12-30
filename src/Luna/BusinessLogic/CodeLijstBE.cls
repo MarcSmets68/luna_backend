@@ -2,6 +2,7 @@ USING Progress.Lang.AppError.
 USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonDataType.
 USING Progress.Json.ObjectModel.JsonObject.
+USING Luna.BusinessLogic.AuthBE.
 USING Luna.BusinessLogic.CodeLijstHelper.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
@@ -25,6 +26,9 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         FIELD maxLen AS INTEGER
         FIELD arraySize AS INTEGER
         FIELD minValue AS DECIMAL INITIAL ?
+        FIELD maxValue AS DECIMAL INITIAL ?
+        FIELD exclusiveMinValue AS DECIMAL INITIAL ?
+        FIELD decimalPlaces AS INTEGER INITIAL ?
         FIELD multiline AS LOGICAL
         FIELD volgorde AS INTEGER
         INDEX idxVeld IS PRIMARY UNIQUE lijst veld
@@ -82,6 +86,18 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         RegisterLijst("led_ncs":u, "NCS":u, "kleur-lak":u, 11,
             "omschrijving:Omschrijving:30,hexKleur:Hexkleur:6,rgbWaarde:RGB-waarde:11":u,
             "ncs":u, "NCS":u, "":u).
+        RegisterLijst("btw-kode":u, "BTW-codes":u, "financieel":u, 1,
+            "omschr:Omschrijving:35,btw:BTW (%):decimal:0:100:2,boekhouding:Boekhoudcode:2,reknr:Rekening:integer:0,reknr-recup:Recupelrekening:integer:0,vomschr:Vertaalde omschrijvingen:35:4,standaard:Standaard:0":u).
+        RegisterLijst("btw-regime":u, "BTW-regimes":u, "financieel":u, 0,
+            "omschr:Omschrijving:35,sw1:BTW berekenen:0,boekhouding:Boekhoudcode:2,reknr:Rekening:integer:0,reknr-recup:Recupelrekening:integer:0,vomschr:Vertaalde omschrijvingen:2000:4:multiline,standaard:Standaard:0":u).
+        RegisterLijst("recupel":u, "Recupel":u, "financieel":u, 8,
+            "omschr:Omschrijving:40,recupel:Bedrag:decimal:0::2":u).
+        RegisterLijst("munt":u, "Munten":u, "financieel":u, 3,
+            "omschr:Omschrijving:35,koers:Koers:decimal:::4:0,afrond:Afronding:integer:0,standaard:Standaard:0":u).
+        RegisterLijst("rekening":u, "Rekeningen":u, "financieel":u, 0,
+            "omschr:Omschrijving:35,standaard:Standaard:0":u, "reknr":u, "Rekening":u, "":u).
+        RegisterLijst("bank":u, "Banken":u, "financieel":u, 8,
+            "naam:Naam:40,bicnr:BIC:8":u).
     END CONSTRUCTOR.
 
     METHOD PRIVATE VOID RegisterLijst(INPUT pcLijst AS CHARACTER, INPUT pcLabel AS CHARACTER,
@@ -96,25 +112,36 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         DEFINE VARIABLE cField AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSpec AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iParts AS INTEGER NO-UNDO.
+        DEFINE VARIABLE lIntegerKey AS LOGICAL NO-UNDO.
 
         CREATE ttLijst.
         ASSIGN ttLijst.lijst = pcLijst
                ttLijst.labelText = pcLabel
                ttLijst.category = pcCategory
-               ttLijst.policy = (IF LOOKUP(pcLijst, "led_ral,led_ncs":u) GT 0 THEN "read_only":u ELSE "admin_1_2":u)
+               ttLijst.policy = (IF pcCategory EQ "financieel":u THEN "admin":u
+                   ELSE IF LOOKUP(pcLijst, "led_ral,led_ncs":u) GT 0 THEN "read_only":u ELSE "admin_1_2":u)
                ttLijst.keyField = pcKeyField
                ttLijst.sortField = pcSortField.
         RELEASE ttLijst.
 
-        RegisterVeld(pcLijst, pcKeyField, pcKeyLabel, (IF pcLijst EQ "led_ral":u THEN "integer":u ELSE "string":u),
-            piKeyLength, 0, ?, FALSE, 0).
+        lIntegerKey = LOOKUP(pcLijst, "led_ral,btw-regime,rekening":u) GT 0.
+        RegisterVeld(pcLijst, pcKeyField, pcKeyLabel, (IF lIntegerKey THEN "integer":u ELSE "string":u),
+            piKeyLength, 0, (IF lIntegerKey AND pcCategory EQ "financieel":u THEN 0 ELSE ?), FALSE, 0).
         DO i = 1 TO NUM-ENTRIES(pcFields):
             ASSIGN cField = ENTRY(i, pcFields)
                    cSpec = ENTRY(3, cField, ":":u)
                    iParts = NUM-ENTRIES(cField, ":":u).
-            IF cSpec EQ "integer":u OR cSpec EQ "decimal":u THEN
+            IF cSpec EQ "integer":u OR cSpec EQ "decimal":u THEN DO:
                 RegisterVeld(pcLijst, ENTRY(1, cField, ":":u), ENTRY(2, cField, ":":u), cSpec, 0, 0,
-                    (IF iParts GE 4 THEN DECIMAL(ENTRY(4, cField, ":":u)) ELSE ?), FALSE, i).
+                    (IF iParts GE 4 AND ENTRY(4, cField, ":":u) NE "":u THEN DECIMAL(ENTRY(4, cField, ":":u)) ELSE ?), FALSE, i).
+                IF iParts GE 5 THEN DO:
+                    FIND ttVeld WHERE ttVeld.lijst EQ pcLijst AND ttVeld.volgorde EQ i.
+                    IF ENTRY(5, cField, ":":u) NE "":u THEN ttVeld.maxValue = DECIMAL(ENTRY(5, cField, ":":u)).
+                    IF iParts GE 6 THEN ttVeld.decimalPlaces = INTEGER(ENTRY(6, cField, ":":u)).
+                    IF iParts GE 7 THEN ttVeld.exclusiveMinValue = DECIMAL(ENTRY(7, cField, ":":u)).
+                    RELEASE ttVeld.
+                END.
+            END.
             ELSE
                 RegisterVeld(pcLijst, ENTRY(1, cField, ":":u), ENTRY(2, cField, ":":u),
                     (IF iParts GE 4 THEN "string[]":u ELSE IF cSpec EQ "0":u THEN "boolean":u ELSE "string":u),
@@ -154,7 +181,16 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
     END METHOD.
 
     METHOD PRIVATE LOGICAL DeleteDisabled(INPUT pcLijst AS CHARACTER):
-        RETURN LOOKUP(pcLijst, "led_kleursoort,led_sp,led_sc":u) GT 0.
+        RETURN LOOKUP(pcLijst, "led_kleursoort,led_sp,led_sc,btw-kode":u) GT 0.
+    END METHOD.
+
+    METHOD PRIVATE LOGICAL CanRead(INPUT pcPolicy AS CHARACTER, INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL):
+        RETURN pcPolicy NE "admin":u OR plAdmin EQ TRUE OR AuthBE:IsFacturatieNiveau(piNiveau).
+    END METHOD.
+
+    METHOD PRIVATE VOID RequireReadAccess(INPUT pcPolicy AS CHARACTER, INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL):
+        IF NOT CanRead(pcPolicy, piNiveau, plAdmin) THEN
+            UNDO, THROW NEW AppError("U mag deze codelijst niet raadplegen.":u, 403).
     END METHOD.
 
     METHOD PUBLIC JsonObject GetMetadata(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL):
@@ -166,6 +202,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
 
         aLists = NEW JsonArray().
         FOR EACH ttLijst BY ttLijst.category BY ttLijst.labelText:
+            IF NOT CanRead(ttLijst.policy, piNiveau, plAdmin) THEN NEXT.
             oList = NEW JsonObject().
             oList:Add("key":u, ttLijst.lijst).
             oList:Add("label":u, ttLijst.labelText).
@@ -187,6 +224,9 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
                 IF ttVeld.maxLen GT 0 THEN oField:Add("maxLength":u, ttVeld.maxLen).
                 IF ttVeld.arraySize GT 0 THEN oField:Add("arrayLength":u, ttVeld.arraySize).
                 IF ttVeld.minValue NE ? THEN oField:Add("min":u, ttVeld.minValue).
+                IF ttVeld.maxValue NE ? THEN oField:Add("max":u, ttVeld.maxValue).
+                IF ttVeld.exclusiveMinValue NE ? THEN oField:Add("exclusiveMin":u, ttVeld.exclusiveMinValue).
+                IF ttVeld.decimalPlaces NE ? THEN oField:Add("decimals":u, ttVeld.decimalPlaces).
                 IF ttVeld.multiline THEN oField:Add("multiline":u, TRUE).
                 oField:Add("editable":u, ttLijst.policy NE "read_only":u AND ttVeld.volgorde GT 0).
                 aFields:Add(oField).
@@ -228,7 +268,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
     END METHOD.
 
     METHOD PRIVATE LOGICAL MatchesQuery(INPUT poRow AS JsonObject, INPUT pcQuery AS CHARACTER,
-        INPUT pcKeyField AS CHARACTER):
+        INPUT pcKeyField AS CHARACTER, INPUT plIntegerKey AS LOGICAL):
         DEFINE VARIABLE cField AS CHARACTER NO-UNDO.
         DEFINE VARIABLE aValues AS JsonArray NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
@@ -238,7 +278,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         DO i = 1 TO 4:
             cField = ENTRY(i, pcKeyField + ",omschr,naam,omschrijving":u).
             IF NOT poRow:Has(cField) OR poRow:IsNull(cField) THEN NEXT.
-            IF cField EQ "ral":u THEN DO:
+            IF cField EQ pcKeyField AND plIntegerKey THEN DO:
                 IF INDEX(STRING(poRow:GetInteger(cField)), pcQuery) GT 0 THEN RETURN TRUE.
             END.
             ELSE IF INDEX(LC(poRow:GetCharacter(cField)), pcQuery) GT 0 THEN RETURN TRUE.
@@ -264,10 +304,13 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         DEFINE VARIABLE cPolicy AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cKeyField AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSort AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lIntegerKey AS LOGICAL NO-UNDO.
 
         ASSIGN pcLijst = LC(pcLijst)
                pcQuery = LC(TRIM(pcQuery)).
         ResolveLijst(pcLijst, OUTPUT cPolicy, OUTPUT cKeyField, OUTPUT cSort).
+        RequireReadAccess(cPolicy, piNiveau, plAdmin).
+        lIntegerKey = IsIntegerKey(pcLijst, cKeyField).
         IF cSort NE "":u THEN cSort = " BY ":u + cSort.
         CREATE BUFFER hRow FOR TABLE ("LunaNew.":u + pcLijst).
         CREATE QUERY hQuery.
@@ -277,7 +320,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         aItems = NEW JsonArray().
         DO WHILE hQuery:GET-NEXT(NO-LOCK):
             oRow = CopyRow(pcLijst, hRow).
-            IF MatchesQuery(oRow, pcQuery, cKeyField) THEN aItems:Add(oRow).
+            IF MatchesQuery(oRow, pcQuery, cKeyField, lIntegerKey) THEN aItems:Add(oRow).
         END.
         oResult = NEW JsonObject().
         oResult:Add("lijst":u, pcLijst).
@@ -292,19 +335,29 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         END FINALLY.
     END METHOD.
 
-    METHOD PRIVATE CHARACTER KeyWhere(INPUT pcKeyField AS CHARACTER, INPUT pcKode AS CHARACTER):
-        DEFINE VARIABLE iRal AS INTEGER NO-UNDO.
-        IF pcKeyField EQ "ral":u THEN DO:
-            iRal = INTEGER(pcKode) NO-ERROR.
-            IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iRal EQ ? OR pcKode EQ "":u
-                OR TRIM(pcKode, "0123456789":u) NE "":u THEN
-                UNDO, THROW NEW AppError("RAL moet een geheel getal zijn.":u, 400).
-            RETURN "WHERE ral EQ ":u + STRING(iRal).
-        END.
+    METHOD PRIVATE LOGICAL IsIntegerKey(INPUT pcLijst AS CHARACTER, INPUT pcKeyField AS CHARACTER):
+        FIND ttVeld WHERE ttVeld.lijst EQ pcLijst AND ttVeld.veld EQ pcKeyField.
+        RETURN ttVeld.fieldType EQ "integer":u.
+    END METHOD.
+
+    METHOD PRIVATE INTEGER ParseIntegerKey(INPUT pcKeyField AS CHARACTER, INPUT pcKode AS CHARACTER):
+        DEFINE VARIABLE iKode AS INTEGER NO-UNDO.
+        iKode = INTEGER(pcKode) NO-ERROR.
+        IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iKode EQ ? OR pcKode EQ "":u
+            OR TRIM(pcKode, "0123456789":u) NE "":u THEN
+            UNDO, THROW NEW AppError((IF pcKeyField EQ "ral":u THEN "RAL moet een geheel getal zijn.":u
+                ELSE SUBSTITUTE("&1 moet een niet-negatief geheel getal zijn.":u, pcKeyField)), 400).
+        RETURN iKode.
+    END METHOD.
+
+    METHOD PRIVATE CHARACTER KeyWhere(INPUT pcLijst AS CHARACTER, INPUT pcKeyField AS CHARACTER, INPUT pcKode AS CHARACTER):
+        IF IsIntegerKey(pcLijst, pcKeyField) THEN
+            RETURN "WHERE ":u + pcKeyField + " EQ ":u + STRING(ParseIntegerKey(pcKeyField, pcKode)).
         RETURN "WHERE ":u + pcKeyField + " EQ ":u + QUOTER(REPLACE(pcKode, CHR(126), CHR(126) + CHR(126))).
     END METHOD.
 
-    METHOD PUBLIC JsonObject GetItem(INPUT pcLijst AS CHARACTER, INPUT pcKode AS CHARACTER):
+    METHOD PUBLIC JsonObject GetItem(INPUT pcLijst AS CHARACTER, INPUT pcKode AS CHARACTER,
+        INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL):
         DEFINE VARIABLE hRow AS HANDLE NO-UNDO.
         DEFINE VARIABLE cPolicy AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cKeyField AS CHARACTER NO-UNDO.
@@ -313,7 +366,8 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
 
         pcLijst = LC(pcLijst).
         ResolveLijst(pcLijst, OUTPUT cPolicy, OUTPUT cKeyField, OUTPUT cSort).
-        cWhere = KeyWhere(cKeyField, pcKode).
+        RequireReadAccess(cPolicy, piNiveau, plAdmin).
+        cWhere = KeyWhere(pcLijst, cKeyField, pcKode).
         CREATE BUFFER hRow FOR TABLE ("LunaNew.":u + pcLijst).
         hRow:FIND-FIRST(cWhere, NO-LOCK) NO-ERROR.
         IF NOT hRow:AVAILABLE THEN
@@ -330,7 +384,8 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
     END METHOD.
 
     METHOD PRIVATE VOID ValidateNumber(INPUT poBody AS JsonObject, INPUT pcVeld AS CHARACTER,
-        INPUT pcType AS CHARACTER, INPUT pdMin AS DECIMAL):
+        INPUT pcType AS CHARACTER, INPUT pdMin AS DECIMAL, INPUT pdMax AS DECIMAL,
+        INPUT pdExclusiveMin AS DECIMAL, INPUT piDecimals AS INTEGER):
         DEFINE VARIABLE dValue AS DECIMAL NO-UNDO.
         DEFINE VARIABLE iValue AS INTEGER NO-UNDO.
 
@@ -346,6 +401,12 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         END.
         IF pdMin NE ? AND dValue LT pdMin THEN
             UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet minimaal &2 zijn.":u, pcVeld, pdMin), 400).
+        IF pdMax NE ? AND dValue GT pdMax THEN
+            UNDO, THROW NEW AppError(SUBSTITUTE("&1 mag maximaal &2 zijn.":u, pcVeld, pdMax), 400).
+        IF pdExclusiveMin NE ? AND dValue LE pdExclusiveMin THEN
+            UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet groter zijn dan &2.":u, pcVeld, pdExclusiveMin), 400).
+        IF piDecimals NE ? AND dValue NE ROUND(dValue, piDecimals) THEN
+            UNDO, THROW NEW AppError(SUBSTITUTE("&1 mag maximaal &2 decimalen hebben.":u, pcVeld, piDecimals), 400).
     END METHOD.
 
     METHOD PRIVATE VOID ValidateBody(INPUT pcLijst AS CHARACTER, INPUT pcKeyField AS CHARACTER,
@@ -359,6 +420,8 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
 
         IF NOT VALID-OBJECT(poBody) OR (plCreate AND NOT poBody:Has(pcKeyField)) THEN
             UNDO, THROW NEW AppError("Geef een code op.":u, 400).
+        IF plCreate AND pcLijst EQ "munt":u AND NOT poBody:Has("koers":u) THEN
+            UNDO, THROW NEW AppError("Geef een koers op.":u, 400).
         cNames = poBody:GetNames().
         IF EXTENT(cNames) EQ 0 OR EXTENT(cNames) EQ ? THEN
             UNDO, THROW NEW AppError("Geef minstens een veld op.":u, 400).
@@ -387,7 +450,8 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
                     UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet true of false zijn.":u, cName), 400).
             END.
             ELSE IF ttVeld.fieldType EQ "integer":u OR ttVeld.fieldType EQ "decimal":u THEN
-                ValidateNumber(poBody, cName, ttVeld.fieldType, ttVeld.minValue).
+                ValidateNumber(poBody, cName, ttVeld.fieldType, ttVeld.minValue, ttVeld.maxValue,
+                    ttVeld.exclusiveMinValue, ttVeld.decimalPlaces).
             ELSE DO:
                 IF poBody:GetType(cName) NE JsonDataType:STRING THEN
                     UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet tekst zijn.":u, cName), 400).
@@ -399,7 +463,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
             IF cKode NE "":u AND NOT CAN-FIND(FIRST led_kabel WHERE led_kabel.kleurkode EQ cKode NO-LOCK) THEN
                 UNDO, THROW NEW AppError("Onbekende kabelkleurcode.":u, 400).
         END.
-        IF plCreate THEN DO:
+        IF plCreate AND NOT IsIntegerKey(pcLijst, pcKeyField) THEN DO:
             cKode = poBody:GetCharacter(pcKeyField).
             IF TRIM(cKode) EQ "":u OR LENGTH(TRIM(cKode)) NE LENGTH(cKode) THEN
                 UNDO, THROW NEW AppError("Geef een code zonder spaties aan het begin of einde op.":u, 400).
@@ -478,23 +542,30 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         DEFINE VARIABLE cKeyField AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cPolicy AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSort AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE lIntegerKey AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE cWhere AS CHARACTER NO-UNDO.
 
         ResolveLijst(pcLijst, OUTPUT cPolicy, OUTPUT cKeyField, OUTPUT cSort).
         CodeLijstHelper:RequireWriteAccess(piNiveau, plAdmin, cPolicy).
         IF NOT plCreate AND NOT SupportsUpdate(pcLijst) THEN
             UNDO, THROW NEW AppError("Deze codelijst heeft geen wijzigbare velden.":u, 400).
         ValidateBody(pcLijst, cKeyField, poBody, plCreate).
-        IF plCreate THEN pcKode = poBody:GetCharacter(cKeyField).
+        lIntegerKey = IsIntegerKey(pcLijst, cKeyField).
+        IF plCreate THEN
+            pcKode = (IF lIntegerKey THEN STRING(poBody:GetInteger(cKeyField)) ELSE poBody:GetCharacter(cKeyField)).
+        IF lIntegerKey THEN pcKode = STRING(ParseIntegerKey(cKeyField, pcKode)).
+        cWhere = KeyWhere(pcLijst, cKeyField, pcKode).
         CREATE BUFFER hRow FOR TABLE ("LunaNew.":u + pcLijst).
         DO TRANSACTION ON ERROR UNDO, THROW:
-            hRow:FIND-FIRST(KeyWhere(cKeyField, pcKode), EXCLUSIVE-LOCK, NO-WAIT) NO-ERROR.
+            hRow:FIND-FIRST(cWhere, EXCLUSIVE-LOCK, NO-WAIT) NO-ERROR.
             IF hRow:LOCKED THEN
                 UNDO, THROW NEW AppError("De code is in gebruik. Probeer opnieuw.":u, 409).
             IF plCreate THEN DO:
                 IF hRow:AVAILABLE THEN
                     UNDO, THROW NEW AppError("Deze code bestaat al.":u, 409).
                 hRow:BUFFER-CREATE().
-                hRow:BUFFER-FIELD(cKeyField):BUFFER-VALUE = pcKode.
+                IF lIntegerKey THEN hRow:BUFFER-FIELD(cKeyField):BUFFER-VALUE = INTEGER(pcKode).
+                ELSE hRow:BUFFER-FIELD(cKeyField):BUFFER-VALUE = pcKode.
             END.
             ELSE IF NOT hRow:AVAILABLE THEN
                 UNDO, THROW NEW AppError("Code niet gevonden.":u, 404).
@@ -503,7 +574,8 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
                 IF NOT poBody:GetLogical("swVast":u) AND LOGICAL(hRow:BUFFER-FIELD("swVast":u):BUFFER-VALUE) EQ TRUE THEN
                     UNDO, THROW NEW AppError("Vaste herstelstatus kan niet ongedaan gemaakt worden.":u, 400).
             END.
-            IF poBody:Has("standaard":u) AND poBody:GetLogical("standaard":u) THEN ResetStandard(pcLijst, cKeyField, pcKode).
+            IF pcLijst NE "rekening":u AND poBody:Has("standaard":u) AND poBody:GetLogical("standaard":u) THEN
+                ResetStandard(pcLijst, cKeyField, pcKode).
             ApplyFields(pcLijst, poBody, hRow).
             hRow:BUFFER-VALIDATE().
             oRow = CopyRow(pcLijst, hRow).
@@ -531,22 +603,35 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         DEFINE VARIABLE cKeyField AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cPolicy AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSort AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cWhere AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE iKode AS INTEGER NO-UNDO.
+        DEFINE VARIABLE cBic AS CHARACTER NO-UNDO.
 
         pcLijst = LC(pcLijst).
         ResolveLijst(pcLijst, OUTPUT cPolicy, OUTPUT cKeyField, OUTPUT cSort).
         CodeLijstHelper:RequireWriteAccess(piNiveau, plAdmin, cPolicy).
         IF DeleteDisabled(pcLijst) THEN CodeLijstHelper:DeleteDisabledUntilDatabasePhase().
-        cUsed = Referenties(pcLijst, pcKode).
+        IF IsIntegerKey(pcLijst, cKeyField) THEN DO:
+            iKode = ParseIntegerKey(cKeyField, pcKode).
+            pcKode = STRING(iKode).
+        END.
+        cWhere = KeyWhere(pcLijst, cKeyField, pcKode).
+        cUsed = Referenties(pcLijst, pcKode, iKode).
         IF pcLijst NE "herstelstatus":u AND cUsed NE "":u THEN
             UNDO, THROW NEW AppError(SUBSTITUTE("De code is in gebruik in: &1.":u, LEFT-TRIM(cUsed, ", ":u)), 409).
 
         CREATE BUFFER hRow FOR TABLE ("LunaNew.":u + pcLijst).
         DO TRANSACTION:
-            hRow:FIND-FIRST(KeyWhere(cKeyField, pcKode), EXCLUSIVE-LOCK, NO-WAIT) NO-ERROR.
+            hRow:FIND-FIRST(cWhere, EXCLUSIVE-LOCK, NO-WAIT) NO-ERROR.
             IF hRow:LOCKED THEN
                 UNDO, THROW NEW AppError("De code is in gebruik. Probeer opnieuw.":u, 409).
             IF NOT hRow:AVAILABLE THEN
                 UNDO, THROW NEW AppError("Code niet gevonden.":u, 404).
+            IF pcLijst EQ "bank":u THEN DO:
+                cBic = hRow:BUFFER-FIELD("bicnr":u):BUFFER-VALUE.
+                IF cBic NE ? AND cBic NE "":u AND CAN-FIND(FIRST lever WHERE lever.bicnr EQ cBic NO-LOCK) THEN
+                    UNDO, THROW NEW AppError("De code is in gebruik in: lever.":u, 409).
+            END.
             IF pcLijst EQ "herstelstatus":u THEN DO:
                 IF LOGICAL(hRow:BUFFER-FIELD("swVast":u):BUFFER-VALUE) EQ TRUE THEN
                     UNDO, THROW NEW AppError("Vaste herstelstatus kan niet verwijderd worden.":u, 409).
@@ -561,12 +646,48 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         END FINALLY.
     END METHOD.
 
-    METHOD PRIVATE CHARACTER Referenties(INPUT pcLijst AS CHARACTER, INPUT pcKode AS CHARACTER):
+    METHOD PRIVATE CHARACTER Referenties(INPUT pcLijst AS CHARACTER, INPUT pcKode AS CHARACTER, INPUT piKode AS INTEGER):
         DEFINE VARIABLE cUsed AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cEntry AS CHARACTER NO-UNDO.
         DEFINE VARIABLE i AS INTEGER NO-UNDO.
 
         CASE pcLijst:
+            WHEN "btw-regime":u THEN DO:
+                IF CAN-FIND(FIRST klant WHERE klant.btw-reg EQ piKode NO-LOCK) THEN RETURN "klant":u.
+                IF CAN-FIND(FIRST lever WHERE lever.btw-reg EQ piKode NO-LOCK) THEN RETURN "lever":u.
+                IF CAN-FIND(FIRST bon WHERE bon.btw-reg EQ piKode NO-LOCK) THEN RETURN "bon":u.
+                IF CAN-FIND(FIRST factuur WHERE factuur.btw-reg EQ piKode NO-LOCK) THEN RETURN "factuur":u.
+                IF CAN-FIND(FIRST offerte WHERE offerte.btw-reg EQ piKode NO-LOCK) THEN RETURN "offerte":u.
+                IF CAN-FIND(FIRST order WHERE order.btw-reg EQ piKode NO-LOCK) THEN RETURN "order":u.
+                IF CAN-FIND(FIRST pakbon WHERE pakbon.btw-reg EQ piKode NO-LOCK) THEN RETURN "pakbon":u.
+                IF CAN-FIND(FIRST proforma WHERE proforma.btw-reg EQ piKode NO-LOCK) THEN RETURN "proforma":u.
+                IF CAN-FIND(FIRST project WHERE project.btw-reg EQ piKode NO-LOCK) THEN RETURN "project":u.
+            END.
+            WHEN "recupel":u THEN DO:
+                IF CAN-FIND(FIRST artikel WHERE artikel.recup-categorie EQ pcKode NO-LOCK) THEN RETURN "artikel":u.
+            END.
+            WHEN "munt":u THEN DO:
+                IF CAN-FIND(FIRST klant WHERE klant.munt EQ pcKode NO-LOCK) THEN RETURN "klant":u.
+                IF CAN-FIND(FIRST lever WHERE lever.munt EQ pcKode NO-LOCK) THEN RETURN "lever":u.
+                IF CAN-FIND(FIRST artikel WHERE artikel.munt EQ pcKode NO-LOCK) THEN RETURN "artikel":u.
+                IF CAN-FIND(FIRST bon WHERE bon.munt EQ pcKode NO-LOCK) THEN RETURN "bon":u.
+                IF CAN-FIND(FIRST factuur WHERE factuur.munt EQ pcKode NO-LOCK) THEN RETURN "factuur":u.
+                IF CAN-FIND(FIRST offerte WHERE offerte.munt EQ pcKode NO-LOCK) THEN RETURN "offerte":u.
+                IF CAN-FIND(FIRST order WHERE order.munt EQ pcKode NO-LOCK) THEN RETURN "order":u.
+                IF CAN-FIND(FIRST pakbon WHERE pakbon.munt EQ pcKode NO-LOCK) THEN RETURN "pakbon":u.
+                IF CAN-FIND(FIRST proforma WHERE proforma.munt EQ pcKode NO-LOCK) THEN RETURN "proforma":u.
+                IF CAN-FIND(FIRST betaal WHERE betaal.munt EQ pcKode NO-LOCK) THEN RETURN "betaal":u.
+                IF CAN-FIND(FIRST voorschot WHERE voorschot.munt EQ pcKode NO-LOCK) THEN RETURN "voorschot":u.
+                IF CAN-FIND(FIRST artlog WHERE artlog.munt EQ pcKode NO-LOCK) THEN RETURN "artlog":u.
+                IF CAN-FIND(FIRST leverlijn WHERE leverlijn.munt EQ pcKode NO-LOCK) THEN RETURN "leverlijn":u.
+            END.
+            WHEN "rekening":u THEN DO:
+                IF CAN-FIND(FIRST btw-kode WHERE btw-kode.reknr EQ piKode
+                    OR btw-kode.reknr-recup EQ piKode NO-LOCK) THEN RETURN "btw-kode":u.
+                IF CAN-FIND(FIRST btw-regime WHERE btw-regime.reknr EQ piKode
+                    OR btw-regime.reknr-recup EQ piKode NO-LOCK) THEN RETURN "btw-regime":u.
+                IF CAN-FIND(FIRST klant WHERE klant.reknr EQ piKode NO-LOCK) THEN RETURN "klant":u.
+            END.
             WHEN "vrtgw":u THEN DO:
                 IF CAN-FIND(FIRST afkeur WHERE afkeur.vrtgw EQ pcKode
                     OR afkeur.opgesteld EQ pcKode

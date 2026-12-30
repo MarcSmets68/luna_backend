@@ -1,0 +1,25 @@
+meta {
+  name: P5BankDetailGeenLeesrecht
+  type: http
+  seq: 132
+}
+
+get {
+  url: {{baseUrl}}/web/codes/bank/ZZP5
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{p5NonFinanceToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  Stel p5NonFinanceToken lokaal in op een geldige sessie zonder adminvlag en met niveau > 2. Voorbeeld: `{"error":{"code":403,"message":"U mag deze codelijst niet raadplegen."}}`.
+}

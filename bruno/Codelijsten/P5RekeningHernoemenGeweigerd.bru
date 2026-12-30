@@ -1,0 +1,29 @@
+meta {
+  name: P5RekeningHernoemenGeweigerd
+  type: http
+  seq: 126
+}
+
+put {
+  url: {{baseUrl}}/web/codes/rekening/987654
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"reknr":987655}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Voorbeeld: `{"error":{"code":400,"message":"De primaire code kan niet worden gewijzigd."}}`.
+}

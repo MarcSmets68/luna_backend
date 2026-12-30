@@ -12,7 +12,7 @@ CLASS Luna.BusinessLogic.CodeLijstHelper:
         IF cReadOnly NE ? AND CAPS(TRIM(cReadOnly)) EQ "TRUE":u THEN RETURN FALSE.
         CASE pcPolicy:
             WHEN "admin_1_2":u THEN RETURN AuthBE:IsAdminNiveau(piNiveau).
-            WHEN "admin":u THEN RETURN plAdmin EQ TRUE.
+            WHEN "admin":u THEN RETURN plAdmin EQ TRUE OR AuthBE:IsNiveau1(piNiveau).
         END CASE.
         RETURN FALSE.
     END METHOD.

@@ -1,0 +1,30 @@
+meta {
+  name: P5RekeningZoeken
+  type: http
+  seq: 134
+}
+
+get {
+  url: {{baseUrl}}/web/codes/rekening?q=987654
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Zoeken op het numerieke rekeningnummer vindt de fixture", function () {
+    expect(res.getBody().items.some((item) => item.reknr === 987654)).to.equal(true);
+  });
+}
+
+docs {
+  Vereist de synthetische rekening uit de rollbackproef. Voorbeeld: `{"lijst":"rekening","items":[{"reknr":987654,"omschr":"Test","standaard":false}],"total":1,"canWrite":true,"canDelete":true}`.
+}

@@ -48,6 +48,7 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
 
         IF NOT AuthGuard:Check(poRequest, pcMethod NE "GET":u, OUTPUT cUser, OUTPUT iNiveau, OUTPUT lAdmin) THEN
             RETURN 0.
+        IF cUser EQ "":u THEN iNiveau = ?.
 
         ParsePath(poRequest, OUTPUT cLijst, OUTPUT cKode).
         oService = NEW CodeLijstBE().
@@ -55,7 +56,7 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
         CASE pcMethod:
             WHEN "GET":u THEN DO:
                 IF cLijst EQ "":u THEN oBody = oService:GetMetadata(iNiveau, lAdmin).
-                ELSE IF cKode NE "":u THEN oBody = oService:GetItem(cLijst, cKode).
+                ELSE IF cKode NE "":u THEN oBody = oService:GetItem(cLijst, cKode, iNiveau, lAdmin).
                 ELSE oBody = oService:ListItems(cLijst, SingleQueryValue(poRequest, "q":u), iNiveau, lAdmin).
             END.
             WHEN "POST":u THEN DO:
