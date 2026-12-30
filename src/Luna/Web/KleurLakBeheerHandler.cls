@@ -27,6 +27,16 @@ CLASS Luna.Web.KleurLakBeheerHandler INHERITS Luna.Web.LunaWebHandler:
         RETURN Dispatch(poRequest, "DELETE":u).
     END METHOD.
 
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod(INPUT poRequest AS IWebRequest):
+        RespondError(405, "Deze methode is niet toegestaan.":u).
+        RETURN 0.
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotImplemented(INPUT poRequest AS IWebRequest):
+        RespondError(501, "Deze methode is niet geïmplementeerd.":u).
+        RETURN 0.
+    END METHOD.
+
     METHOD PRIVATE INTEGER Dispatch(INPUT poRequest AS IWebRequest, INPUT pcMethod AS CHARACTER):
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
