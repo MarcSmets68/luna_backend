@@ -321,6 +321,8 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
                     ttWijziging.cTekstwaarde = poBody:GetCharacter(cName) NO-ERROR.
                     IF ERROR-STATUS:NUM-MESSAGES GT 0 OR LENGTH(ttWijziging.cTekstwaarde) GT ttVeld.iMaxLen THEN
                         UNDO, THROW NEW AppError(SUBSTITUTE("&1 mag maximaal &2 tekens bevatten.":u, cName, ttVeld.iMaxLen), 400).
+                    IF ttVeld.cNaam EQ "naam":u AND TRIM(ttWijziging.cTekstwaarde) EQ "":u THEN
+                        UNDO, THROW NEW AppError("Bedrijfsnaam mag niet leeg zijn.":u, 400).
                 END.
                 WHEN "integer":u OR WHEN "decimal":u THEN DO:
                     IF poBody:GetType(cName) NE JsonDataType:NUMBER THEN
