@@ -453,18 +453,6 @@ CLASS Luna.BusinessLogic.BonLijnBE:
                 END.
             END.
 
-            IF lSubtotaal THEN
-            DO:
-                IF NOT CAN-FIND(FIRST bonlijn
-                    WHERE bonlijn.bonnr EQ piBonnr
-                      AND bonlijn.lijnnr LT iNewLijnnr
-                      AND bonlijn.subtotaal EQ FALSE
-                      AND bonlijn.kolomtitel EQ FALSE
-                      AND bonlijn.infolijn EQ FALSE) THEN
-                    UNDO, THROW NEW Progress.Lang.AppError(
-                        "Cannot create a subtotaal line with no preceding lines to sum":u, 400).
-            END.
-
             CREATE bonlijn.
             ASSIGN
                 bonlijn.bonnr  = piBonnr
