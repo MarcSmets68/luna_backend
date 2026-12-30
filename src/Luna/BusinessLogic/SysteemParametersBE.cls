@@ -2,6 +2,8 @@ USING Progress.Json.ObjectModel.JsonArray.
 USING Progress.Json.ObjectModel.JsonDataType.
 USING Progress.Json.ObjectModel.JsonObject.
 USING Progress.Lang.AppError.
+USING Luna.BusinessLogic.AuthBE.
+USING Luna.BusinessLogic.CodeLijstHelper.
 
 BLOCK-LEVEL ON ERROR UNDO, THROW.
 
