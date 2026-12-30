@@ -1,0 +1,31 @@
+USING Progress.Lang.AppError.
+USING Luna.BusinessLogic.AuthBE.
+
+BLOCK-LEVEL ON ERROR UNDO, THROW.
+
+CLASS Luna.BusinessLogic.CodeLijstHelper:
+
+    METHOD PUBLIC STATIC LOGICAL CanWrite(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL, INPUT pcPolicy AS CHARACTER):
+        DEFINE VARIABLE cReadOnly AS CHARACTER NO-UNDO.
+
+        cReadOnly = OS-GETENV("LUNA_READ_ONLY":u).
+        IF cReadOnly NE ? AND CAPS(TRIM(cReadOnly)) EQ "TRUE":u THEN RETURN FALSE.
+        CASE pcPolicy:
+            WHEN "niveau12":u THEN RETURN AuthBE:IsAdminNiveau(piNiveau).
+            WHEN "admin":u THEN RETURN plAdmin EQ TRUE.
+        END CASE.
+        RETURN FALSE.
+    END METHOD.
+
+    METHOD PUBLIC STATIC VOID RequireWriteAccess(INPUT piNiveau AS INTEGER, INPUT plAdmin AS LOGICAL, INPUT pcPolicy AS CHARACTER):
+        IF NOT CanWrite(piNiveau, plAdmin, pcPolicy) THEN
+            UNDO, THROW NEW AppError("U mag deze codelijst niet wijzigen.":u, 403).
+    END METHOD.
+
+    METHOD PUBLIC STATIC VOID LogAudit(INPUT pcAction AS CHARACTER, INPUT pcLijst AS CHARACTER,
+        INPUT pcKode AS CHARACTER, INPUT pcUser AS CHARACTER):
+        LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("&1 &2/&3 door &4":u, pcAction, pcLijst,
+            REPLACE(REPLACE(pcKode, CHR(13), " ":u), CHR(10), " ":u), pcUser), "CodeLijst":u).
+    END METHOD.
+
+END CLASS.

@@ -125,6 +125,8 @@ required.
 - `handler3=Luna.Web.ArtikelHandler: /artikel` — maps `/web/artikel` (and,
   via the implicit trailing wildcard, `/web/artikel/{artnr}`) to the artikel
   CRUD WebHandler.
+- `handlerN=Luna.Web.CodeLijstHandler: /codes` — use the next free handler
+  number. See [Beheer · Commerciële stamcodes](#beheer--commerciële-stamcodes-webcodes).
 - `handlerN=Luna.Web.ArtikelBeheerHandler: /artikelbeheer` — use the next free
   handler number. Separate, write-gated article master data;
   see [Artikelbeheer](docs/modules/artikelbeheer.md) for routes and preflight.
@@ -1059,6 +1061,26 @@ Fase 1 (Create/Edit UI). `reorder` is routed through the same
 needed) - the handler only gained path-segment routing for the extra
 `/reorder` suffix; all swap/guard logic lives in
 `Luna.BusinessLogic.OfflijnBE`.
+
+## Beheer · Commerciële stamcodes (`/web/codes`)
+
+| Methode | Pad | Resultaat |
+|---|---|---|
+| GET | `/web/codes` | `{ lijsten }`: sleutel, label, categorie, mogelijkheden, schrijfrechten en veldmetadata |
+| GET | `/web/codes/{lijst}?q=tekst` | `{ lijst, items, total, canWrite }`; filter is hoofdletterongevoelig |
+| GET | `/web/codes/{lijst}/{kode}` | Code als JSON-object |
+| POST | `/web/codes/{lijst}` | 201; aangemaakte code, de body vereist `kode` |
+| PUT | `/web/codes/{lijst}/{kode}` | 200; gewijzigde code. Alleen aangeleverde velden wijzigen; geen `kode` in de body |
+| DELETE | `/web/codes/{lijst}/{kode}` | 200; `{ "deleted": true }` |
+
+Stuur `X-Auth-Token`; schrijven vereist niveau 1 of 2. Gebruik éénmalige
+URL-encoding, bv. `T%2B%207` voor `T+ 7`. Als PASOE een teken in het pad niet
+doorlaat (bv. een slash), kan detail/PUT/DELETE ook met
+`/web/codes/{lijst}?kode=...`. Gebruik daar geen tweede queryparameter.
+Ongeldige invoer: 400; geen geldige sessie: 401; onvoldoende rechten: 403;
+onbekende lijst/code: 404; dubbel, vergrendeld of in gebruik: 409.
+Zie [de module](docs/modules/codelijsten.md) en
+[`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige P1-contract.
 
 ## SIKTA-configurator (`/web/offerte/{offnr}/{versie}/sikta`, `/web/bon/{bonnr}/sikta`)
 

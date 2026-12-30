@@ -1,0 +1,25 @@
+meta {
+  name: Lijst
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/web/codes/groep?q=Beheer
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq groep
+}
+
+docs {
+  Voorbeeld: `{"lijst":"groep","items":[{"kode":"T+ 7","omschr":"Beheer proefcode"}],"total":1,"canWrite":true}`
+}

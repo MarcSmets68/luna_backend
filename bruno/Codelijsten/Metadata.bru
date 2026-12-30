@@ -1,0 +1,24 @@
+meta {
+  name: Metadata
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/web/codes
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"lijsten":[{"key":"groep","label":"Productgroepen","category":"artikelen-projecten","supportsUpdate":true,"supportsStandard":false,"supportsPassief":false,"canWrite":true,"fields":[{"key":"kode","label":"Code","type":"string","maxLength":5,"editable":false},{"key":"omschr","label":"Omschrijving","type":"string","maxLength":35,"editable":true}]}]} (één van elf lijsten)`
+}

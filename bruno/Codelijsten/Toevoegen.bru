@@ -1,0 +1,29 @@
+meta {
+  name: Toevoegen
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/web/codes/groep
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"T+ 7","omschr":"Beheer proefcode"}
+}
+
+assert {
+  res.status: eq 201
+}
+
+docs {
+  Voorbeeld: `{"kode":"T+ 7","omschr":"Beheer proefcode"}`
+  Gebruik uitsluitend op TEST met een tijdelijke ongebruikte code; controleer en herstel de uitgangstoestand.
+}
