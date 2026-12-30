@@ -1,0 +1,34 @@
+meta {
+  name: UpdateSysteemParametersLegeNaam
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{baseUrl}}/web/systeem/parameters
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"naam":"   "}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("Weigert een bedrijfsnaam met alleen spaties", function () {
+    expect(res.getBody().error).to.deep.equal({code: 400, message: "Bedrijfsnaam mag niet leeg zijn."});
+  });
+}
+
+docs {
+  Gebruik Directie/Beheer op TEST. Een lege bedrijfsnaam schrijft niets. Voorbeeld: `{"error":{"message":"Bedrijfsnaam mag niet leeg zijn.","code":400}}`.
+}

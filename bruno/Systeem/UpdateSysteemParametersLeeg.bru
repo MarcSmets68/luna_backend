@@ -1,0 +1,34 @@
+meta {
+  name: UpdateSysteemParametersLeeg
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{baseUrl}}/web/systeem/parameters
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().error).to.deep.equal({code: 400, message: "Geef minstens een veld op."});
+  });
+}
+
+docs {
+  Gebruik Directie/Beheer op TEST. Een leeg object schrijft niets. Voorbeeld: `{"error":{"message":"Geef minstens een veld op.","code":400}}`.
+}

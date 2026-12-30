@@ -1,0 +1,34 @@
+meta {
+  name: UpdateSysteemParametersReadOnlyGeweigerd
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/web/systeem/parameters
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"batchnr":0}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().error).to.deep.equal({code: 400, message: "batchnr is alleen-lezen."});
+  });
+}
+
+docs {
+  Gebruik Directie/Beheer op TEST. Dit verzoek mag de teller niet wijzigen. Voorbeeld: `{"error":{"message":"batchnr is alleen-lezen.","code":400}}`.
+}

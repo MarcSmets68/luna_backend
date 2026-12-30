@@ -132,6 +132,8 @@ required.
   numbers. The MarcTest deploy script registers both routes.
 - `handlerN=Luna.Web.KleurLakBeheerHandler: /kleur-lak` — the MarcTest
   deploy script registers this route for the composite P4 lists.
+- `handlerN=Luna.Web.SysteemParametersHandler: /systeem/parameters` — the
+  MarcTest deploy script registers this route for P7 system parameters.
 - `handlerN=Luna.Web.ArtikelBeheerHandler: /artikelbeheer` — use the next free
   handler number. Separate, write-gated article master data;
   see [Artikelbeheer](docs/modules/artikelbeheer.md) for routes and preflight.
@@ -1066,6 +1068,31 @@ Fase 1 (Create/Edit UI). `reorder` is routed through the same
 needed) - the handler only gained path-segment routing for the extra
 `/reorder` suffix; all swap/guard logic lives in
 `Luna.BusinessLogic.OfflijnBE`.
+
+## Beheer · Systeemparameters
+
+`GET /web/systeem/parameters` en `PUT /web/systeem/parameters` vereisen een
+geldige `X-Auth-Token` en Directie/Beheer (niveau 1 of de bestaande admin-vlag).
+Beide geven 200 met `{ canWrite, groepen, waarden }`. Elke groep bevat
+`{ key, label, velden }` en elk veld bevat `{ name, label, type, readOnly }`,
+eventueel aangevuld met `maxLength` en `multiline`. `type` is `string`,
+`integer`, `decimal` of `boolean`. `waarden` gebruikt de veldnamen als
+sleutels; een onbekende waarde in de database is `null`.
+
+PUT accepteert een niet-leeg JSON-object met alleen de te wijzigen
+velden, bijvoorbeeld `{"telefoon":"0000 00 00 00"}`. Ongeldige waarden,
+onbekende velden en wijzigingen aan alleen-lezen velden geven 400;
+er wordt dan niets geschreven. Zonder token: 401. Zonder rechten of bij een
+alleen-lezen omgeving voor PUT: 403 (`canWrite: false` voor GET in die
+omgeving). Ontbrekende parameters geven 404, een gelockt record geeft 409.
+POST en DELETE zijn niet toegestaan. Iedere echte wijziging bevat de
+veldnamen en uitvoerende gebruiker in de bestaande PASOE-auditlog.
+Conform 3A zijn de zes `email_*`-roladressen, `email_PEPPOL`, `mailkop`,
+`peppol-kode`, `dosnr-boekhouding` en `dagboek-boekhouding` wijzigbaar.
+`SmtpHost`, `admin` en de tellers blijven alleen-lezen.
+
+Zie [P7 systeemparameters](docs/modules/codelijsten.md#p7-systeemparameters)
+en [Bruno](bruno/Systeem).
 
 ## Beheer · Codelijsten (`/web/codes`)
 

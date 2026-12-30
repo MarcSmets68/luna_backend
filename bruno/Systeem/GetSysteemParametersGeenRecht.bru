@@ -1,0 +1,32 @@
+meta {
+  name: GetSysteemParametersGeenRecht
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/web/systeem/parameters
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{nonFacturatieToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 403
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().error).to.deep.equal({
+      code: 403, message: "Alleen Directie/Beheer mag systeemparameters raadplegen."
+    });
+  });
+}
+
+docs {
+  Gebruik een geldig token zonder admin-vlag en met een niveau anders dan 1. Voorbeeld: `{"error":{"message":"Alleen Directie/Beheer mag systeemparameters raadplegen.","code":403}}`.
+}

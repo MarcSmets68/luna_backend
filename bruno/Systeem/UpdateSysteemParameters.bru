@@ -1,0 +1,34 @@
+meta {
+  name: UpdateSysteemParameters
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{baseUrl}}/web/systeem/parameters
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"telefoon":"0000 00 00 00"}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().waarden.telefoon).to.equal("0000 00 00 00");
+  });
+}
+
+docs {
+  Schrijvend: uitsluitend uitvoeren binnen het goedgekeurde rollbackslot op TEST 4500. Leg de oorspronkelijke waarde vooraf veilig vast en herstel die direct; nooit in productie uitvoeren. Verkort synthetisch voorbeeld: `{"waarden":{"telefoon":"0000 00 00 00"}}`.
+}
