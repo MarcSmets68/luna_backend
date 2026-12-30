@@ -1,0 +1,25 @@
+meta {
+  name: P2VasteHerstelstatusVerwijderenGeweigerd
+  type: http
+  seq: 20
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/herstelstatus/{{p2FixedStatusPath}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 409
+  res.body.error.message: eq Vaste herstelstatus kan niet verwijderd worden.
+}
+
+docs {
+  Alleen op TEST met een bevestigde schrijfslot. Stel p2FixedStatusPath in op de URL-gecodeerde stempel van een vooraf gecontroleerde vaste status. Voorbeeld: `{"error":{"code":409,"message":"Vaste herstelstatus kan niet verwijderd worden."}}`.
+}

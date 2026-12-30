@@ -1,0 +1,29 @@
+meta {
+  name: P2BetalingstermijnOngeldig
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{baseUrl}}/web/codes/btermijn
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"ZP2","termijn":-0.25}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Alleen op TEST met ongebruikte code; controleer vooraf en nadien dat de rij niet bestaat. Voorbeeld: `{"error":{"code":400,"message":"termijn moet minimaal 0 zijn."}}`.
+}

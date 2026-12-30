@@ -1,9 +1,9 @@
-# Beheer · Commerciële stamcodes (P1)
+# Beheer · Codelijsten (P1 en P2)
 
 P1 ontsluit de eerste elf commerciële lijsten uit V12. Latere pakketten
 kunnen dezelfde route, metadata en rechtencontrole hergebruiken. Geen schemawijziging.
 
-## V12-pariteit
+## P1 · V12-pariteit
 
 Alle lijsten hebben een unieke primaire index op `kode`; de gebruiker voert
 de code zelf in (geen nummering, teller of sequence). Een bestaande code kan
@@ -46,9 +46,42 @@ de PASOE-log de actie, lijst, code en gebruiker (`CodeLijst`).
 
 ## Contract en verificatie
 
-Zie [README](../../README.md#beheer--commerciële-stamcodes-webcodes) en
+Zie [README](../../README.md#beheer--codelijsten-webcodes) en
 [`bruno/Codelijsten`](../../bruno/Codelijsten). De schrijvende Bruno-verzoeken
 zijn handmatige voorbeelden; gebruik ze niet tegen productie of met een
 bestaande code. Voor schrijfproef op TEST (4500) moeten vooraf toestand,
 conflicten en herstel worden vastgelegd; bij testen via HTTP zijn create,
 update en delete aparte transacties en vereist de proef expliciete cleanup.
+
+## P2 · Voorwaarden & Statussen
+
+Categorie `voorwaarden` hergebruikt hetzelfde contract en dezelfde rechten
+(niveau 1–2). Alle sleutels worden ingevoerd door de gebruiker en zijn
+uniek en onveranderlijk. `keyField` is `kode` behalve bij `herstelstatus`
+(`stempel`); de lijstvolgorde van die laatste is `volgnr`, dan `stempel`.
+
+| Lijst | Onderhoud in V12 (`Update/`) → `CodeLijstBE.SaveItem` / `DeleteItem` | Velden naast de sleutel |
+|---|---|---|
+| `btermijn` (3 tekens) | `UpdBTerm.w:621–655,316–335` | `omschr` (35), `vomschr` (4 × 1500), `termijn` (decimaal, minimaal 0), `boekhouding` (4), `standaard` |
+| `bwijze` (5 tekens) | `UpdBwze.w:586–620,275–294` | `omschr` (35), `standaard` |
+| `transport` (5 tekens) | `UpdTransport.w:618–652,303–322` | `omschr` (35), `vomschr` (4 × 60), `standaard` |
+| `vwde` (5 tekens) | `UpdVwde.w:642–676,312–331` | `opm` (4 × 2000, meerregelig volgens de V12-editor), `standaard` |
+| `herstelstatus` (30 tekens) | `UpdStatus.w:602–631,280–305,535–548` | `volgnr` (geheel getal), `swVast`, `swMagazijn`, `swTerPlaatse`, `controletijd` (decimaal) |
+
+De vier vertalingen staan in volgorde NL, FR, EN, DE. Een aangevraagde
+`standaard: true` zet de andere standaarden terug in dezelfde transactie.
+`termijn` blijft decimaal: het gedeelte na de komma heeft in
+`VervalDat.p` een betekenis voor de vervaldatum. Bij `herstelstatus`
+blijft `swVast` na inschakelen vast: uitschakelen geeft 400, verwijderen
+geeft 409. Beide guards controleren de actuele rij onder
+`EXCLUSIVE-LOCK NO-WAIT`.
+
+`Referenties` weigert verwijderen met 409 wanneer de code voorkomt in:
+
+| Lijst | Referenties |
+|---|---|
+| `btermijn` | `klant.btermijn`, `lever.btermijn`; `vperiode` in `bon`, `factuur`, `offerte`, `order`, `pakbon`, `proforma`, `project`, `syspara` |
+| `bwijze` | `betlijn.bwijze`, `levering.bwijze`, `voorschot.bwijze`, `project.calculatie_bwijze` |
+| `transport` | `transport` in `bon`, `offerte`, `pakbon`, `lever`, `order`, `proforma`, `factuur` |
+| `vwde` | `offerte.vwde` |
+| `herstelstatus` | `bon_herstel.stempel` (niet het afzonderlijke documentstempel `herstel.stempel`) |
