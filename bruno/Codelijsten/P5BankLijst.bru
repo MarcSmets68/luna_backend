@@ -1,0 +1,25 @@
+meta {
+  name: P5BankLijst
+  type: http
+  seq: 118
+}
+
+get {
+  url: {{baseUrl}}/web/codes/bank
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq bank
+}
+
+docs {
+  Voorbeeld: `{"lijst":"bank","items":[{"kode":"ZZP5","naam":"Testbank","bicnr":""}],"total":1,"canWrite":true,"canDelete":true}`.
+}

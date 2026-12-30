@@ -1,0 +1,25 @@
+meta {
+  name: P5RekeningDetail
+  type: http
+  seq: 128
+}
+
+get {
+  url: {{baseUrl}}/web/codes/rekening/987654
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.reknr: eq 987654
+}
+
+docs {
+  Vereist de synthetische fixture uit de rollbackproef. Voorbeeld: `{"reknr":987654,"omschr":"Test","standaard":false}`.
+}

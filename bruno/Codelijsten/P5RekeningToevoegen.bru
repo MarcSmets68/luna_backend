@@ -1,0 +1,29 @@
+meta {
+  name: P5RekeningToevoegen
+  type: http
+  seq: 127
+}
+
+post {
+  url: {{baseUrl}}/web/codes/rekening
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"reknr":987654,"omschr":"Test"}
+}
+
+assert {
+  res.status: eq 201
+  res.body.reknr: eq 987654
+}
+
+docs {
+  Alleen op TEST in een bevestigd schrijfslot, met een vooraf afwezige synthetische sleutel en binnen de rollbackproef; niet tegen productie uitvoeren. Voorbeeld: `{"reknr":987654,"omschr":"Test","standaard":false}`.
+}

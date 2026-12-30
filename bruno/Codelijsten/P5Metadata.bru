@@ -1,0 +1,40 @@
+meta {
+  name: P5Metadata
+  type: http
+  seq: 131
+}
+
+get {
+  url: {{baseUrl}}/web/codes
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Financiële lijsten beschrijven hun sleutels, precisie en grenzen", function () {
+    const lists = res.getBody().lijsten.filter((list) => list.category === "financieel");
+    expect(lists.map((list) => list.key).sort()).to.deep.equal(["bank", "btw-kode", "btw-regime", "munt", "rekening", "recupel"]);
+    const list = (key) => lists.find((item) => item.key === key);
+    const field = (key, name) => list(key).fields.find((item) => item.key === name);
+    expect(list("btw-kode").canDelete).to.equal(false);
+    expect(field("btw-kode", "btw")).to.include({ min: 0, max: 100, decimals: 2 });
+    expect(field("btw-regime", "kode")).to.include({ type: "integer", min: 0 });
+    expect(field("btw-regime", "vomschr")).to.include({ arrayLength: 4, maxLength: 2000, multiline: true });
+    expect(field("munt", "koers")).to.include({ exclusiveMin: 0, decimals: 4 });
+    expect(list("rekening").keyField).to.equal("reknr");
+    expect(field("rekening", "reknr")).to.include({ type: "integer", min: 0 });
+  });
+}
+
+docs {
+  Gebruik een Directie/Beheer- of Facturatie-token. Voorbeeld van een veld in de metadata: `{"key":"koers","label":"Koers","type":"decimal","exclusiveMin":0,"decimals":4,"editable":true}`.
+}

@@ -1,0 +1,29 @@
+meta {
+  name: P5MuntKoersNul
+  type: http
+  seq: 122
+}
+
+post {
+  url: {{baseUrl}}/web/codes/munt
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"ZP5","koers":0}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Voorbeeld: `{"error":{"code":400,"message":"koers moet groter zijn dan 0."}}`.
+}

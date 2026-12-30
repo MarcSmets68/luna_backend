@@ -1,0 +1,26 @@
+meta {
+  name: P5BtwKodeLijst
+  type: http
+  seq: 113
+}
+
+get {
+  url: {{baseUrl}}/web/codes/btw-kode
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq btw-kode
+  res.body.canDelete: eq false
+}
+
+docs {
+  Voorbeeld: `{"lijst":"btw-kode","items":[{"kode":"Z","omschr":"Test","btw":21,"boekhouding":"","reknr":0,"reknr-recup":0,"vomschr":["","","",""],"standaard":false}],"total":1,"canWrite":true,"canDelete":false}`.
+}
