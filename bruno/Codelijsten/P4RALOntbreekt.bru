@@ -1,0 +1,25 @@
+meta {
+  name: P4RALOntbreekt
+  type: http
+  seq: 112
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_ral?kode=2147483647
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 404
+  res.body.error.code: eq 404
+}
+
+docs {
+  Geldige gehele sleutel zonder bijbehorende RAL-code. Voorbeeld: `{"error":{"code":404,"message":"Code niet gevonden."}}`.
+}

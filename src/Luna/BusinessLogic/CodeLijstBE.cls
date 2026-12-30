@@ -303,11 +303,13 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         DEFINE VARIABLE cPolicy AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cKeyField AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cSort AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cWhere AS CHARACTER NO-UNDO.
 
         pcLijst = LC(pcLijst).
         ResolveLijst(pcLijst, OUTPUT cPolicy, OUTPUT cKeyField, OUTPUT cSort).
+        cWhere = KeyWhere(cKeyField, pcKode).
         CREATE BUFFER hRow FOR TABLE ("LunaNew.":u + pcLijst).
-        hRow:FIND-FIRST(KeyWhere(cKeyField, pcKode), NO-LOCK) NO-ERROR.
+        hRow:FIND-FIRST(cWhere, NO-LOCK) NO-ERROR.
         IF NOT hRow:AVAILABLE THEN
             UNDO, THROW NEW AppError("Code niet gevonden.":u, 404).
         RETURN CopyRow(pcLijst, hRow).
