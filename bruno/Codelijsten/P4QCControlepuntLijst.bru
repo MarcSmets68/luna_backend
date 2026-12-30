@@ -1,0 +1,24 @@
+meta {
+  name: P4QCControlepuntLijst
+  type: http
+  seq: 97
+}
+
+get {
+  url: {{baseUrl}}/web/kleur-lak/qc-controlepunten
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"items":[{"profielgroep":"ZP4PG","swComplex":false,"lijnnr":100,"omschr":"Testcontrole","swInfo":false}],"total":1,"canWrite":true}`.
+}

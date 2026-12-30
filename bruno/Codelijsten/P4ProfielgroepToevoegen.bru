@@ -1,0 +1,29 @@
+meta {
+  name: P4ProfielgroepToevoegen
+  type: http
+  seq: 73
+}
+
+post {
+  url: {{baseUrl}}/web/codes/led_profielgroep
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"ZP4PG","dagen_productie":1}
+}
+
+assert {
+  res.status: eq 201
+  res.body.kode: eq ZP4PG
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Voorbeeld: `{"kode":"ZP4PG","dagen_productie":1}`.
+}

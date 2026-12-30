@@ -1,0 +1,24 @@
+meta {
+  name: P4TechniekleverDetail
+  type: http
+  seq: 93
+}
+
+get {
+  url: {{baseUrl}}/web/kleur-lak/technieklever?laktechniek=ZP4LT&kleursoort=ZP4KS&ledType=Geen&levnr={{p4Levnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Vereist proeftechniek ZP4LT, proefkleursoort ZP4KS en bestaande TEST-leverancier p4Levnr (geheel getal). Voorbeeld: `{"laktechniek":"ZP4LT","kleursoort":"ZP4KS","ledType":"Geen","levnr":1,"instelkost":-2.5,"vprijs":5}`.
+}

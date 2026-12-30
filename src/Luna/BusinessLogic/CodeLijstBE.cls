@@ -64,6 +64,24 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         RegisterLijst("herstelstatus":u, "Herstelstatussen":u, "voorwaarden":u, 30,
             "volgnr:Volgorde:integer,swVast:Vaste status:0,swMagazijn:Magazijn:0,swTerPlaatse:Ter plaatse:0,controletijd:Overschrijdingstermijn:decimal":u,
             "stempel":u, "Status":u, "volgnr":u).
+        RegisterLijst("led_kleursoort":u, "Kleursoorten":u, "kleur-lak":u, 5, "omschr:Omschrijving:30":u).
+        RegisterLijst("led_sp":u, "Special Powder":u, "kleur-lak":u, 5,
+            "omschrijving:Omschrijving:40,hexKleur:Hexkleur:6,rgbWaarde:RGB-waarde:11":u).
+        RegisterLijst("led_sc":u, "Speciale kleuren":u, "kleur-lak":u, 15,
+            "omschrijving:Omschrijving:50,hexKleur:Hexkleur:6,rgbWaarde:RGB-waarde:11,kleurkode:Kabelkleurcode:15":u,
+            "sc":u, "SC":u, "":u).
+        RegisterLijst("led_kleurkode":u, "Pickingkleuren":u, "kleur-lak":u, 5,
+            "omschr:Omschrijving:15,bgkleur:Achtergrondkleur:integer,fgkleur:Voorgrondkleur:integer":u).
+        RegisterLijst("led_profkleur":u, "Profielkleuren":u, "kleur-lak":u, 5,
+            "omschr:Omschrijving:15,tekening:Tekening:50,kleurkode:Kabelkleurcode:15":u).
+        RegisterLijst("led_profielgroep":u, "Profielgroepen":u, "kleur-lak":u, 15,
+            "dagen_productie:Productiedagen:integer:0":u).
+        RegisterLijst("led_ral":u, "RAL":u, "kleur-lak":u, 0,
+            "omschrijving:Omschrijving:30,hexKleur:Hexkleur:6,rgbWaarde:RGB-waarde:11":u,
+            "ral":u, "RAL":u, "":u).
+        RegisterLijst("led_ncs":u, "NCS":u, "kleur-lak":u, 11,
+            "omschrijving:Omschrijving:30,hexKleur:Hexkleur:6,rgbWaarde:RGB-waarde:11":u,
+            "ncs":u, "NCS":u, "":u).
     END CONSTRUCTOR.
 
     METHOD PRIVATE VOID RegisterLijst(INPUT pcLijst AS CHARACTER, INPUT pcLabel AS CHARACTER,
@@ -83,12 +101,13 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         ASSIGN ttLijst.lijst = pcLijst
                ttLijst.labelText = pcLabel
                ttLijst.category = pcCategory
-               ttLijst.policy = "admin_1_2":u
+               ttLijst.policy = (IF LOOKUP(pcLijst, "led_ral,led_ncs":u) GT 0 THEN "read_only":u ELSE "admin_1_2":u)
                ttLijst.keyField = pcKeyField
                ttLijst.sortField = pcSortField.
         RELEASE ttLijst.
 
-        RegisterVeld(pcLijst, pcKeyField, pcKeyLabel, "string":u, piKeyLength, 0, ?, FALSE, 0).
+        RegisterVeld(pcLijst, pcKeyField, pcKeyLabel, (IF pcLijst EQ "led_ral":u THEN "integer":u ELSE "string":u),
+            piKeyLength, 0, ?, FALSE, 0).
         DO i = 1 TO NUM-ENTRIES(pcFields):
             ASSIGN cField = ENTRY(i, pcFields)
                    cSpec = ENTRY(3, cField, ":":u)
@@ -148,7 +167,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
             oList:Add("label":u, ttLijst.labelText).
             oList:Add("category":u, ttLijst.category).
             oList:Add("keyField":u, ttLijst.keyField).
-            oList:Add("supportsUpdate":u, SupportsUpdate(ttLijst.lijst)).
+            oList:Add("supportsUpdate":u, ttLijst.policy NE "read_only":u AND SupportsUpdate(ttLijst.lijst)).
             oList:Add("supportsStandard":u,
                 CAN-FIND(FIRST ttVeld WHERE ttVeld.lijst EQ ttLijst.lijst AND ttVeld.veld EQ "standaard":u)).
             oList:Add("supportsPassief":u,
@@ -164,7 +183,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
                 IF ttVeld.arraySize GT 0 THEN oField:Add("arrayLength":u, ttVeld.arraySize).
                 IF ttVeld.minValue NE ? THEN oField:Add("min":u, ttVeld.minValue).
                 IF ttVeld.multiline THEN oField:Add("multiline":u, TRUE).
-                oField:Add("editable":u, ttVeld.volgorde GT 0).
+                oField:Add("editable":u, ttLijst.policy NE "read_only":u AND ttVeld.volgorde GT 0).
                 aFields:Add(oField).
             END.
             oList:Add("fields":u, aFields).
@@ -211,10 +230,13 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         DEFINE VARIABLE j AS INTEGER NO-UNDO.
 
         IF pcQuery EQ "":u OR pcQuery EQ ? THEN RETURN TRUE.
-        DO i = 1 TO 3:
-            cField = ENTRY(i, pcKeyField + ",omschr,naam":u).
-            IF poRow:Has(cField) AND NOT poRow:IsNull(cField)
-                AND INDEX(LC(poRow:GetCharacter(cField)), pcQuery) GT 0 THEN RETURN TRUE.
+        DO i = 1 TO 4:
+            cField = ENTRY(i, pcKeyField + ",omschr,naam,omschrijving":u).
+            IF NOT poRow:Has(cField) OR poRow:IsNull(cField) THEN NEXT.
+            IF cField EQ "ral":u THEN DO:
+                IF INDEX(STRING(poRow:GetInteger(cField)), pcQuery) GT 0 THEN RETURN TRUE.
+            END.
+            ELSE IF INDEX(LC(poRow:GetCharacter(cField)), pcQuery) GT 0 THEN RETURN TRUE.
         END.
         DO i = 1 TO 2:
             cField = ENTRY(i, "vomschr,opm":u).
@@ -265,6 +287,14 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
     END METHOD.
 
     METHOD PRIVATE CHARACTER KeyWhere(INPUT pcKeyField AS CHARACTER, INPUT pcKode AS CHARACTER):
+        DEFINE VARIABLE iRal AS INTEGER NO-UNDO.
+        IF pcKeyField EQ "ral":u THEN DO:
+            iRal = INTEGER(pcKode) NO-ERROR.
+            IF ERROR-STATUS:NUM-MESSAGES GT 0 OR iRal EQ ? OR pcKode EQ "":u
+                OR TRIM(pcKode, "0123456789":u) NE "":u THEN
+                UNDO, THROW NEW AppError("RAL moet een geheel getal zijn.":u, 400).
+            RETURN "WHERE ral EQ ":u + STRING(iRal).
+        END.
         RETURN "WHERE ":u + pcKeyField + " EQ ":u + QUOTER(REPLACE(pcKode, CHR(126), CHR(126) + CHR(126))).
     END METHOD.
 
@@ -355,6 +385,11 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
                     UNDO, THROW NEW AppError(SUBSTITUTE("&1 moet tekst zijn.":u, cName), 400).
                 CheckText(cName, poBody:GetCharacter(cName), ttVeld.maxLen).
             END.
+        END.
+        IF LOOKUP(pcLijst, "led_sc,led_profkleur":u) GT 0 AND poBody:Has("kleurkode":u) THEN DO:
+            cKode = poBody:GetCharacter("kleurkode":u).
+            IF cKode NE "":u AND NOT CAN-FIND(FIRST led_kabel WHERE led_kabel.kleurkode EQ cKode NO-LOCK) THEN
+                UNDO, THROW NEW AppError("Onbekende kabelkleurcode.":u, 400).
         END.
         IF plCreate THEN DO:
             cKode = poBody:GetCharacter(pcKeyField).
@@ -519,6 +554,8 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
 
     METHOD PRIVATE CHARACTER Referenties(INPUT pcLijst AS CHARACTER, INPUT pcKode AS CHARACTER):
         DEFINE VARIABLE cUsed AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE cEntry AS CHARACTER NO-UNDO.
+        DEFINE VARIABLE i AS INTEGER NO-UNDO.
 
         CASE pcLijst:
             WHEN "vrtgw":u THEN DO:
@@ -622,6 +659,36 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
             END.
             WHEN "herstelstatus":u THEN DO:
                 IF CAN-FIND(FIRST bon_herstel WHERE bon_herstel.stempel EQ pcKode NO-LOCK) THEN cUsed = cUsed + ", bon_herstel":u.
+            END.
+            WHEN "led_kleursoort":u THEN DO:
+                IF CAN-FIND(FIRST led_kleurafwerking WHERE led_kleurafwerking.kleursoort EQ pcKode NO-LOCK) THEN RETURN "led_kleurafwerking":u.
+                IF CAN-FIND(FIRST led_technieklever WHERE led_technieklever.kleursoort EQ pcKode NO-LOCK) THEN RETURN "led_technieklever":u.
+                FOR EACH led_laktechniek NO-LOCK WHERE led_laktechniek.kleursoort NE "":u:
+                    DO i = 1 TO NUM-ENTRIES(led_laktechniek.kleursoort):
+                        cEntry = TRIM(ENTRY(i, led_laktechniek.kleursoort)).
+                        IF cEntry EQ pcKode THEN RETURN "led_laktechniek":u.
+                    END.
+                END.
+                RETURN Luna.BusinessLogic.KleurLakBeheerBE:KleurGebruik(pcKode, ?, ?, ?).
+            END.
+            WHEN "led_sp":u THEN RETURN Luna.BusinessLogic.KleurLakBeheerBE:KleurGebruik("SP":u, pcKode, ?, ?).
+            WHEN "led_sc":u THEN RETURN Luna.BusinessLogic.KleurLakBeheerBE:KleurGebruik("SC":u, pcKode, ?, ?).
+            WHEN "led_kleurkode":u THEN DO:
+                IF CAN-FIND(FIRST led_kabel WHERE led_kabel.kleurkode EQ pcKode NO-LOCK) THEN RETURN "led_kabel":u.
+                IF CAN-FIND(FIRST led_SC WHERE led_SC.kleurkode EQ pcKode NO-LOCK) THEN RETURN "led_SC":u.
+                IF CAN-FIND(FIRST led_profkleur WHERE led_profkleur.kleurkode EQ pcKode NO-LOCK) THEN RETURN "led_profkleur":u.
+                IF CAN-FIND(FIRST xxxled_afwerking WHERE xxxled_afwerking.kleurkode EQ pcKode NO-LOCK) THEN RETURN "xxxled_afwerking":u.
+            END.
+            WHEN "led_profkleur":u THEN DO:
+                IF CAN-FIND(FIRST bonlijn WHERE bonlijn.profielkleur EQ pcKode NO-LOCK) THEN RETURN "bonlijn":u.
+                IF CAN-FIND(FIRST weborder WHERE weborder.profielkleur EQ pcKode NO-LOCK) THEN RETURN "weborder":u.
+            END.
+            WHEN "led_profielgroep":u THEN DO:
+                IF CAN-FIND(FIRST art_profiel WHERE art_profiel.profielgroep EQ pcKode NO-LOCK) THEN RETURN "art_profiel":u.
+                IF CAN-FIND(FIRST bonlijn WHERE bonlijn.profielgroep EQ pcKode NO-LOCK) THEN RETURN "bonlijn":u.
+                IF CAN-FIND(FIRST led_profieltype WHERE led_profieltype.profielgroep EQ pcKode NO-LOCK) THEN RETURN "led_profieltype":u.
+                IF CAN-FIND(FIRST QC_controlepunten WHERE QC_controlepunten.profielgroep EQ pcKode NO-LOCK) THEN RETURN "QC_controlepunten":u.
+                IF CAN-FIND(FIRST weborder WHERE weborder.profielgroep EQ pcKode NO-LOCK) THEN RETURN "weborder":u.
             END.
         END CASE.
         RETURN cUsed.

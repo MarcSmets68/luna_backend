@@ -1,0 +1,25 @@
+meta {
+  name: P4KleursoortInGebruik
+  type: http
+  seq: 105
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/led_kleursoort/ZP4KS
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 409
+  res.body.error.code: eq 409
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Vereist proefafwerking ZP4AF met kleursoort ZP4KS. Voorbeeld: `{"error":{"code":409,"message":"De code is in gebruik in: led_kleurafwerking."}}`.
+}

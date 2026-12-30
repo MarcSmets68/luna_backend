@@ -1,0 +1,25 @@
+meta {
+  name: P4SpecialPowderLijst
+  type: http
+  seq: 62
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_sp
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq led_sp
+}
+
+docs {
+  Voorbeeld: `{"lijst":"led_sp","items":[{"kode":"ZP4SP","omschrijving":"Testpoeder","hexKleur":"010203","rgbWaarde":"1,2,3"}],"total":1,"canWrite":true}`.
+}

@@ -1,7 +1,41 @@
-# Beheer · Codelijsten (P1–P3)
+# Beheer · Codelijsten (P1–P4)
 
 P1 ontsluit de eerste elf commerciële lijsten uit V12. Latere pakketten
 kunnen dezelfde route, metadata en rechtencontrole hergebruiken. Geen schemawijziging.
+
+## P4 · Kleur-, lak- en productie-/QC-codes
+
+P4 volgt inventaris §4: acht lijsten in categorie `kleur-lak` op
+`/web/codes` en vier samengestelde lijsten op `/web/kleur-lak`.
+Zie [het P4-contract](../../README.md#p4--kleur-lak-productie-en-qc)
+voor sleutels, veldtypes en JSON-voorbeelden.
+
+| V12 (`Update/`) | Gedrag in Beheer |
+|---|---|
+| `Led_KleurSoort.w`, `Led_SpecialPowder.w`, `Led_Special.w`, `Led_Kleurkode.w`, `Led_ProfKleur.w` | Onderhoud via `CodeLijstBE`; bestaande sleutels blijven ongewijzigd. `Led_Special` en `Led_ProfKleur` valideren een ingevulde kabelkleur via `led_kabel`. |
+| `Led_RAL.w`, `Led_NCS.w` | In Beheer alleen lezen; schrijfpogingen geven 403. |
+| `Led_ProfielGroep.w:403–422` | Alleen `dagen_productie` is wijzigbaar; portaalvelden blijven ongewijzigd. |
+| `Led_KleurAfwerking.w:435–462` | Controle op bestaande kleursoort; standaardreset binnen dezelfde kleursoort in één transactie. |
+| `Led_LakTechniek.w:424–432,489–492` | `kleursoort` is de kommagescheiden tekst van de V12-selectielijst. Ingevulde tokens moeten bestaande kleursoorten zijn. |
+| `Led_TechniekLever.w:189,541–561` | Sleutel op techniekcode, kleursoort, LED-type en leverancier. `instelkost` en `vprijs` worden zonder ondergrens bewaard; `kleursupplement` blijft ongewijzigd. |
+| `Led_QCcontrolepunten.w:473–530` | Server genereert het lijnnummer per groep/complex; append in stappen van 100 of invoegen op het afgeronde midden. Alleen `omschr` en `swInfo` zijn wijzigbaar. |
+
+Verwijderen via Beheer geeft 409 bij bestaande referenties. Naast directe
+schemawaarden controleert P4 de kleursoorttokens in laktechnieken,
+de vierdelige `SiktaKleurKodes` in documenten en de opgeslagen
+`bon_led_qc`-resultaten op lijnnummer via de productieprofielgroep en
+complexvlag. Een laktechniek die door een leverancier op techniekcode
+wordt gebruikt en een afwerking die door een techniek op afwerkingscode
+wordt gebruikt, blijven beschermd wanneer die korte codes over meerdere
+samengestelde sleutels voorkomen. De referentiecontroles lezen zonder
+locks; ze introduceren geen database-FK of garantie tegen gelijktijdig
+schrijven vanuit V12.
+
+Schrijven vereist niveau 1–2 en respecteert `LUNA_READ_ONLY`.
+`NO-WAIT`-locks geven 409; geslaagde mutaties worden met gebruiker
+in de PASOE-log vastgelegd. De bestaande RAL-, NCS- en afwerkinghandlers
+blijven staan voor bestaande afnemers. Voer schrijvende Bruno-verzoeken
+alleen uit in een goedgekeurd TEST 4500-slot, met volledige rollback.
 
 ## P1 · V12-pariteit
 

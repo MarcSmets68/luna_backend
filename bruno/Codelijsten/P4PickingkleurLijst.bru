@@ -1,0 +1,25 @@
+meta {
+  name: P4PickingkleurLijst
+  type: http
+  seq: 64
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_kleurkode
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq led_kleurkode
+}
+
+docs {
+  Voorbeeld: `{"lijst":"led_kleurkode","items":[{"kode":"ZP4PK","omschr":"Testpicking","bgkleur":1,"fgkleur":2}],"total":1,"canWrite":true}`.
+}

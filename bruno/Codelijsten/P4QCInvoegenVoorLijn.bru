@@ -1,0 +1,29 @@
+meta {
+  name: P4QCInvoegenVoorLijn
+  type: http
+  seq: 108
+}
+
+post {
+  url: {{baseUrl}}/web/kleur-lak/qc-controlepunten
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"profielgroep":"ZP4PG","swComplex":false,"insertBeforeLijnnr":100,"omschr":"Testcontrole vooraan"}
+}
+
+assert {
+  res.status: eq 201
+  res.body.lijnnr: eq 50
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Controleer vooraf dat 100 de eerste rij is in de proefgroep ZP4PG. Voorbeeld: `{"profielgroep":"ZP4PG","swComplex":false,"lijnnr":50,"omschr":"Testcontrole vooraan","swInfo":false}`.
+}

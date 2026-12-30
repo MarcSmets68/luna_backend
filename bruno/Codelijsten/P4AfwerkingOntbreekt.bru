@@ -1,0 +1,25 @@
+meta {
+  name: P4AfwerkingOntbreekt
+  type: http
+  seq: 103
+}
+
+get {
+  url: {{baseUrl}}/web/kleur-lak/afwerkingen?kleursoort=ZP4KS&kode=ZP4XX
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 404
+  res.body.error.code: eq 404
+}
+
+docs {
+  ZP4XX is een niet-gebruikte proefcode. Voorbeeld: `{"error":{"code":404,"message":"Code niet gevonden."}}`.
+}

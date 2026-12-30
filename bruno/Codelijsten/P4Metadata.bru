@@ -1,0 +1,24 @@
+meta {
+  name: P4Metadata
+  type: http
+  seq: 60
+}
+
+get {
+  url: {{baseUrl}}/web/codes
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"lijsten":[{"key":"led_ral","label":"RAL","category":"kleur-lak","keyField":"ral","supportsUpdate":false,"supportsStandard":false,"supportsPassief":false,"canWrite":false,"fields":[{"key":"ral","label":"RAL","type":"integer","editable":false}]}]}`.
+}

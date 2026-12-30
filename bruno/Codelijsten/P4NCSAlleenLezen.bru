@@ -1,0 +1,29 @@
+meta {
+  name: P4NCSAlleenLezen
+  type: http
+  seq: 79
+}
+
+post {
+  url: {{baseUrl}}/web/codes/led_ncs
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"ncs":"ZP4NCS"}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  Met een geldige niveau 1–2 sessie; deze aanvraag mag nooit een rij aanmaken. Voorbeeld: `{"error":{"message":"U mag deze codelijst niet wijzigen.","code":403}}`.
+}

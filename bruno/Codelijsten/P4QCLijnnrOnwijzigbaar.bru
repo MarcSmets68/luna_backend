@@ -1,0 +1,29 @@
+meta {
+  name: P4QCLijnnrOnwijzigbaar
+  type: http
+  seq: 109
+}
+
+put {
+  url: {{baseUrl}}/web/kleur-lak/qc-controlepunten?profielgroep=ZP4PG&swComplex=false&lijnnr={{p4Lijnnr}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"lijnnr":123}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Voorbeeld: `{"error":{"code":400,"message":"De primaire sleutel kan niet worden opgegeven bij deze actie."}}`.
+}

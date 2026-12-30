@@ -1,0 +1,24 @@
+meta {
+  name: P4RALDetail
+  type: http
+  seq: 77
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_ral?kode={{p4Ral}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  p4Ral is een bestaande RAL-code. Voorbeeld: `{"ral":1000,"omschrijving":"Voorbeeld","hexKleur":"010203","rgbWaarde":"1,2,3"}`.
+}

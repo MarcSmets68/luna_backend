@@ -1,0 +1,25 @@
+meta {
+  name: P4ProfielgroepLijst
+  type: http
+  seq: 66
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_profielgroep
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq led_profielgroep
+}
+
+docs {
+  Voorbeeld: `{"lijst":"led_profielgroep","items":[{"kode":"ZP4PG","dagen_productie":1}],"total":1,"canWrite":true}`.
+}

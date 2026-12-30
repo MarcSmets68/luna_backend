@@ -1,0 +1,24 @@
+meta {
+  name: P4AfwerkingDetail
+  type: http
+  seq: 83
+}
+
+get {
+  url: {{baseUrl}}/web/kleur-lak/afwerkingen?kleursoort=ZP4KS&kode=ZP4AF
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Vereist proefkleursoort ZP4KS. Voorbeeld: `{"kleursoort":"ZP4KS","kode":"ZP4AF","omschr":"Testafwerking","standaard":false}`.
+}

@@ -1,0 +1,25 @@
+meta {
+  name: P4ZoekresultaatLeeg
+  type: http
+  seq: 80
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_kleursoort?q=ZZ__P4__ONBESTAAND
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.total: eq 0
+}
+
+docs {
+  Voorbeeld: `{"lijst":"led_kleursoort","items":[],"total":0,"canWrite":true}`.
+}

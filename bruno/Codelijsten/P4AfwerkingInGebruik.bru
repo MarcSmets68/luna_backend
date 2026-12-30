@@ -1,0 +1,25 @@
+meta {
+  name: P4AfwerkingInGebruik
+  type: http
+  seq: 104
+}
+
+delete {
+  url: {{baseUrl}}/web/kleur-lak/afwerkingen?kleursoort=ZP4KS&kode=ZP4AF
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 409
+  res.body.error.code: eq 409
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Vereist proeftechniek ZP4LT die ZP4AF gebruikt. Voorbeeld: `{"error":{"code":409,"message":"De code is in gebruik in: led_laktechniek."}}`.
+}

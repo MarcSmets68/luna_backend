@@ -1,0 +1,25 @@
+meta {
+  name: P4QCControlepuntVerwijderen
+  type: http
+  seq: 101
+}
+
+delete {
+  url: {{baseUrl}}/web/kleur-lak/qc-controlepunten?profielgroep=ZP4PG&swComplex=false&lijnnr={{p4Lijnnr}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.deleted: eq true
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Vereist proefprofielgroep ZP4PG; p4Lijnnr komt uit het antwoord op POST. Voorbeeld: `{"deleted":true}`.
+}

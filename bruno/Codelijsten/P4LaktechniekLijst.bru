@@ -1,0 +1,24 @@
+meta {
+  name: P4LaktechniekLijst
+  type: http
+  seq: 87
+}
+
+get {
+  url: {{baseUrl}}/web/kleur-lak/laktechnieken
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"items":[{"kode":"ZP4LT","kleurafwerking":"ZP4AF","omschr":"Testtechniek","kleursoort":"ZP4KS"}],"total":1,"canWrite":true}`.
+}

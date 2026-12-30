@@ -1,0 +1,29 @@
+meta {
+  name: P4QCInvoegenVoorOntbrekendeLijn
+  type: http
+  seq: 110
+}
+
+post {
+  url: {{baseUrl}}/web/kleur-lak/qc-controlepunten
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"profielgroep":"ZP4PG","swComplex":false,"insertBeforeLijnnr":99999999}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Vereist een bestaande proefprofielgroep zonder deze lijn. Voorbeeld: `{"error":{"code":400,"message":"Ongeldig veld: insertBeforeLijnnr."}}`.
+}

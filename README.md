@@ -130,6 +130,8 @@ required.
 - `handlerN=Luna.Web.KortingBeheerHandler: /korting` and
   `handlerM=Luna.Web.KortingBeheerHandler: /actie` — use two free handler
   numbers. The MarcTest deploy script registers both routes.
+- `handlerN=Luna.Web.KleurLakBeheerHandler: /kleur-lak` — the MarcTest
+  deploy script registers this route for the composite P4 lists.
 - `handlerN=Luna.Web.ArtikelBeheerHandler: /artikelbeheer` — use the next free
   handler number. Separate, write-gated article master data;
   see [Artikelbeheer](docs/modules/artikelbeheer.md) for routes and preflight.
@@ -1082,7 +1084,8 @@ doorlaat (bv. een slash), kan detail/PUT/DELETE ook met
 `/web/codes/{lijst}?kode=...`. Gebruik daar geen tweede queryparameter.
 Ongeldige invoer: 400; geen geldige sessie: 401; onvoldoende rechten: 403;
 onbekende lijst/code: 404; dubbel, vergrendeld of in gebruik: 409.
-De primaire sleutel heet `kode`, behalve bij `herstelstatus` (`stempel`);
+De primaire sleutel heet doorgaans `kode`, behalve bij `herstelstatus` (`stempel`)
+en de hieronder vermelde P4-uitzonderingen;
 gebruik bijvoorbeeld `/web/codes/herstelstatus/IN%20HERSTELLING`. De vijf
 P2-lijsten (`btermijn`, `bwijze`, `transport`, `vwde` en `herstelstatus`)
 staan in categorie `voorwaarden` (Voorwaarden & Statussen). Numerieke
@@ -1092,6 +1095,54 @@ meerdere regels per element van de tekstarray. Op een vaste herstelstatus
 is `swVast: false` niet toegestaan (400) en verwijderen geeft 409.
 Zie [de module](docs/modules/codelijsten.md) en
 [`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige contract.
+
+### P4 · Kleur, lak, productie en QC
+
+De volgende lijsten gebruiken `/web/codes/{lijst}` en categorie `kleur-lak`.
+Onderstaande velden vormen het detailobject; bij POST is alleen de sleutel
+verplicht, bij PUT mag de sleutel niet in de body staan. Tenzij anders
+aangegeven zijn velden JSON-strings.
+
+| Lijst | Sleutel | Overige velden |
+|---|---|---|
+| `led_kleursoort` | `kode` | `omschr` |
+| `led_sp` | `kode` | `omschrijving, hexKleur, rgbWaarde` |
+| `led_sc` | `sc` | `omschrijving, hexKleur, rgbWaarde, kleurkode` |
+| `led_kleurkode` | `kode` | `omschr`, gehele getallen `bgkleur, fgkleur` |
+| `led_profkleur` | `kode` | `omschr, tekening, kleurkode` |
+| `led_profielgroep` | `kode` | `dagen_productie` (geheel getal ≥ 0) |
+| `led_ral` (alleen lezen) | `ral` (geheel getal) | `omschrijving, hexKleur, rgbWaarde` |
+| `led_ncs` (alleen lezen) | `ncs` | `omschrijving, hexKleur, rgbWaarde` |
+
+De samengestelde lijsten gebruiken `/web/kleur-lak/{lijst}`:
+
+| Methode | Pad | Resultaat |
+|---|---|---|
+| GET | `/web/kleur-lak/{lijst}` | 200; `{ items, total, canWrite }` |
+| POST | `/web/kleur-lak/{lijst}` | 201; de aangemaakte rij |
+| GET | `/web/kleur-lak/{lijst}?{sleutel}` | 200; de opgevraagde rij |
+| PUT | `/web/kleur-lak/{lijst}?{sleutel}` | 200; de gewijzigde rij; alleen opgegeven niet-sleutelvelden wijzigen |
+| DELETE | `/web/kleur-lak/{lijst}?{sleutel}` | 200; `{ "deleted": true }` |
+
+| Lijst | Detailquery | JSON-rij |
+|---|---|---|
+| `afwerkingen` | `kleursoort=...&kode=...` | `{"kleursoort":"RAL","kode":"MAT","omschr":"Mat","standaard":false}` |
+| `laktechnieken` | `kode=...&kleurafwerking=...` | `{"kode":"POED","kleurafwerking":"MAT","omschr":"Poederlak","kleursoort":"RAL,NCS"}` |
+| `technieklever` | `laktechniek=...&kleursoort=...&ledType=...&levnr=...` | `{"laktechniek":"POED","kleursoort":"RAL","ledType":"Profiel","levnr":1,"instelkost":-2.5,"vprijs":10}` |
+| `qc-controlepunten` | `profielgroep=...&swComplex=true\|false&lijnnr=...` | `{"profielgroep":"TEST","swComplex":false,"lijnnr":100,"omschr":"Testcontrole","swInfo":false}` |
+
+POST vereist de sleutelvelden behalve `lijnnr`: die kent de server toe
+in de combinatie `profielgroep`/`swComplex` (100 bij de eerste rij, daarna
+`max + 100`). Met optioneel `insertBeforeLijnnr` (geheel getal) voegt de
+server een rij in vóór een bestaand punt in dezelfde groep, zonder
+bestaande punten te hernummeren. Zonder vrije positie volgt 409.
+PUT accepteert geen sleutelvelden of `insertBeforeLijnnr`.
+`ledType` is `Geen`, `SIKTA`, `Profiel` of `Toebehoren`; beide bedragen
+zijn JSON-getallen. Bij `standaard: true` worden alleen de andere
+standaardafwerkingen van dezelfde kleursoort teruggezet.
+
+Dezelfde authenticatie en foutcodes als bij `/web/codes` gelden hier.
+Bestaande RAL-, NCS- en kleurafwerkingroutes blijven ongewijzigd.
 
 ## Beheer · Kortingen & Acties
 
