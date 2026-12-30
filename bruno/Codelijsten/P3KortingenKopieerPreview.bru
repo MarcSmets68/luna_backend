@@ -1,0 +1,29 @@
+meta {
+  name: P3KortingenKopieerPreview
+  type: http
+  seq: 47
+}
+
+post {
+  url: {{baseUrl}}/web/korting/kopieer
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"vanKlnr":{{p3BronKlnr}},"naarKlnr":{{p3DoelKlnr}}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.confirmed: eq false
+}
+
+docs {
+  Geen schrijfactie; kies twee verschillende testklanten. Voorbeeld: `{"vanKlnr":12344,"vanNaam":"Bronklant","naarKlnr":12345,"naarNaam":"Testklant","bronAantal":2,"doelAantal":1,"confirmed":false}`.
+}

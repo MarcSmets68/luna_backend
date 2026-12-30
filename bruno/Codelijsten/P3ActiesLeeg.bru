@@ -1,0 +1,25 @@
+meta {
+  name: P3ActiesLeeg
+  type: http
+  seq: 41
+}
+
+get {
+  url: {{baseUrl}}/web/actie?q=ZZ-DIT-BESTAAT-NIET-P3
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.total: eq 0
+}
+
+docs {
+  Voorbeeld: `{"items":[],"total":0,"canWrite":true}`.
+}

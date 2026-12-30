@@ -1,0 +1,28 @@
+meta {
+  name: P3ActieOngeldigeDatums
+  type: http
+  seq: 45
+}
+
+put {
+  url: {{baseUrl}}/web/actie?artnr={{p3ArtnrUrl}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"vprijs":40,"vdatum":"2000-01-31","tdatum":"2000-01-01"}
+}
+
+assert {
+  res.status: eq 400
+}
+
+docs {
+  Gebruik uitsluitend vooraf gecontroleerde TEST 4500-fixtures binnen een goedgekeurd schrijfslot. De schrijfproef vereist volledige rollback. Voorbeeld: `{"error":{"message":"vdatum mag niet na tdatum liggen.","code":400}}`.
+}

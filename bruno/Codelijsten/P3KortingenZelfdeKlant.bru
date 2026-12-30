@@ -1,0 +1,28 @@
+meta {
+  name: P3KortingenZelfdeKlant
+  type: http
+  seq: 49
+}
+
+post {
+  url: {{baseUrl}}/web/korting/kopieer
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"vanKlnr":{{p3BronKlnr}},"naarKlnr":{{p3BronKlnr}}}
+}
+
+assert {
+  res.status: eq 400
+}
+
+docs {
+  Geen schrijfactie. Voorbeeld: `{"error":{"message":"Bron- en doelklant moeten verschillen.","code":400}}`.
+}

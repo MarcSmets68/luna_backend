@@ -1,0 +1,29 @@
+meta {
+  name: P3ActieWijzigen
+  type: http
+  seq: 44
+}
+
+put {
+  url: {{baseUrl}}/web/actie?artnr={{p3ArtnrUrl}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"vprijs":42.5,"vdatum":"2000-01-01","tdatum":"2000-01-31"}
+}
+
+assert {
+  res.status: eq 200
+  res.body.vprijs: eq 42.5
+}
+
+docs {
+  Gebruik uitsluitend vooraf gecontroleerde TEST 4500-fixtures binnen een goedgekeurd schrijfslot. De schrijfproef vereist volledige rollback. Voorbeeld: `{"artnr":"TEST-ART","omschr":"Testartikel","basisVprijs":100,"vprijs":42.5,"vdatum":"2000-01-01","tdatum":"2000-01-31","actief":false}`.
+}

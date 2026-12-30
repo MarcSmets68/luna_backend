@@ -1,0 +1,24 @@
+meta {
+  name: P3BasisDetail
+  type: http
+  seq: 34
+}
+
+get {
+  url: {{baseUrl}}/web/korting/basis?kode={{p3BasisKode}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"kode":"ZZP3TEST","korting":12.5,"lijnen":["TEST-VZ"]}`.
+}

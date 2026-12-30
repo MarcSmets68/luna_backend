@@ -139,6 +139,16 @@ if ($BuildPath) {
             if ($null -ne $propertiesUpdate) { $codesUpdate.Original = $propertiesUpdate.Original }
             $propertiesUpdate = $codesUpdate
         }
+        $hasKortingBeheerHandler = Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\KortingBeheerHandler.r') -PathType Leaf
+        foreach ($mapping in @(@{ Route = '/korting'; DetailProbe = '/basis/TEST' }, @{ Route = '/actie'; DetailProbe = '/TEST' })) {
+            $sourceBytes = if ($null -ne $propertiesUpdate) { $propertiesUpdate.Updated }
+            $kortingUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $propertiesPath -HasHandler $hasKortingBeheerHandler `
+                -Route $mapping.Route -HandlerClass 'Luna.Web.KortingBeheerHandler' -DetailProbe $mapping.DetailProbe -SourceBytes $sourceBytes
+            if ($null -ne $kortingUpdate) {
+                if ($null -ne $propertiesUpdate) { $kortingUpdate.Original = $propertiesUpdate.Original }
+                $propertiesUpdate = $kortingUpdate
+            }
+        }
     }
 }
 

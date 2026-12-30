@@ -1,0 +1,27 @@
+meta {
+  name: P3KortingenLeeg
+  type: http
+  seq: 31
+}
+
+get {
+  url: {{baseUrl}}/web/korting?q=ZZ-DIT-BESTAAT-NIET-P3&limit=999&offset=3
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.total: eq 0
+  res.body.limit: eq 500
+  res.body.offset: eq 3
+}
+
+docs {
+  Voorbeeld: `{"items":[],"total":0,"canWrite":true,"limit":500,"offset":3}`.
+}

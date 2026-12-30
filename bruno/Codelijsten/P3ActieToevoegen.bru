@@ -1,0 +1,29 @@
+meta {
+  name: P3ActieToevoegen
+  type: http
+  seq: 42
+}
+
+post {
+  url: {{baseUrl}}/web/actie
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"artnr":"{{p3Artnr}}","vprijs":40,"vdatum":"2000-01-01","tdatum":"2000-01-31"}
+}
+
+assert {
+  res.status: eq 201
+  res.body.actief: eq false
+}
+
+docs {
+  Gebruik uitsluitend vooraf gecontroleerde TEST 4500-fixtures binnen een goedgekeurd schrijfslot. De schrijfproef vereist volledige rollback. Kies een bestaand testartikel zonder actie. p3ArtnrUrl is hetzelfde artikelnummer, één keer URL-gecodeerd. Voorbeeld: `{"artnr":"TEST-ART","omschr":"Testartikel","basisVprijs":100,"vprijs":40,"vdatum":"2000-01-01","tdatum":"2000-01-31","actief":false}`.
+}
