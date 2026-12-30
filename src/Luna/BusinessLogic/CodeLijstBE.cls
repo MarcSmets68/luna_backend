@@ -754,8 +754,8 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
 
         IF poBody:Has("artnr":u) THEN
             CheckSiktaArticle(poBody:GetCharacter("artnr":u),
-                LOOKUP(pcLijst, "siktabasis_artikel,siktaspot_artikel":u) GT 0).
-        IF poBody:Has("soort":u) AND LOOKUP(poBody:GetCharacter("soort":u), "-,LED,LENS":u) EQ 0 THEN
+                pcLijst EQ "siktabasis_artikel":u OR pcLijst EQ "siktaspot_artikel":u).
+        IF poBody:Has("soort":u) AND NOT IsSiktaListEntry(poBody:GetCharacter("soort":u), "-,LED,LENS":u) THEN
             UNDO, THROW NEW AppError("Kies -, LED of LENS als soort.":u, 400).
         IF poBody:Has("aantal":u) AND poBody:GetDecimal("aantal":u) EQ 0 THEN
             UNDO, THROW NEW AppError("Aantal mag niet nul zijn.":u, 400).
@@ -765,7 +765,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
             cTypes = poBody:GetCharacter("SiktaTypes":u).
             DO i = 1 TO NUM-ENTRIES(cTypes):
                 cTypeCode = ENTRY(i, cTypes).
-                IF LOOKUP(cTypeCode, cSeen) GT 0 THEN
+                IF IsSiktaListEntry(cTypeCode, cSeen) THEN
                     UNDO, THROW NEW AppError("Een Sikta-type mag maar één keer voorkomen.":u, 400).
                 CheckSiktaCode("Type":u, cTypeCode, ?).
                 cSeen = cSeen + (IF i EQ 1 THEN "":u ELSE ",":u) + cTypeCode.
@@ -775,8 +775,8 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         CASE pcLijst:
             WHEN "siktasoort":u THEN CheckSiktaCode("Soort":u, poBody:GetCharacter("waarde":u), "-":u).
             WHEN "siktaspot":u THEN DO:
-                IF LOOKUP(poBody:GetCharacter("categorie":u),
-                    "Soort,Type,IP waarde,Lichtkleur,Bundel,Body,Hinge,Skirt,Coat,Outer Ring,Inner Ring,Montage,MonKleur,MonExtra,Driver,Filter":u) EQ 0 THEN
+                IF NOT IsSiktaListEntry(poBody:GetCharacter("categorie":u),
+                    "Soort,Type,IP waarde,Lichtkleur,Bundel,Body,Hinge,Skirt,Coat,Outer Ring,Inner Ring,Montage,MonKleur,MonExtra,Driver,Filter":u) THEN
                     UNDO, THROW NEW AppError("Onbekende Sikta-categorie.":u, 400).
             END.
             WHEN "siktamontages":u THEN DO:
@@ -802,7 +802,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
             END.
             WHEN "siktaspot_artikel":u THEN DO:
                 cType = poBody:GetCharacter("type":u).
-                IF LOOKUP(cType, "S40M,S40J,S40R,S50M,S50J,S50R,S11L,S11H,S35F,S45F,S60F,S75F,S80F,S95F,S60T,S75T,S80T,S95T":u) EQ 0 THEN
+                IF NOT IsSiktaListEntry(cType, "S40M,S40J,S40R,S50M,S50J,S50R,S11L,S11H,S35F,S45F,S60F,S75F,S80F,S95F,S60T,S75T,S80T,S95T":u) THEN
                     UNDO, THROW NEW AppError("Onbekend type voor een Sikta-spotartikel.":u, 400).
                 CASE SUBSTRING(cType, 4, 1):
                     WHEN "M":u OR WHEN "R":u OR WHEN "J":u THEN cCategories = "BODY,BODYPLATE,HINGE,SKIRT,COAT":u.
@@ -810,10 +810,14 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
                     WHEN "T":u THEN cCategories = "HEATSINK,OUTERRING,INNERRING,TILTRING":u.
                     WHEN "H":u OR WHEN "L":u THEN cCategories = "BODY,CILINDER,DISC":u.
                 END CASE.
-                IF LOOKUP(poBody:GetCharacter("categorie":u), cCategories) EQ 0 THEN
+                IF NOT IsSiktaListEntry(poBody:GetCharacter("categorie":u), cCategories) THEN
                     UNDO, THROW NEW AppError("Onbekende categorie voor dit Sikta-spotartikeltype.":u, 400).
             END.
         END CASE.
+    END METHOD.
+
+    METHOD PRIVATE LOGICAL IsSiktaListEntry(INPUT pcValue AS CHARACTER, INPUT pcEntries AS CHARACTER):
+        RETURN INDEX(pcValue, ",":u) EQ 0 AND LOOKUP(pcValue, pcEntries) GT 0.
     END METHOD.
 
     METHOD PRIVATE VOID CheckSiktaCode(INPUT pcCategory AS CHARACTER, INPUT pcValue AS CHARACTER,

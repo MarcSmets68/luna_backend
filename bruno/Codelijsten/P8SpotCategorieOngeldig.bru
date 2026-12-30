@@ -1,0 +1,40 @@
+meta {
+  name: P8SpotCategorieOngeldig
+  type: http
+  seq: 200
+}
+
+post {
+  url: {{baseUrl}}/web/codes/siktaspot
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"categorie":"Soort,Type","waarde":"~P8"}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("Een spotcode heeft precies één categorie", function () {
+    expect(res.getBody().error).to.include({code: 400, message: "Onbekende Sikta-categorie."});
+  });
+}
+
+docs {
+  Een categorie moet één waarde uit de lijst zijn, niet een combinatie van waarden.
+}
