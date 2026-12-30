@@ -1,0 +1,38 @@
+meta {
+  name: P8SpotArtikelLijst
+  type: http
+  seq: 184
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktaspot_artikel
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("SpotArtikelLijst", function () {
+    const body = res.getBody();
+    expect(body.lijst).to.equal("siktaspot_artikel");
+    expect(body.canWrite).to.be.a("boolean");
+    expect(body.canDelete).to.equal(false);
+    expect(body.items).to.be.an("array");
+    expect(body.total).to.equal(body.items.length);
+    for (const item of body.items) {
+      for (const key of ["categorie","type","waarde"]) expect(item).to.have.property(key);
+    }
+  });
+}
+
+docs {
+  Voorbeeld: `{"lijst":"siktaspot_artikel","items":[{"categorie":"BODY","type":"S40M","waarde":"21","artnr":"DEMO-ART","omschr":"Demobehuizing"}],"total":1,"canWrite":true,"canDelete":false}`.
+}

@@ -1123,6 +1123,19 @@ is `swVast: false` niet toegestaan (400) en verwijderen geeft 409.
 Zie [de module](docs/modules/codelijsten.md) en
 [`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige contract.
 
+### P8 · Sikta-stamdata
+
+De [acht Sikta-lijsten](docs/modules/codelijsten.md#p8--sikta-stamdata)
+staan in categorie `sikta`. Gebruik bij samengestelde sleutels voor detail
+en PUT één URL-gecodeerde JSON-array van strings in `?kode=`, in de
+volgorde van `keyFields`. Bijvoorbeeld:
+`/web/codes/siktafilters?kode=%5B%221%22%2C%22S40M%22%2C%2220%22%5D`.
+POST vereist elk sleutelveld; PUT mag geen sleutelveld bevatten.
+`createOnly` markeert een veld dat alleen via POST mag worden gezet;
+`requiredOnCreate` markeert verplichte niet-sleutelvelden bij POST.
+DELETE geeft 405 voor alle acht lijsten. De bestaande `/codes`-mapping
+en de configuratorroutes veranderen niet.
+
 ### P6 · Landen, talen, postcodes en documentteksten
 
 De lijsten gebruiken `/web/codes/{lijst}`. Lezen mag voor elke

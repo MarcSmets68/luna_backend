@@ -40,18 +40,21 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
         DEFINE VARIABLE lAdmin AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSwProductie AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lAuthenticated AS LOGICAL NO-UNDO.
         DEFINE VARIABLE cLijst AS CHARACTER NO-UNDO.
         DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
         DEFINE VARIABLE oService AS CodeLijstBE NO-UNDO.
         DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
         DEFINE VARIABLE iStatus AS INTEGER NO-UNDO.
 
-        IF NOT AuthGuard:Check(poRequest, pcMethod NE "GET":u, OUTPUT cUser, OUTPUT iNiveau, OUTPUT lAdmin) THEN
+        IF NOT AuthGuard:Check(poRequest, pcMethod NE "GET":u, OUTPUT cUser, OUTPUT iNiveau, OUTPUT lAdmin,
+            OUTPUT lSwProductie, OUTPUT lAuthenticated) THEN
             RETURN 0.
         IF cUser EQ "":u THEN iNiveau = ?.
 
         ParsePath(poRequest, OUTPUT cLijst, OUTPUT cKode).
-        oService = NEW CodeLijstBE().
+        oService = NEW CodeLijstBE(lAuthenticated, lSwProductie).
         iStatus = 200.
         CASE pcMethod:
             WHEN "GET":u THEN DO:
@@ -72,7 +75,7 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
                 oBody = oService:UpdateItem(cLijst, cKode, GetJsonBody(poRequest), iNiveau, lAdmin, cUser).
             END.
             WHEN "DELETE":u THEN DO:
-                IF cLijst EQ "":u OR cKode EQ "":u THEN
+                IF cLijst EQ "":u THEN
                     UNDO, THROW NEW AppError("Geef de te verwijderen code op.":u, 400).
                 oService:DeleteItem(cLijst, cKode, iNiveau, lAdmin, cUser).
                 oBody = NEW JsonObject().
@@ -84,7 +87,7 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
 
         CATCH oError AS Progress.Lang.Error:
             iStatus = oError:GetMessageNum(1).
-            IF NOT TYPE-OF(oError, AppError) OR LOOKUP(STRING(iStatus), "400,403,404,405,409":u) EQ 0 THEN DO:
+            IF NOT TYPE-OF(oError, AppError) OR LOOKUP(STRING(iStatus), "400,401,403,404,405,409":u) EQ 0 THEN DO:
                 LOG-MANAGER:WRITE-MESSAGE(oError:GetMessage(1), "CodeLijst":u).
                 iStatus = 500.
             END.

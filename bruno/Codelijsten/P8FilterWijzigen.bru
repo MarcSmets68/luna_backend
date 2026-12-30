@@ -1,0 +1,41 @@
+meta {
+  name: P8FilterWijzigen
+  type: http
+  seq: 189
+}
+
+put {
+  url: {{baseUrl}}/web/codes/siktafilters?kode={{p8FilterKey3Encoded}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"artnr":"{{p8ExistingArtnr}}"}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("FilterWijzigen", function () {
+    expect(res.getBody()).to.include({artnr: bru.getEnvVar("p8ExistingArtnr"),
+      IPwaarde: bru.getEnvVar("p8FilterIp")});
+  });
+}
+
+docs {
+  Alleen in een bevestigd schrijfslot op TEST 4500 met synthetische gegevens en volledige rollback; nooit op productie. Stel de P8-fixturevariabelen in. Controleer dat de vooraf klaargezette Filter-, Type- en IP-codes bestaan en dat de samengestelde filtersleutel niet bestaat vóór de POST. Zet `p8ExistingArtnr` op een bestaand synthetisch artikel; voer uit na FilterToevoegen.
+}

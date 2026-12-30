@@ -1,0 +1,40 @@
+meta {
+  name: P8FilterIPOnwijzigbaar
+  type: http
+  seq: 190
+}
+
+put {
+  url: {{baseUrl}}/web/codes/siktafilters?kode=%5B%220%22%2C%220%22%2C%220%22%5D
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"IPwaarde":"1"}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("FilterIPOnwijzigbaar", function () {
+    expect(res.getBody().error).to.include({code: 400, message: "De primaire code kan niet worden gewijzigd."});
+  });
+}
+
+docs {
+  Geen DB-mutatie: elk deel van de primaire sleutel is onveranderlijk.
+}

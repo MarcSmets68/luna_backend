@@ -145,6 +145,16 @@ CLASS Luna.BusinessLogic.AuthGuard:
             OUTPUT lSwControle, OUTPUT lSwProductie, OUTPUT lSwPlanning, OUTPUT lAuth).
     END METHOD.
 
+    METHOD PUBLIC STATIC LOGICAL Check( INPUT poRequest AS IWebRequest, INPUT plRequireToken AS LOGICAL,
+        OUTPUT pcKode AS CHARACTER, OUTPUT piNiveau AS INTEGER, OUTPUT plAdmin AS LOGICAL,
+        OUTPUT plSwProductie AS LOGICAL, OUTPUT plAuthenticated AS LOGICAL ):
+        DEFINE VARIABLE lSwControle AS LOGICAL NO-UNDO.
+        DEFINE VARIABLE lSwPlanning AS LOGICAL NO-UNDO.
+        RETURN CheckTokenWithRights(poRequest, plRequireToken, plRequireToken,
+            OUTPUT pcKode, OUTPUT piNiveau, OUTPUT plAdmin,
+            OUTPUT lSwControle, OUTPUT plSwProductie, OUTPUT lSwPlanning, OUTPUT plAuthenticated).
+    END METHOD.
+
     METHOD PUBLIC STATIC LOGICAL CheckReadOnly( INPUT poRequest AS IWebRequest ):
         DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.

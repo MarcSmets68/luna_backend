@@ -1,0 +1,40 @@
+meta {
+  name: P8GeenSchrijfrecht
+  type: http
+  seq: 199
+}
+
+post {
+  url: {{baseUrl}}/web/codes/siktaspot
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{p8NoWriteToken}}
+  Accept: application/json
+}
+
+body:json {
+  {}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 403
+}
+
+tests {
+  test("GeenSchrijfrecht", function () {
+    expect(res.getBody().error).to.include({code: 403});
+  });
+}
+
+docs {
+  Gebruik een geldige testgebruiker zonder admin, niveau 1 of swProductie. De ongeldige lege body kan ook bij een verkeerd gekozen token niets aanmaken.
+}

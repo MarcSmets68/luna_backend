@@ -1,7 +1,45 @@
-# Beheer · Codelijsten (P1–P6)
+# Beheer · Codelijsten (P1–P6, P8)
 
 P1 ontsluit de eerste elf commerciële lijsten uit V12. Latere pakketten
 kunnen dezelfde route, metadata en rechtencontrole hergebruiken. Geen schemawijziging.
+
+## P8 · Sikta-stamdata
+
+Inventaris §4: acht lijsten in categorie `sikta`, via dezelfde `/web/codes`-route.
+
+| Lijst | `keyFields` (volgorde) | V12-bewaaractie en overige velden |
+|---|---|---|
+| `siktasoort` | `waarde` | `Update/Led_SiktaSoort.w:391–499`: `SiktaTypes`, kommagescheiden bestaande typecodes (of leeg). |
+| `siktaspot` | `categorie, waarde` | `Update/Led_SiktaKodes.w:480–545`: `omschr`, `swPortal`, `artnr`; `UniekNr` alleen lezen. |
+| `siktamontages` | `waarde, SiktaType` | `Update/Led_SiktaMontage.w:471–573`: `artnr`, `swKleurVariant`. |
+| `siktafilters` | `waarde, SiktaType, IPwaarde` | `Update/Led_SiktaFilter.w:470–567`: `artnr`. |
+| `siktadrivers` | `waarde, lichtkleur` | `Update/Led_SiktaDriver.w:457–553`: `artnr`. |
+| `siktaextra` | `waarde, SiktaType` | `Update/Led_SiktaExtra.w:470–567`: `montagewaarde` alleen bij aanmaak (verplicht), `artnr` bij aanmaak en wijziging. |
+| `siktabasis_artikel` | `SiktaCode, artnr` | `Update/Led_SiktaBasis.w:593–637`: `soort` (`-`, `LED`, `LENS`), niet-nul `aantal` (max. 3 decimalen), `swException`, `swNaked`. |
+| `siktaspot_artikel` | `categorie, type, waarde` | `Update/Led_SiktaSpot.w:461–507`: verplicht `artnr` en bewerkbaar `omschr`. |
+
+`CodeLijstBE.SaveItem` gebruikt dezelfde primaire sleutel als V12. De keuzelijsten
+van V12 sturen de geldige categorieën en codes bij aanmaak. Lege optionele
+artikelkoppelingen zijn toegestaan; een ingevuld artikelnummer wordt met
+`NO-LOCK` gecontroleerd. Basis- en spotartikelkoppelingen vereisen een bestaand
+artikel. Geen CSV/Excel-import, geen mutaties van artikelen, geen prijswijziging,
+geen nummering en geen wijziging van het schema. De bestaande configurator
+leest deze tabellen rechtstreeks; zijn ondersteunde types en bewaarlogica blijven gelijk.
+
+Lezen vereist een geldige sessie. Schrijven volgt `CodeLijstHelper.CanWrite`
+(beleid `sikta`: `admin`, niveau 1 of `swProductie`; niet bij
+`LUNA_READ_ONLY=true`). PASOE logt geslaagde mutaties met lijst, volledige
+sleutel en gebruiker. `SaveItem` gebruikt een korte transactie met
+`EXCLUSIVE-LOCK NO-WAIT`; lockconflicten en dubbele sleutels geven 409.
+
+Alle acht lijsten geven bij DELETE 405 tot de databasefase: historische
+Sikta-codes zijn onder meer in artikelnummers en kleurarrays verwerkt en
+kunnen niet volledig met begrensde indexcontroles worden beschermd.
+De V12-cascade in `Led_SiktaKodes.w:443–445` naar `portal_tekst` blijft uit.
+Zie het [API-contract](../../README.md#p8--sikta-stamdata) en
+[Bruno](../../bruno/Codelijsten). Bruno slaat P8-mutatieverzoeken over tenzij
+`baseUrl=http://localhost:8080` en `p8WriteSlot=true`. Zet die vlag alleen
+in een bevestigd schrijfslot op TEST 4500 met volledige rollback.
 
 ## P6 · Landen, talen, postcodes en documentteksten
 

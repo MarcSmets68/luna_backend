@@ -1,0 +1,38 @@
+meta {
+  name: P8ExtraLijst
+  type: http
+  seq: 182
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktaextra
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("ExtraLijst", function () {
+    const body = res.getBody();
+    expect(body.lijst).to.equal("siktaextra");
+    expect(body.canWrite).to.be.a("boolean");
+    expect(body.canDelete).to.equal(false);
+    expect(body.items).to.be.an("array");
+    expect(body.total).to.equal(body.items.length);
+    for (const item of body.items) {
+      for (const key of ["waarde","SiktaType"]) expect(item).to.have.property(key);
+    }
+  });
+}
+
+docs {
+  Voorbeeld: `{"lijst":"siktaextra","items":[{"waarde":"1","SiktaType":"S40M","montagewaarde":"R10","artnr":""}],"total":1,"canWrite":true,"canDelete":false}`.
+}

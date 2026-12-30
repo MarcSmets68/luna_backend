@@ -1,0 +1,40 @@
+meta {
+  name: P8ExtraMontageOnwijzigbaar
+  type: http
+  seq: 196
+}
+
+put {
+  url: {{baseUrl}}/web/codes/siktaextra?kode=%5B%220%22%2C%220%22%5D
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"montagewaarde":"0"}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("ExtraMontageOnwijzigbaar", function () {
+    expect(res.getBody().error).to.include({code: 400, message: "montagewaarde kan niet worden gewijzigd."});
+  });
+}
+
+docs {
+  Geen DB-mutatie; montagewaarde kan alleen bij aanmaak worden gezet.
+}

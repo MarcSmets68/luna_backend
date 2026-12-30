@@ -1,0 +1,29 @@
+meta {
+  name: P8GeenToken
+  type: http
+  seq: 198
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktafilters
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 401
+}
+
+tests {
+  test("GeenToken", function () {
+    expect(res.getBody().error).to.be.an("object");
+  });
+}
+
+docs {
+  Sikta-stamdata niet leesbaar zonder geldige sessie, ook als de omgeving andere GET-routes in warn-only modus toestaat.
+}

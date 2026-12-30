@@ -1,0 +1,30 @@
+meta {
+  name: P8FilterOngeldigeSleutel
+  type: http
+  seq: 191
+}
+
+get {
+  url: {{baseUrl}}/web/codes/siktafilters?kode=%5B%221%22%2C%22S40M%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("FilterOngeldigeSleutel", function () {
+    expect(res.getBody().error).to.include({code: 400, message: "Geef de drie sleutelvelden op."});
+  });
+}
+
+docs {
+  Een onvolledige samengestelde sleutel geeft 400.
+}

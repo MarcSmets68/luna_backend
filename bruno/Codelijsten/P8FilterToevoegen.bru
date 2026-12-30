@@ -1,0 +1,41 @@
+meta {
+  name: P8FilterToevoegen
+  type: http
+  seq: 186
+}
+
+post {
+  url: {{baseUrl}}/web/codes/siktafilters
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"waarde":"{{p8FilterWaarde}}","SiktaType":"{{p8FilterType}}","IPwaarde":"{{p8FilterIp}}","artnr":""}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+tests {
+  test("FilterToevoegen", function () {
+    expect(res.getBody()).to.include({waarde: bru.getEnvVar("p8FilterWaarde"),
+      SiktaType: bru.getEnvVar("p8FilterType"), IPwaarde: bru.getEnvVar("p8FilterIp"), artnr: ""});
+  });
+}
+
+docs {
+  Alleen in een bevestigd schrijfslot op TEST 4500 met synthetische gegevens en volledige rollback; nooit op productie. Stel de P8-fixturevariabelen in. Controleer dat de vooraf klaargezette Filter-, Type- en IP-codes bestaan en dat de samengestelde filtersleutel niet bestaat vóór de POST.
+}

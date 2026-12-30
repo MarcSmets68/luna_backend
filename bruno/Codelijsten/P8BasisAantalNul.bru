@@ -1,0 +1,40 @@
+meta {
+  name: P8BasisAantalNul
+  type: http
+  seq: 197
+}
+
+put {
+  url: {{baseUrl}}/web/codes/siktabasis_artikel?kode=%5B%22~P8%22%2C%22~P8%22%5D
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"aantal":0}
+}
+
+script:pre-request {
+  if (bru.getEnvVar("p8WriteSlot") !== "true" || bru.getEnvVar("baseUrl") !== "http://localhost:8080") {
+    bru.runner.skipRequest();
+  }
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("BasisAantalNul", function () {
+    expect(res.getBody().error).to.include({code: 400, message: "Aantal mag niet nul zijn."});
+  });
+}
+
+docs {
+  Geen DB-mutatie; ook bij PUT moet een aangeleverd aantal niet-nul zijn.
+}
