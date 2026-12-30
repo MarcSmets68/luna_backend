@@ -30,9 +30,16 @@ tests {
     expect(Object.keys(body.waarden).sort()).to.deep.equal(fields.map((field) => field.name).sort());
     expect(body.groepen.find((group) => group.key === "vlaggen").velden).to.have.lengthOf(59);
     expect(fields.map((field) => field.name)).not.to.include.members(["worddir", "PDFprinter"]);
-    for (const name of ["admin", "batchnr", "offnr-historiek", "led_nummer", "swNummering", "SmtpHost"]) {
+    for (const name of ["admin", "batchnr", "offnr-historiek", "led_nummer", "swNummering", "SmtpHost", "e-mail", "swLeverBetaling", "swStockMail"]) {
       expect(fields.find((field) => field.name === name).readOnly).to.equal(true);
     }
+    const writableCommunication = body.groepen.find((group) => group.key === "communicatie").velden
+      .filter((field) => !field.readOnly).map((field) => field.name);
+    expect(writableCommunication).to.have.members([
+      "email_technieker", "email_facturatie", "email_administratie", "email_orderverwerking",
+      "email_klantendienst", "email_magazijnier", "email_PEPPOL", "mailkop", "peppol-kode",
+      "dosnr-boekhouding", "dagboek-boekhouding"
+    ]);
     expect(fields.find((field) => field.name === "mailkop")).to.include({type: "string", maxLength: 1000, multiline: true});
   });
 }

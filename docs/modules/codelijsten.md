@@ -266,10 +266,12 @@ communicatie en de 59 logische opties uit FRAME6 (UpdPara.w:5950–5951,
 6064–6072).
 
 Toegang is strikt Directie/Beheer. De tellers, `swNummering`, `admin` en
-`SmtpHost` zijn alleen-lezen. Wijzigingen aan prijzen, btw en
-sessie-instellingen zijn niet vrijgegeven; de communicatievelden volgen
-de afzonderlijke instelling in `SysteemParametersBE` (standaard
-alleen-lezen). De API start geen mail-, Peppol- of boekhoudprocessen.
+`SmtpHost` zijn alleen-lezen. Conform 3A mag Directie/Beheer de zes
+`email_*`-roladressen, `email_PEPPOL`, `mailkop`, `peppol-kode`,
+`dosnr-boekhouding` en `dagboek-boekhouding` wijzigen. Het bedrijfsveld
+`e-mail` en de vlaggen `swLeverBetaling` en `swStockMail` blijven
+alleen-lezen. Wijzigingen aan prijzen, btw en sessie-instellingen zijn niet
+vrijgegeven. De API start geen mail-, Peppol- of boekhoudprocessen.
 In tegenstelling tot de lokale V12-editor wijzigt de API geen globals
 in lopende V12-sessies; die gebruiken hun bestaande inleesmomenten.
 

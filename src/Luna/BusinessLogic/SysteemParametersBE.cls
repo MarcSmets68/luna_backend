@@ -7,7 +7,7 @@ BLOCK-LEVEL ON ERROR UNDO, THROW.
 
 CLASS Luna.BusinessLogic.SysteemParametersBE:
 
-    DEFINE PRIVATE VARIABLE lGroup3Writable AS LOGICAL NO-UNDO INITIAL FALSE.
+    DEFINE PRIVATE VARIABLE lGroup3Writable AS LOGICAL NO-UNDO INITIAL TRUE.
 
     DEFINE PRIVATE TEMP-TABLE ttGroep NO-UNDO
         FIELD volgorde AS INTEGER
@@ -47,7 +47,7 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
         AddField(1, "btw":u, "Btw":u, "string":u, 30, FALSE, TRUE, "":u).
         AddField(1, "hr":u, "Handelsregister":u, "string":u, 30, FALSE, FALSE, "":u).
         AddField(1, "regnr":u, "Registratienummer":u, "string":u, 30, FALSE, FALSE, "":u).
-        AddField(1, "e-mail":u, "E-mail":u, "string":u, 30, FALSE, NOT lGroup3Writable, "":u).
+        AddField(1, "e-mail":u, "E-mail":u, "string":u, 30, FALSE, TRUE, "":u).
         AddField(1, "website":u, "Website":u, "string":u, 30, FALSE, FALSE, "":u).
         AddField(1, "bank":u, "Bank":u, "string":u, 50, FALSE, FALSE, "":u).
         AddField(1, "bicnr":u, "BIC":u, "string":u, 50, FALSE, FALSE, "":u).
@@ -147,7 +147,7 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
         AddField(6, "swVoorschot":u, "Voorschotten":u, "boolean":u, 0, FALSE, FALSE, "":u).
         AddField(6, "swStaffel":u, "Staffel aankoopprijzen":u, "boolean":u, 0, FALSE, TRUE, "":u).
         AddField(6, "swVrtgw":u, "Verbeteren vrtgw":u, "boolean":u, 0, FALSE, TRUE, "":u).
-        AddField(6, "swLeverBetaling":u, "Betalingen leveranciers":u, "boolean":u, 0, FALSE, NOT lGroup3Writable, "":u).
+        AddField(6, "swLeverBetaling":u, "Betalingen leveranciers":u, "boolean":u, 0, FALSE, TRUE, "":u).
         AddField(6, "swRecupel":u, "Prijs incl. recupel tonen":u, "boolean":u, 0, FALSE, TRUE, "":u).
         AddField(6, "swLed":u, "Ledconfigurator":u, "boolean":u, 0, FALSE, FALSE, "":u).
         AddField(6, "swNomaled":u, "Nomaled":u, "boolean":u, 0, FALSE, FALSE, "":u).
@@ -159,7 +159,7 @@ CLASS Luna.BusinessLogic.SysteemParametersBE:
         AddField(6, "swNoVerpakking":u, "Geen omrekening naar verpakkingseenheid":u, "boolean":u, 0, FALSE, FALSE, "":u).
         AddField(6, "swSortering":u, "Sortering (stock + OB samen)":u, "boolean":u, 0, FALSE, FALSE, "":u).
         AddField(6, "swPrintSortering":u, "Afdruk sortering (stock + OB samen)":u, "boolean":u, 0, FALSE, FALSE, "":u).
-        AddField(6, "swStockMail":u, "Mail sturen bij stockaanpassing":u, "boolean":u, 0, FALSE, NOT lGroup3Writable, "":u).
+        AddField(6, "swStockMail":u, "Mail sturen bij stockaanpassing":u, "boolean":u, 0, FALSE, TRUE, "":u).
         AddField(6, "swNietBestellen":u, "Samengestelde artikels niet bestellen":u, "boolean":u, 0, FALSE, FALSE, "":u).
         AddField(6, "swSubtotaal":u, "Vraagstelling subtotaal herrekenen":u, "boolean":u, 0, FALSE, FALSE, "":u).
         AddField(6, "swLeverdata":u, "Opvolging levertermijn":u, "boolean":u, 0, FALSE, FALSE, "":u).

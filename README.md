@@ -1087,6 +1087,9 @@ alleen-lezen omgeving voor PUT: 403 (`canWrite: false` voor GET in die
 omgeving). Ontbrekende parameters geven 404, een gelockt record geeft 409.
 POST en DELETE zijn niet toegestaan. Iedere echte wijziging bevat de
 veldnamen en uitvoerende gebruiker in de bestaande PASOE-auditlog.
+Conform 3A zijn de zes `email_*`-roladressen, `email_PEPPOL`, `mailkop`,
+`peppol-kode`, `dosnr-boekhouding` en `dagboek-boekhouding` wijzigbaar.
+`SmtpHost`, `admin` en de tellers blijven alleen-lezen.
 
 Zie [P7 systeemparameters](docs/modules/codelijsten.md#p7-systeemparameters)
 en [Bruno](bruno/Systeem).
