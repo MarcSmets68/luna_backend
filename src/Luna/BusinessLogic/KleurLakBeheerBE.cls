@@ -390,80 +390,20 @@ CLASS Luna.BusinessLogic.KleurLakBeheerBE:
 
     METHOD PRIVATE CHARACTER ReferencesFor(INPUT pcList AS CHARACTER, INPUT poKey AS JsonObject):
         DEFINE VARIABLE cKode AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE cSoort AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE iLine AS INTEGER NO-UNDO.
-        DEFINE VARIABLE lComplex AS LOGICAL NO-UNDO.
-        DEFINE BUFFER bComplex FOR bon_led.
 
         CASE pcList:
             WHEN "afwerkingen":u THEN DO:
-                ASSIGN cSoort = poKey:GetCharacter("kleursoort":u)
-                       cKode = poKey:GetCharacter("kode":u).
+                cKode = poKey:GetCharacter("kode":u).
                 IF CAN-FIND(FIRST led_laktechniek WHERE led_laktechniek.kleurafwerking EQ cKode NO-LOCK) THEN
                     RETURN "led_laktechniek":u.
-                RETURN KleurGebruik(cSoort, ?, cKode, ?).
             END.
             WHEN "laktechnieken":u THEN DO:
                 cKode = poKey:GetCharacter("kode":u).
                 IF CAN-FIND(FIRST led_technieklever WHERE led_technieklever.laktechniek EQ cKode NO-LOCK) THEN
                     RETURN "led_technieklever":u.
-                RETURN KleurGebruik(?, ?, ?, cKode).
-            END.
-            WHEN "qc-controlepunten":u THEN DO:
-                ASSIGN cKode = poKey:GetCharacter("profielgroep":u)
-                       iLine = poKey:GetInteger("lijnnr":u)
-                       lComplex = poKey:GetLogical("swComplex":u).
-                FOR EACH art_profiel NO-LOCK WHERE art_profiel.profielgroep EQ cKode,
-                    EACH bon_led NO-LOCK WHERE bon_led.artnr EQ art_profiel.artnr AND bon_led.led_lijn EQ 1:
-                    IF NOT CAN-FIND(FIRST bon_led_qc WHERE bon_led_qc.bonnr EQ bon_led.bonnr
-                        AND bon_led_qc.groepnr EQ bon_led.groepnr AND bon_led_qc.lijnnr EQ iLine NO-LOCK) THEN NEXT.
-                    FIND FIRST bComplex NO-LOCK WHERE bComplex.bonnr EQ bon_led.bonnr
-                        AND bComplex.groepnr EQ bon_led.groepnr AND bComplex.led_lijn EQ 0
-                        AND bComplex.lijnnr EQ 32 NO-ERROR.
-                    IF lComplex EQ (IF AVAILABLE bComplex THEN bComplex.switch1 ELSE FALSE) THEN RETURN "bon_led_qc":u.
-                END.
             END.
         END CASE.
         RETURN "":u.
-    END METHOD.
-
-    METHOD PUBLIC STATIC CHARACTER KleurGebruik(INPUT pcSoort AS CHARACTER, INPUT pcKode AS CHARACTER,
-        INPUT pcAfwerking AS CHARACTER, INPUT pcTechniek AS CHARACTER):
-        DEFINE VARIABLE cTables AS CHARACTER NO-UNDO INITIAL "bonlijn,bon_led,faclijn,fac_led,offlijn,off_led,paklijn,proflijn,tmp-lijn":u.
-        DEFINE VARIABLE cTable AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE cValue AS CHARACTER NO-UNDO.
-        DEFINE VARIABLE hRow AS HANDLE NO-UNDO.
-        DEFINE VARIABLE hQuery AS HANDLE NO-UNDO.
-        DEFINE VARIABLE hField AS HANDLE NO-UNDO.
-        DEFINE VARIABLE i AS INTEGER NO-UNDO.
-        DEFINE VARIABLE j AS INTEGER NO-UNDO.
-
-        DO i = 1 TO NUM-ENTRIES(cTables):
-            cTable = ENTRY(i, cTables).
-            CREATE BUFFER hRow FOR TABLE ("LunaNew.":u + cTable).
-            CREATE QUERY hQuery.
-            hQuery:SET-BUFFERS(hRow).
-            hQuery:QUERY-PREPARE("FOR EACH ":u + hRow:NAME + " NO-LOCK":u).
-            hQuery:QUERY-OPEN().
-            hField = hRow:BUFFER-FIELD("SiktaKleurKodes":u).
-            DO WHILE hQuery:GET-NEXT(NO-LOCK):
-                DO j = 1 TO hField:EXTENT:
-                    cValue = STRING(hField:BUFFER-VALUE(j)).
-                    IF cValue EQ ? OR NUM-ENTRIES(cValue, ";":u) NE 4 THEN NEXT.
-                    IF (pcSoort EQ ? OR ENTRY(1, cValue, ";":u) EQ pcSoort)
-                        AND (pcKode EQ ? OR ENTRY(2, cValue, ";":u) EQ pcKode)
-                        AND (pcAfwerking EQ ? OR ENTRY(3, cValue, ";":u) EQ pcAfwerking)
-                        AND (pcTechniek EQ ? OR ENTRY(4, cValue, ";":u) EQ pcTechniek) THEN RETURN cTable.
-                END.
-            END.
-            DELETE OBJECT hQuery.
-            DELETE OBJECT hRow.
-        END.
-        RETURN "":u.
-        FINALLY:
-            IF VALID-HANDLE(hQuery) THEN DELETE OBJECT hQuery.
-            IF VALID-HANDLE(hRow) THEN DELETE OBJECT hRow.
-        END FINALLY.
     END METHOD.
 
 END CLASS.

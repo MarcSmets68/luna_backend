@@ -20,16 +20,25 @@ voor sleutels, veldtypes en JSON-voorbeelden.
 | `Led_TechniekLever.w:189,541–561` | Sleutel op techniekcode, kleursoort, LED-type en leverancier. `instelkost` en `vprijs` worden zonder ondergrens bewaard; `kleursupplement` blijft ongewijzigd. |
 | `Led_QCcontrolepunten.w:473–530` | Server genereert het lijnnummer per groep/complex; append in stappen van 100 of invoegen op het afgeronde midden. Alleen `omschr` en `swInfo` zijn wijzigbaar. |
 
-Verwijderen via Beheer geeft 409 bij bestaande referenties. Naast directe
-schemawaarden controleert P4 de kleursoorttokens in laktechnieken,
-de vierdelige `SiktaKleurKodes` in documenten en de opgeslagen
-`bon_led_qc`-resultaten op lijnnummer via de productieprofielgroep en
-complexvlag. Een laktechniek die door een leverancier op techniekcode
+Verwijderen via Beheer geeft 409 bij referenties in parameterlijsten en
+bij geïndexeerde stamgegevens. P4 controleert ook de kleursoorttokens in
+`led_laktechniek`. Een laktechniek die door een leverancier op techniekcode
 wordt gebruikt en een afwerking die door een techniek op afwerkingscode
 wordt gebruikt, blijven beschermd wanneer die korte codes over meerdere
-samengestelde sleutels voorkomen. De referentiecontroles lezen zonder
-locks; ze introduceren geen database-FK of garantie tegen gelijktijdig
-schrijven vanuit V12.
+samengestelde sleutels voorkomen. De controles lezen zonder locks; ze
+introduceren geen database-FK of garantie tegen gelijktijdig schrijven vanuit V12.
+
+P4 scant bij verwijderen geen documenthistoriek of werktabellen zonder
+bruikbare index voor de referentie:
+
+| Niet gecontroleerd bij DELETE | Waarom |
+|---|---|
+| `SiktaKleurKodes` in `bonlijn`, `bon_led`, `faclijn`, `fac_led`, `offlijn`, `off_led`, `paklijn`, `proflijn` en `tmp-lijn` | Ongeïndexeerde array van samengestelde tekstwaarden. Voor `led_sp` en `led_sc` waren dit de enige verwijdercontroles. |
+| `bonlijn` en `weborder` op `profielkleur` of `profielgroep` | Geen index op die velden. Voor `led_profkleur` waren dit de enige verwijdercontroles. |
+| Opgeslagen `bon_led_qc`-resultaten bij `qc-controlepunten` | De profielgroep loopt via `art_profiel` naar `bon_led.artnr`, zonder index op dat veld; `bon_led_qc` heeft geen index die met `lijnnr` begint. |
+
+Een code die alleen in deze niet-gecontroleerde records voorkomt, kan dus
+worden verwijderd; historische records worden niet gewijzigd.
 
 Schrijven vereist niveau 1–2 en respecteert `LUNA_READ_ONLY`.
 `NO-WAIT`-locks geven 409; geslaagde mutaties worden met gebruiker

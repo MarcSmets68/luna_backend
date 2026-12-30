@@ -1142,6 +1142,9 @@ zijn JSON-getallen. Bij `standaard: true` worden alleen de andere
 standaardafwerkingen van dezelfde kleursoort teruggezet.
 
 Dezelfde authenticatie en foutcodes als bij `/web/codes` gelden hier.
+P4 controleert bij verwijderen geen ongeïndexeerde documenthistoriek;
+zie [de codelijstenmodule](docs/modules/codelijsten.md#p4--kleur--lak--en-productie-qc-codes)
+voor de uitgesloten referenties.
 Bestaande RAL-, NCS- en kleurafwerkingroutes blijven ongewijzigd.
 
 ## Beheer · Kortingen & Acties

@@ -669,26 +669,17 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
                         IF cEntry EQ pcKode THEN RETURN "led_laktechniek":u.
                     END.
                 END.
-                RETURN Luna.BusinessLogic.KleurLakBeheerBE:KleurGebruik(pcKode, ?, ?, ?).
             END.
-            WHEN "led_sp":u THEN RETURN Luna.BusinessLogic.KleurLakBeheerBE:KleurGebruik("SP":u, pcKode, ?, ?).
-            WHEN "led_sc":u THEN RETURN Luna.BusinessLogic.KleurLakBeheerBE:KleurGebruik("SC":u, pcKode, ?, ?).
             WHEN "led_kleurkode":u THEN DO:
                 IF CAN-FIND(FIRST led_kabel WHERE led_kabel.kleurkode EQ pcKode NO-LOCK) THEN RETURN "led_kabel":u.
                 IF CAN-FIND(FIRST led_SC WHERE led_SC.kleurkode EQ pcKode NO-LOCK) THEN RETURN "led_SC":u.
                 IF CAN-FIND(FIRST led_profkleur WHERE led_profkleur.kleurkode EQ pcKode NO-LOCK) THEN RETURN "led_profkleur":u.
                 IF CAN-FIND(FIRST xxxled_afwerking WHERE xxxled_afwerking.kleurkode EQ pcKode NO-LOCK) THEN RETURN "xxxled_afwerking":u.
             END.
-            WHEN "led_profkleur":u THEN DO:
-                IF CAN-FIND(FIRST bonlijn WHERE bonlijn.profielkleur EQ pcKode NO-LOCK) THEN RETURN "bonlijn":u.
-                IF CAN-FIND(FIRST weborder WHERE weborder.profielkleur EQ pcKode NO-LOCK) THEN RETURN "weborder":u.
-            END.
             WHEN "led_profielgroep":u THEN DO:
                 IF CAN-FIND(FIRST art_profiel WHERE art_profiel.profielgroep EQ pcKode NO-LOCK) THEN RETURN "art_profiel":u.
-                IF CAN-FIND(FIRST bonlijn WHERE bonlijn.profielgroep EQ pcKode NO-LOCK) THEN RETURN "bonlijn":u.
                 IF CAN-FIND(FIRST led_profieltype WHERE led_profieltype.profielgroep EQ pcKode NO-LOCK) THEN RETURN "led_profieltype":u.
                 IF CAN-FIND(FIRST QC_controlepunten WHERE QC_controlepunten.profielgroep EQ pcKode NO-LOCK) THEN RETURN "QC_controlepunten":u.
-                IF CAN-FIND(FIRST weborder WHERE weborder.profielgroep EQ pcKode NO-LOCK) THEN RETURN "weborder":u.
             END.
         END CASE.
         RETURN cUsed.
