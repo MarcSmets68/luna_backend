@@ -1,0 +1,33 @@
+meta {
+  name: P6VakantieLijst
+  type: http
+  seq: 143
+}
+
+get {
+  url: {{baseUrl}}/web/codes/vakantie
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("VakantieLijst", function () {
+    const body = res.getBody();
+    expect(body).to.include({lijst: "vakantie", total: 2, canDelete: false});
+    expect(body.items.map((row) => row.taal)).to.deep.equal(["N", "F"]);
+    for (const row of body.items) expect(row.opm).to.be.a("string");
+  });
+}
+
+docs {
+  Representatief indien beide rijen afwezig: `{"lijst":"vakantie","items":[{"taal":"N","opm":""},{"taal":"F","opm":""}],"total":2,"canWrite":true,"canDelete":false}`.
+}

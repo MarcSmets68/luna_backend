@@ -1,0 +1,31 @@
+meta {
+  name: P6PostInGebruik
+  type: http
+  seq: 160
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/post?kode=%5B%22BE%22%2C%22Z%2B%20%2F%26%3D%25%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 409
+}
+
+tests {
+  test("De verwachte fout wordt geretourneerd", function () {
+    expect(res.getBody().error).to.include({code: 409});
+    expect(res.getBody().error.message).to.include("De code is in gebruik in: ");
+  });
+}
+
+docs {
+  Alleen tijdens de rollbackproef. Gebruik een volledig synthetische klant of leverancier met exact dit land en deze postcode. Verwacht 409; bij een zelfde postcode in een ander land blokkeert dit niet.
+}

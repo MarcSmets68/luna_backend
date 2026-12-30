@@ -1,0 +1,34 @@
+meta {
+  name: P6PostSleutelNietWijzigbaar
+  type: http
+  seq: 153
+}
+
+put {
+  url: {{baseUrl}}/web/codes/post?kode=%5B%22BE%22%2C%22Z%2B%20%2F%26%3D%25%22%5D
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"land":"NL"}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("PostSleutelNietWijzigbaar", function () {
+    expect(res.getBody().error.message).to.equal("De primaire code kan niet worden gewijzigd.");
+  });
+}
+
+docs {
+  Geen primair sleutelveld toegestaan in de PUT-body.
+}

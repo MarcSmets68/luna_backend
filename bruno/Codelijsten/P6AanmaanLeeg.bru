@@ -1,0 +1,30 @@
+meta {
+  name: P6AanmaanLeeg
+  type: http
+  seq: 168
+}
+
+get {
+  url: {{baseUrl}}/web/codes/aanmaan?q=ZZ%20P6%20ONBESTAAND
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody()).to.deep.include({"lijst":"aanmaan","items":[],"total":0});
+  });
+}
+
+docs {
+  Geen resultaten bij een niet-bestaande zoekterm. Voorbeeldrespons: `{"lijst":"aanmaan","items":[],"total":0}`.
+}

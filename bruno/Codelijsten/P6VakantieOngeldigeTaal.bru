@@ -1,0 +1,35 @@
+meta {
+  name: P6VakantieOngeldigeTaal
+  type: http
+  seq: 162
+}
+
+put {
+  url: {{baseUrl}}/web/codes/vakantie/X
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"opm":"Synthetisch"}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("De verwachte fout wordt geretourneerd", function () {
+    expect(res.getBody().error).to.include({code: 400});
+    expect(res.getBody().error.message).to.equal("Onbekende vaste code.");
+  });
+}
+
+docs {
+  Gebruik een token met schrijfrecht; X is geen toegelaten taal voor vakantie.
+}

@@ -1,0 +1,30 @@
+meta {
+  name: P6MailTekstVerwijderenGeweigerd
+  type: http
+  seq: 176
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/mail_tekst?kode=ZZ%20P6%20mailfixture
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 405
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().error).to.deep.equal({"error":{"message":"Mailteksten kunnen niet worden verwijderd.","code":405}});
+  });
+}
+
+docs {
+  Verwijderen is niet beschikbaar, ook niet met een Directie/Beheer-token. Voorbeeldrespons: `{"error":{"message":"Mailteksten kunnen niet worden verwijderd.","code":405}}`.
+}

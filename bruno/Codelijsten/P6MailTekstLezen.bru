@@ -1,0 +1,30 @@
+meta {
+  name: P6MailTekstLezen
+  type: http
+  seq: 172
+}
+
+get {
+  url: {{baseUrl}}/web/codes/mail_tekst?q=ZZ%20P6%20ONBESTAAND
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{nonFacturatieToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody()).to.deep.include({"lijst":"mail_tekst","items":[],"total":0,"canWrite":false,"canDelete":false});
+  });
+}
+
+docs {
+  Lezen mag zonder Directie/Beheer. Gebruik een token zonder admin-vlag en met niveau groter dan 2. Voorbeeldrespons: `{"lijst":"mail_tekst","items":[],"total":0,"canWrite":false,"canDelete":false}`.
+}

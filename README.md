@@ -1078,23 +1078,63 @@ needed) - the handler only gained path-segment routing for the extra
 | PUT | `/web/codes/{lijst}/{kode}` | 200; gewijzigde code. Alleen aangeleverde velden wijzigen; geen primaire sleutel in de body |
 | DELETE | `/web/codes/{lijst}/{kode}` | 200; `{ "deleted": true }` |
 
-Stuur `X-Auth-Token`; schrijven vereist niveau 1 of 2, behalve voor P5 (zie hieronder). Gebruik éénmalige
+Stuur `X-Auth-Token`; schrijven vereist doorgaans niveau 1 of 2 (zie P5 en P6 voor uitzonderingen). Gebruik éénmalige
 URL-encoding, bv. `T%2B%207` voor `T+ 7`. Als PASOE een teken in het pad niet
 doorlaat (bv. een slash), kan detail/PUT/DELETE ook met
 `/web/codes/{lijst}?kode=...`. Gebruik daar geen tweede queryparameter.
 Ongeldige invoer: 400; geen geldige sessie: 401; onvoldoende rechten: 403;
 onbekende lijst/code: 404; dubbel, vergrendeld of in gebruik: 409.
 De primaire sleutel heet doorgaans `kode`, behalve bij `herstelstatus` (`stempel`)
-en de hieronder vermelde P4-uitzonderingen;
+en de hieronder vermelde uitzonderingen;
 gebruik bijvoorbeeld `/web/codes/herstelstatus/IN%20HERSTELLING`. De vijf
 P2-lijsten (`btermijn`, `bwijze`, `transport`, `vwde` en `herstelstatus`)
 staan in categorie `voorwaarden` (Voorwaarden & Statussen). Numerieke
 velden hebben type `integer` of `decimal` en verwachten JSON-getallen;
 `min` geeft een eventuele ondergrens aan. `multiline: true` duidt op
-meerdere regels per element van de tekstarray. Op een vaste herstelstatus
+meerdere regels in een tekstveld of per element van de tekstarray. Op een vaste herstelstatus
 is `swVast: false` niet toegestaan (400) en verwijderen geeft 409.
 Zie [de module](docs/modules/codelijsten.md) en
 [`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige contract.
+
+### P6 · Landen, talen, postcodes en documentteksten
+
+De lijsten gebruiken `/web/codes/{lijst}`. Lezen mag voor elke
+geauthenticeerde gebruiker. Schrijven vereist niveau 1 of 2, behalve
+voor `mail_tekst`, `privacy` en `verkvwde`: daarvoor geldt Directie/Beheer
+(sessievlag `admin` of niveau 1).
+`LUNA_READ_ONLY=TRUE` blokkeert elke wijziging.
+
+| Categorie | Lijst | Sleutel | Overige velden (max. tekens per tekst) |
+|---|---|---|---|
+| `regio-talen` | `land` | `kode` (3) | `omschr` (35), `tel-prefix` (5), `standaard` (boolean) |
+| `regio-talen` | `taal` | `kode` (1) | `omschr` (35), `boekhouding` (1), `standaard` (boolean) |
+| `regio-talen` | `post` | `land` (3), `postnr` (8) | `stad` (25), `boekhouding` (geheel getal, 0–9999) |
+| `documentteksten` | `aanmaan` | `kode` (3), `taal` (1) | `omschr` (30), `tekst1` (1500), `tekst2` (500) |
+| `documentteksten` | `mail_tekst` | `omschr` (20) | `titel` (4 × 30), `subject` (4 × 60), `opm` (4 × 2000) |
+| `documentteksten` | `offerte_tekst` | `tekst` (20) | `bruto_intro`, `netto_intro` (4 × 5000), `bruto_slot`, `netto_slot` (4 × 2500) |
+| `documentteksten` | `tekst` | `omschr` (35) | `opm` (4 × 500) |
+| `documentteksten` | `vakantie`, `privacy` | `taal` (`N`, `F`) | `opm` (2000) |
+| `documentteksten` | `verkvwde` | `kode` (`X`) | `tekst-nl`, `tekst-fr` (8000) |
+
+Voor samengestelde sleutels vermeldt metadata beide velden in `keyFields`.
+Stuur beide sleutelvelden als afzonderlijke velden in POST; voor detail,
+PUT en DELETE stuur je één queryparameter `kode` met een JSON-array van
+de sleutelwaarden in dezelfde volgorde, éénmalig URL-gecodeerd. Bijvoorbeeld:
+`/web/codes/post?kode=%5B%22BE%22%2C%221000%22%5D` voor `["BE","1000"]`.
+De sleutels zijn niet wijzigbaar. Postcodes vereisen een bestaand land bij
+POST en geven 409 als het paar al bestaat of door klant of leverancier
+wordt gebruikt bij DELETE. `standaard: true` wist de standaardvlag op
+andere rijen van dezelfde lijst. Bij `aanmaan` moet de taal bestaan.
+Alleen een dubbel paar `kode` + `taal` geeft bij aanmaak 409; bij
+verwijderen geeft een verwijzing in `klant.aanmaning` ook 409.
+
+Voor `vakantie`, `privacy` en `verkvwde` retourneert GET altijd de vaste
+rijen (lege teksten indien afwezig). PUT maakt zo nodig aan; POST en
+DELETE geven 405 (`canCreate: false`, `canDelete: false`).
+DELETE is ook uitgeschakeld voor `mail_tekst`, en voor `land` en
+`taal` tot de databasefase wegens ongeïndexeerde historische referenties.
+Zie [V12-pariteit](docs/modules/codelijsten.md#p6--landen-talen-postcodes-en-documentteksten)
+en [Bruno](bruno/Codelijsten).
 
 ### P5 · Fiscale en financiële parameters
 

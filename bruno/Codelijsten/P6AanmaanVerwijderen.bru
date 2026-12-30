@@ -1,0 +1,30 @@
+meta {
+  name: P6AanmaanVerwijderen
+  type: http
+  seq: 171
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/aanmaan?kode=%5B%22Z6Q%22%2C%22F%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody()).to.deep.include({"deleted":true});
+  });
+}
+
+docs {
+  Alleen tijdens de goedgekeurde rollbackproef op TEST 4500, met vooraf gecontroleerde synthetische fixtures; nooit op productie. Gebruik de F-variant zonder een verwijzing in klant.aanmaning. Voorbeeldrespons: `{"deleted":true}`.
+}

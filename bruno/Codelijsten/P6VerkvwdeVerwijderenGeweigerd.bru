@@ -1,0 +1,30 @@
+meta {
+  name: P6VerkvwdeVerwijderenGeweigerd
+  type: http
+  seq: 158
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/verkvwde/X
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 405
+}
+
+tests {
+  test("VerkvwdeVerwijderenGeweigerd", function () {
+    expect(res.getBody().error.message).to.equal("Vaste codes kunnen niet worden verwijderd.");
+  });
+}
+
+docs {
+  Vaste lijst. Gebruik een token met schrijfrecht voor verkvwde.
+}

@@ -1,0 +1,32 @@
+meta {
+  name: P6VerkvwdeLijst
+  type: http
+  seq: 145
+}
+
+get {
+  url: {{baseUrl}}/web/codes/verkvwde
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("VerkvwdeLijst", function () {
+    const body = res.getBody();
+    expect(body).to.include({lijst: "verkvwde", total: 1, canDelete: false});
+    expect(body.items[0].kode).to.equal("X");
+  });
+}
+
+docs {
+  Representatief bij afwezige rij: `{"lijst":"verkvwde","items":[{"kode":"X","tekst-nl":"","tekst-fr":""}],"total":1,"canWrite":true,"canDelete":false}`.
+}

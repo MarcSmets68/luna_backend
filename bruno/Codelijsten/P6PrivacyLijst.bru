@@ -1,0 +1,30 @@
+meta {
+  name: P6PrivacyLijst
+  type: http
+  seq: 144
+}
+
+get {
+  url: {{baseUrl}}/web/codes/privacy
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("PrivacyLijst", function () {
+    expect(res.getBody().items.map((row) => row.taal)).to.deep.equal(["N", "F"]);
+  });
+}
+
+docs {
+  Representatief voor een niet-beheerder: `{"lijst":"privacy","items":[{"taal":"N","opm":""},{"taal":"F","opm":""}],"total":2,"canWrite":false,"canDelete":false}`.
+}

@@ -1,0 +1,34 @@
+meta {
+  name: P6AanmaanOnbekendeTaal
+  type: http
+  seq: 167
+}
+
+post {
+  url: {{baseUrl}}/web/codes/aanmaan
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"Z6Q","taal":"~","omschr":"P6 synthetisch","tekst1":"Regel 1\nRegel 2","tekst2":""}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().error).to.deep.equal({"error":{"message":"Onbekende taal.","code":400}});
+  });
+}
+
+docs {
+  Controleer vooraf dat de synthetische code ~ geen bestaande taal is. Voorbeeldrespons: `{"error":{"message":"Onbekende taal.","code":400}}`.
+}

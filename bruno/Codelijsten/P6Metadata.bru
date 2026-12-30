@@ -1,0 +1,48 @@
+meta {
+  name: P6Metadata
+  type: http
+  seq: 141
+}
+
+get {
+  url: {{baseUrl}}/web/codes
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Metadata", function () {
+    const lists = res.getBody().lijsten;
+    const list = (key) => lists.find((item) => item.key === key);
+    const field = (key, name) => list(key).fields.find((item) => item.key === name);
+    expect(lists.filter((item) => item.category === "regio-talen").map((item) => item.key).sort()).to.deep.equal(["land", "post", "taal"]);
+    expect(list("post").keyFields).to.deep.equal(["land", "postnr"]);
+    expect(lists.filter((item) => item.category === "documentteksten").map((item) => item.key).sort()).to.deep.equal(["aanmaan", "mail_tekst", "offerte_tekst", "privacy", "tekst", "vakantie", "verkvwde"]);
+    expect(list("aanmaan").keyFields).to.deep.equal(["kode", "taal"]);
+    expect(field("aanmaan", "tekst1")).to.include({type: "string", maxLength: 1500, multiline: true});
+    expect(field("mail_tekst", "opm")).to.include({type: "string[]", arrayLength: 4, maxLength: 2000, multiline: true});
+    expect(list("mail_tekst").canDelete).to.equal(false);
+    expect(list("land").canDelete).to.equal(false);
+    expect(list("taal").canDelete).to.equal(false);
+    expect(field("post", "land").editable).to.equal(false);
+    expect(field("post", "boekhouding")).to.include({type: "integer", min: 0, max: 9999});
+    expect(field("offerte_tekst", "bruto_intro")).to.include({type: "string[]", arrayLength: 4, maxLength: 5000, multiline: true});
+    expect(field("vakantie", "opm")).to.include({type: "string", maxLength: 2000, multiline: true});
+    for (const key of ["vakantie", "privacy", "verkvwde"]) {
+      expect(list(key)).to.include({category: "documentteksten", canCreate: false, canDelete: false});
+    }
+  });
+}
+
+docs {
+  Alle P6-velden binnen de bestaande metadata. Voorbeeld: `{"key":"post","category":"regio-talen","keyField":"postnr","keyFields":["land","postnr"]}`.
+}
