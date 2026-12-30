@@ -145,14 +145,14 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
             IF ttVeld.arraySize GT 0 THEN DO:
                 aValues = NEW JsonArray().
                 DO i = 1 TO ttVeld.arraySize:
-                    aValues:Add(CHARACTER(hField:BUFFER-VALUE(i))).
+                    aValues:Add(STRING(hField:BUFFER-VALUE(i))).
                 END.
                 oRow:Add(ttVeld.veld, aValues).
             END.
             ELSE IF ttVeld.maxLen EQ 0 THEN
                 oRow:Add(ttVeld.veld, LOGICAL(hField:BUFFER-VALUE)).
             ELSE
-                oRow:Add(ttVeld.veld, CHARACTER(hField:BUFFER-VALUE)).
+                oRow:Add(ttVeld.veld, STRING(hField:BUFFER-VALUE)).
         END.
         RETURN oRow.
     END METHOD.
@@ -324,7 +324,7 @@ CLASS Luna.BusinessLogic.CodeLijstBE:
         hQuery:QUERY-OPEN().
         hStandard = hOther:BUFFER-FIELD("standaard":u).
         DO WHILE hQuery:GET-NEXT(NO-LOCK):
-            IF CHARACTER(hOther:BUFFER-FIELD("kode":u):BUFFER-VALUE) EQ pcKode THEN NEXT.
+            IF STRING(hOther:BUFFER-FIELD("kode":u):BUFFER-VALUE) EQ pcKode THEN NEXT.
             hOther:FIND-CURRENT(EXCLUSIVE-LOCK, NO-WAIT) NO-ERROR.
             IF hOther:LOCKED THEN
                 UNDO, THROW NEW AppError("Een andere code is in gebruik. Probeer opnieuw.":u, 409).

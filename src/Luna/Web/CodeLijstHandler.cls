@@ -26,6 +26,16 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
         RETURN Dispatch(poRequest, "DELETE":u).
     END METHOD.
 
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotAllowedMethod(INPUT poRequest AS IWebRequest):
+        RespondError(405, "Deze methode is niet toegestaan.":u).
+        RETURN 0.
+    END METHOD.
+
+    METHOD OVERRIDE PROTECTED INTEGER HandleNotImplemented(INPUT poRequest AS IWebRequest):
+        RespondError(501, "Deze methode is niet geïmplementeerd.":u).
+        RETURN 0.
+    END METHOD.
+
     METHOD PRIVATE INTEGER Dispatch(INPUT poRequest AS IWebRequest, INPUT pcMethod AS CHARACTER):
         DEFINE VARIABLE cUser AS CHARACTER NO-UNDO.
         DEFINE VARIABLE iNiveau AS INTEGER NO-UNDO.
@@ -35,7 +45,6 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE oService AS CodeLijstBE NO-UNDO.
         DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
         DEFINE VARIABLE iStatus AS INTEGER NO-UNDO.
-        DEFINE VARIABLE oDetail AS JsonObject NO-UNDO.
 
         IF NOT AuthGuard:Check(poRequest, pcMethod NE "GET":u, OUTPUT cUser, OUTPUT iNiveau, OUTPUT lAdmin) THEN
             RETURN 0.
@@ -77,12 +86,7 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
                 LOG-MANAGER:WRITE-MESSAGE(oError:GetMessage(1), "CodeLijst":u).
                 iStatus = 500.
             END.
-            oDetail = NEW JsonObject().
-            oDetail:Add("message":u, (IF iStatus EQ 500 THEN "De codelijstactie is mislukt.":u ELSE oError:GetMessage(1))).
-            oDetail:Add("code":u, iStatus).
-            oBody = NEW JsonObject().
-            oBody:Add("error":u, oDetail).
-            Respond(iStatus, oBody).
+            RespondError(iStatus, (IF iStatus EQ 500 THEN "De codelijstactie is mislukt.":u ELSE oError:GetMessage(1))).
             RETURN 0.
         END CATCH.
     END METHOD.
@@ -149,6 +153,18 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
         oWriter = NEW WebResponseWriter(oResponse).
         oWriter:Open().
         oWriter:Close().
+    END METHOD.
+
+    METHOD PRIVATE VOID RespondError(INPUT piStatus AS INTEGER, INPUT pcMessage AS CHARACTER):
+        DEFINE VARIABLE oDetail AS JsonObject NO-UNDO.
+        DEFINE VARIABLE oBody AS JsonObject NO-UNDO.
+
+        oDetail = NEW JsonObject().
+        oDetail:Add("message":u, pcMessage).
+        oDetail:Add("code":u, piStatus).
+        oBody = NEW JsonObject().
+        oBody:Add("error":u, oDetail).
+        Respond(piStatus, oBody).
     END METHOD.
 
 END CLASS.
