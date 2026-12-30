@@ -62,6 +62,7 @@ CLASS Luna.Web.CodeLijstHandler INHERITS Luna.Web.LunaWebHandler:
             WHEN "POST":u THEN DO:
                 IF cLijst EQ "":u OR cKode NE "":u THEN
                     UNDO, THROW NEW AppError("Ongeldige aanmaakroute.":u, 404).
+                oService:CheckCreateMethod(cLijst, iNiveau, lAdmin).
                 oBody = oService:CreateItem(cLijst, GetJsonBody(poRequest), iNiveau, lAdmin, cUser).
                 iStatus = 201.
             END.

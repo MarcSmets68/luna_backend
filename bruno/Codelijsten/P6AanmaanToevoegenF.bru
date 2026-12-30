@@ -1,0 +1,34 @@
+meta {
+  name: P6AanmaanToevoegenF
+  type: http
+  seq: 165
+}
+
+post {
+  url: {{baseUrl}}/web/codes/aanmaan
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"Z6Q","taal":"F","omschr":"P6 synthetisch","tekst1":"Regel 1\nRegel 2","tekst2":""}
+}
+
+assert {
+  res.status: eq 201
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody()).to.deep.include({"kode":"Z6Q","taal":"F"});
+  });
+}
+
+docs {
+  Alleen tijdens de goedgekeurde rollbackproef op TEST 4500, met vooraf gecontroleerde synthetische fixtures; nooit op productie. Gebruik na de N-variant: dezelfde code mag bestaan in een andere taal. Voorbeeldrespons: `{"kode":"Z6Q","taal":"F"}`.
+}

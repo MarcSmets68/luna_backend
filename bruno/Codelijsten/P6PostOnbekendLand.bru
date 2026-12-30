@@ -1,0 +1,35 @@
+meta {
+  name: P6PostOnbekendLand
+  type: http
+  seq: 159
+}
+
+post {
+  url: {{baseUrl}}/web/codes/post
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"land":"ZZZ","postnr":"P6ZZ"}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("De verwachte fout wordt geretourneerd", function () {
+    expect(res.getBody().error).to.include({code: 400});
+    expect(res.getBody().error.message).to.equal("Onbekend land.");
+  });
+}
+
+docs {
+  Gebruik alleen op TEST; controleer vooraf dat het synthetische land ZZZ ontbreekt. Dit verzoek mag dan niets schrijven.
+}

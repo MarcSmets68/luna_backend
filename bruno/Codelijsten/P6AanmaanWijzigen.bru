@@ -1,0 +1,34 @@
+meta {
+  name: P6AanmaanWijzigen
+  type: http
+  seq: 169
+}
+
+put {
+  url: {{baseUrl}}/web/codes/aanmaan?kode=%5B%22Z6Q%22%2C%22F%22%5D
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"tekst2":"Synthetische slottekst"}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody()).to.deep.include({"kode":"Z6Q","taal":"F","tekst2":"Synthetische slottekst"});
+  });
+}
+
+docs {
+  Alleen tijdens de goedgekeurde rollbackproef op TEST 4500, met vooraf gecontroleerde synthetische fixtures; nooit op productie. Voorbeeldrespons: `{"kode":"Z6Q","taal":"F","tekst2":"Synthetische slottekst"}`.
+}

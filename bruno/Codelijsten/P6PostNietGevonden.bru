@@ -1,0 +1,31 @@
+meta {
+  name: P6PostNietGevonden
+  type: http
+  seq: 161
+}
+
+get {
+  url: {{baseUrl}}/web/codes/post?kode=%5B%22BE%22%2C%22Z%2B%20%2F%26%3D%25%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 404
+}
+
+tests {
+  test("De verwachte fout wordt geretourneerd", function () {
+    expect(res.getBody().error).to.include({code: 404});
+    expect(res.getBody().error.message).to.equal("Code niet gevonden.");
+  });
+}
+
+docs {
+  Controleer na volledige rollback van de synthetische postcode. Verwacht geen bestaand record voor dit paar.
+}

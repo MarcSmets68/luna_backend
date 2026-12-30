@@ -1,0 +1,34 @@
+meta {
+  name: P6PostOngeldigeBoekhoudcode
+  type: http
+  seq: 151
+}
+
+post {
+  url: {{baseUrl}}/web/codes/post
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"land":"BE","postnr":"Z+ /&=%","boekhouding":10000}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("PostOngeldigeBoekhoudcode", function () {
+    expect(res.getBody().error.message).to.include("boekhouding");
+  });
+}
+
+docs {
+  De invoer wordt geweigerd vóór schrijven. De foutmelding noemt `boekhouding`.
+}

@@ -1,0 +1,35 @@
+meta {
+  name: P6TekstOngeldigeArray
+  type: http
+  seq: 163
+}
+
+post {
+  url: {{baseUrl}}/web/codes/tekst
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"omschr":"P6 testtekst","opm":["Een item"]}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("De verwachte fout wordt geretourneerd", function () {
+    expect(res.getBody().error).to.include({code: 400});
+    expect(res.getBody().error.message).to.equal("opm moet 4 teksten bevatten.");
+  });
+}
+
+docs {
+  Verifieert de vaste tekstarraylengte bij POST zonder een rij aan te maken.
+}

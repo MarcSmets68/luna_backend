@@ -1,0 +1,34 @@
+meta {
+  name: P6PostToevoegen
+  type: http
+  seq: 146
+}
+
+post {
+  url: {{baseUrl}}/web/codes/post
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"land":"BE","postnr":"Z+ /&=%","stad":"P6 teststad","boekhouding":0}
+}
+
+assert {
+  res.status: eq 201
+}
+
+tests {
+  test("PostToevoegen", function () {
+    expect(res.getBody()).to.include({land: "BE", postnr: "Z+ /&=%", boekhouding: 0});
+  });
+}
+
+docs {
+  Alleen in een bevestigd schrijfslot op TEST 4500, met daarvoor gecontroleerde synthetische testgegevens en volledige rollback. Nooit uitvoeren op productie. Controleer vooraf dat BE bestaat en het postcodepaar niet bestaat. Voorbeeld: `{"land":"BE","postnr":"Z+ /&=%","stad":"P6 teststad","boekhouding":0}`.
+}

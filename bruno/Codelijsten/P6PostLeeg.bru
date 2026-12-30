@@ -1,0 +1,31 @@
+meta {
+  name: P6PostLeeg
+  type: http
+  seq: 142
+}
+
+get {
+  url: {{baseUrl}}/web/codes/post?q=ZZ%20P6%20ONBESTAAND
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("PostLeeg", function () {
+    expect(res.getBody()).to.include({lijst: "post", total: 0, canDelete: true});
+    expect(res.getBody().items).to.deep.equal([]);
+  });
+}
+
+docs {
+  Representatief: `{"lijst":"post","items":[],"total":0,"canWrite":true,"canDelete":true}`.
+}

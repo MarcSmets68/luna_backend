@@ -1,0 +1,34 @@
+meta {
+  name: P6MailTekstSchrijvenGeweigerd
+  type: http
+  seq: 175
+}
+
+post {
+  url: {{baseUrl}}/web/codes/mail_tekst
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{nonFacturatieToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"omschr":"ZZ P6 mailfixture","titel":["NL","FR","",""],"subject":["Test NL","Test FR","",""],"opm":["Regel 1\nRegel 2","","",""]}
+}
+
+assert {
+  res.status: eq 403
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().error).to.deep.equal({"error":{"message":"U mag deze codelijst niet wijzigen.","code":403}});
+  });
+}
+
+docs {
+  Gebruik een token zonder admin-vlag en met niveau groter dan 2. Dit verzoek mag niets schrijven. Voorbeeldrespons: `{"error":{"message":"U mag deze codelijst niet wijzigen.","code":403}}`.
+}

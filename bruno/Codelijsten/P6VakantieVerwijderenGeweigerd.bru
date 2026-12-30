@@ -1,0 +1,30 @@
+meta {
+  name: P6VakantieVerwijderenGeweigerd
+  type: http
+  seq: 156
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/vakantie/F
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 405
+}
+
+tests {
+  test("VakantieVerwijderenGeweigerd", function () {
+    expect(res.getBody().error.message).to.equal("Vaste codes kunnen niet worden verwijderd.");
+  });
+}
+
+docs {
+  Vaste lijst. Gebruik een token met schrijfrecht voor vakantie.
+}

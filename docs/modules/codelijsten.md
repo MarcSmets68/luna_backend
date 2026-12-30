@@ -1,7 +1,49 @@
-# Beheer · Codelijsten (P1–P5)
+# Beheer · Codelijsten (P1–P6)
 
 P1 ontsluit de eerste elf commerciële lijsten uit V12. Latere pakketten
 kunnen dezelfde route, metadata en rechtencontrole hergebruiken. Geen schemawijziging.
+
+## P6 · Landen, talen, postcodes en documentteksten
+
+Inventaris §4 groepeert de lijsten in `regio-talen` en `documentteksten`.
+Er is geen aparte handler of schemawijziging. Er is geen automatische
+nummering: gebruikers geven de codes bij aanmaak op; vaste codes komen uit V12.
+`CodeLijstBE.SaveItem` en `DeleteItem` gebruiken korte transacties en
+`EXCLUSIVE-LOCK NO-WAIT`; leesqueries gebruiken `NO-LOCK`. Elke geslaagde
+mutatie logt actie, lijst, sleutel en gebruiker in PASOE.
+
+| Lijst | V12-bron | Gedrag in Luna Web |
+|---|---|---|
+| `land`, `taal` | `Update/UpdLand.w:602–628`, `Update/UpdTaal.w:603–629` | `SaveItem` / `ResetStandard`: nieuwe standaard wist de andere standaardvlaggen in dezelfde transactie. DELETE geeft 405 tot de databasefase. |
+| `post` | `Update/UpdPost.w:324,720–743` | `SaveItem`: vast paar land/postnummer. Webaanmaak vergrendelt het bestaande land kort om twee gelijktijdige webaanmaken te serialiseren zonder unieke DB-index. `DeleteItem` controleert het paar in `klant` en `lever` (index op postnummer). Bestaande dubbels worden niet gewijzigd of verwijderd via een ambigue sleutel. |
+| `aanmaan` | `Update/UpdAanm.w:322,677–699` | `SaveItem` controleert het unieke paar `kode` + `taal` (V12 controleerde bij aanmaak alleen de code). `DeleteItem` geeft 409 als `klant.aanmaning` de code gebruikt, ongeacht taal. |
+| `mail_tekst` | `Update/UpdMail.w:692–716` | `SaveItem`: vier posities per veld, aanmaken en wijzigen alleen door Directie/Beheer (`admin` of niveau 1). Lezen mag voor iedereen; verwijderen geeft 405. |
+| `offerte_tekst`, `tekst` | `Update/UpdOfferteTekst.w:474,859–879`, `Update/UpdTekst.w:324,631–650` | `SaveItem` / `DeleteItem`: vier tekstposities per veld, zoals in V12. |
+| `vakantie`, `privacy` | `Update/UpdVakantie.w:186–196,289–295`, `Update/UpdPrivacy.w:186–196,289–295` | `SaveItem`: alleen PUT voor `N` en `F`. GET toont ontbrekende rijen met lege tekst, zonder ze aan te maken. |
+| `verkvwde` | `Update/UpdVerkVwde.w:194–199,293–298` | `SaveItem`: alleen PUT voor `X`. De tabel mist een unieke index; onverwachte extra rijen blokkeren schrijven met 409 in plaats van een willekeurige rij te wijzigen. |
+
+`Lijst/LstAanm.w:763–770` zoekt bij e-mail op de aanmaningscode en klanttaal,
+en koppelt `aanmaan.omschr` aan `mail_tekst.omschr` voor titel, onderwerp en
+berichttekst. Een wijziging van de omschrijving kan dus een ander
+mailsjabloon selecteren; deze beheer-API verstuurt zelf geen mail.
+
+Voor het veilig verwijderen van een land of taal zouden de volgende
+referenties zonder leidende index moeten worden gecontroleerd:
+
+| Sleutel | Tabellen zonder leidende index |
+|---|---|
+| `land` | `afkeur`, `bon`, `factuur`, `herstel`, `klant`, `lever`, `lever-adr`, `offerte`, `order`, `pakbon`, `proforma`, `project` |
+| `taal` | `aanmaan` (tweede kolom na `kode`), `bon`, `factuur`, `klant`, `lever`, `levering`, `offerte`, `order`, `pakbon`, `proforma` |
+
+Zonder schemawijziging zijn de controles geen nieuwe DB-constraints:
+V12 neemt de weblock op een land niet, en bij een volledig lege
+`verkvwde` kan geen bestaande rij worden vastgehouden om twee eerste
+aanmaken te serialiseren. De NO-LOCK-referentiecontrole reserveert geen
+refererende records.
+
+Zie [het P6-contract](../../README.md#p6--landen-talen-postcodes-en-documentteksten)
+en [Bruno](../../bruno/Codelijsten). Schrijfproef alleen in een bevestigd
+schrijfslot op TEST 4500, met synthetische gegevens en volledige rollback.
 
 ## P5 · Fiscale en financiële parameters
 

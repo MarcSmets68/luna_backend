@@ -1,0 +1,30 @@
+meta {
+  name: P6PostDetail
+  type: http
+  seq: 147
+}
+
+get {
+  url: {{baseUrl}}/web/codes/post?kode=%5B%22BE%22%2C%22Z%2B%20%2F%26%3D%25%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("PostDetail", function () {
+    expect(res.getBody()).to.include({land: "BE", postnr: "Z+ /&=%"});
+  });
+}
+
+docs {
+  Voor de rollbackfixture. Representatief: `{"land":"BE","postnr":"Z+ /&=%","stad":"P6 teststad","boekhouding":0}`.
+}

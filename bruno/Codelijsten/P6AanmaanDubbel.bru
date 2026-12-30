@@ -1,0 +1,34 @@
+meta {
+  name: P6AanmaanDubbel
+  type: http
+  seq: 166
+}
+
+post {
+  url: {{baseUrl}}/web/codes/aanmaan
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"Z6Q","taal":"N","omschr":"P6 synthetisch","tekst1":"Regel 1\nRegel 2","tekst2":""}
+}
+
+assert {
+  res.status: eq 409
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().error).to.deep.equal({"error":{"message":"Deze code bestaat al.","code":409}});
+  });
+}
+
+docs {
+  Alleen tijdens de goedgekeurde rollbackproef op TEST 4500, met vooraf gecontroleerde synthetische fixtures; nooit op productie. Gebruik alleen na P6AanmaanToevoegenN. Voorbeeldrespons: `{"error":{"message":"Deze code bestaat al.","code":409}}`.
+}

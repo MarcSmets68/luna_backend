@@ -1,0 +1,30 @@
+meta {
+  name: P6VakantieAanmaakGeweigerd
+  type: http
+  seq: 155
+}
+
+post {
+  url: {{baseUrl}}/web/codes/vakantie
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 405
+}
+
+tests {
+  test("VakantieAanmaakGeweigerd", function () {
+    expect(res.getBody().error.message).to.include("Gebruik PUT");
+  });
+}
+
+docs {
+  Vaste lijst; gebruik PUT. De aanvraag schrijft niets voor een token met schrijfrecht.
+}

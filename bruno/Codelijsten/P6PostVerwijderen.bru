@@ -1,0 +1,30 @@
+meta {
+  name: P6PostVerwijderen
+  type: http
+  seq: 150
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/post?kode=%5B%22BE%22%2C%22Z%2B%20%2F%26%3D%25%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("PostVerwijderen", function () {
+    expect(res.getBody()).to.deep.equal({deleted: true});
+  });
+}
+
+docs {
+  Alleen in een bevestigd schrijfslot op TEST 4500, met daarvoor gecontroleerde synthetische testgegevens en volledige rollback. Nooit uitvoeren op productie. Voorbeeld: `{"deleted":true}`.
+}

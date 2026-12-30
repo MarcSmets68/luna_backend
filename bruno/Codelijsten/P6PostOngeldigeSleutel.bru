@@ -1,0 +1,30 @@
+meta {
+  name: P6PostOngeldigeSleutel
+  type: http
+  seq: 152
+}
+
+get {
+  url: {{baseUrl}}/web/codes/post?kode=%5B%22BE%22%5D
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("PostOngeldigeSleutel", function () {
+    expect(res.getBody().error.message).to.equal("Geef beide sleutelvelden op.");
+  });
+}
+
+docs {
+  Geef beide sleutelvelden op; één array-element is ongeldig.
+}

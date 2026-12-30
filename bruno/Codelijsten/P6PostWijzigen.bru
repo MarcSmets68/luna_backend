@@ -1,0 +1,34 @@
+meta {
+  name: P6PostWijzigen
+  type: http
+  seq: 149
+}
+
+put {
+  url: {{baseUrl}}/web/codes/post?kode=%5B%22BE%22%2C%22Z%2B%20%2F%26%3D%25%22%5D
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"stad":"P6 teststad gewijzigd","boekhouding":9999}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("PostWijzigen", function () {
+    expect(res.getBody()).to.include({land: "BE", postnr: "Z+ /&=%", stad: "P6 teststad gewijzigd", boekhouding: 9999});
+  });
+}
+
+docs {
+  Alleen in een bevestigd schrijfslot op TEST 4500, met daarvoor gecontroleerde synthetische testgegevens en volledige rollback. Nooit uitvoeren op productie. Voorbeeld: `{"land":"BE","postnr":"Z+ /&=%","stad":"P6 teststad gewijzigd","boekhouding":9999}`.
+}

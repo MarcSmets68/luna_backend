@@ -1,0 +1,34 @@
+meta {
+  name: P6VakantieUpsert
+  type: http
+  seq: 154
+}
+
+put {
+  url: {{baseUrl}}/web/codes/vakantie/N
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"opm":"Synthetische testregel 1\nSynthetische testregel 2"}
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("VakantieUpsert", function () {
+    expect(res.getBody()).to.deep.equal({taal: "N", opm: "Synthetische testregel 1\nSynthetische testregel 2"});
+  });
+}
+
+docs {
+  Alleen in een bevestigd schrijfslot op TEST 4500, met daarvoor gecontroleerde synthetische testgegevens en volledige rollback. Nooit uitvoeren op productie. Voorbeeld: `{"taal":"N","opm":"Synthetische testregel 1\nSynthetische testregel 2"}`.
+}
