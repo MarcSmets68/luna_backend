@@ -1,0 +1,34 @@
+meta {
+  name: UpdateSysteemParametersOngeldigeRef
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/web/systeem/parameters
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"artnr-kabel":"ZZ-P7-ONBEKEND"}
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    expect(res.getBody().error).to.deep.equal({code: 400, message: "Onbekende referentie voor artnr-kabel."});
+  });
+}
+
+docs {
+  Gebruik Directie/Beheer op TEST en controleer vooraf dat het synthetische artikelnummer ontbreekt. Voorbeeld: `{"error":{"message":"Onbekende referentie voor artnr-kabel.","code":400}}`.
+}

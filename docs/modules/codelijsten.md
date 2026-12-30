@@ -254,3 +254,30 @@ Zie [het API-contract](../../README.md#beheer--kortingen--acties) en
 [`bruno/Codelijsten`](../../bruno/Codelijsten). Schrijfproef alleen binnen
 een goedgekeurd TEST 4500-slot, met volledige rollback; gebruik
 uitsluitend gecontroleerde testfixtures voor de bevestigde kopie.
+
+## P7 Systeemparameters
+
+Dit deel van P7 onderhoudt alleen het eerste `syspara`-record, net als
+`Update/UpdPara.w:3719–3754`. Gebruikers, wachtwoorden, vakantie, schijf- en
+mappaden, printers, logo-instellingen en klantvreemde configuratie vallen
+buiten dit onderdeel; er is geen schemawijziging. De whitelist bevat
+bedrijfsgegevens, tellers, tarieven/drempels/termijnen, standaardreferenties,
+communicatie en de 59 logische opties uit FRAME6 (UpdPara.w:5950–5951,
+6064–6072).
+
+Toegang is strikt Directie/Beheer. De tellers, `swNummering`, `admin` en
+`SmtpHost` zijn alleen-lezen. Wijzigingen aan prijzen, btw en
+sessie-instellingen zijn niet vrijgegeven; de communicatievelden volgen
+de afzonderlijke instelling in `SysteemParametersBE` (standaard
+alleen-lezen). De API start geen mail-, Peppol- of boekhoudprocessen.
+In tegenstelling tot de lokale V12-editor wijzigt de API geen globals
+in lopende V12-sessies; die gebruiken hun bestaande inleesmomenten.
+
+PUT valideert alle opgegeven waarden en referenties vóór één korte
+`EXCLUSIVE-LOCK NO-WAIT`-transactie. Er is geen aanmaak, verwijdering of
+reset van tellers. De PASOE-auditlog (`CodeLijst`) bevat actie,
+veldnamen en gebruiker, niet de oude of nieuwe waarden.
+Zie het [API-contract](../../README.md#beheer--systeemparameters) en
+[`bruno/Systeem`](../../bruno/Systeem). Voer schrijvende aanvragen alleen
+binnen een goedgekeurd TEST 4500-slot uit en herstel de originele waarden;
+deel geen echte parameterwaarden in logs, opnames of screenshots.

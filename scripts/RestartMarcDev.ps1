@@ -157,6 +157,14 @@ if ($BuildPath) {
             if ($null -ne $propertiesUpdate) { $kleurLakUpdate.Original = $propertiesUpdate.Original }
             $propertiesUpdate = $kleurLakUpdate
         }
+        $hasSysteemParametersHandler = Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\SysteemParametersHandler.r') -PathType Leaf
+        $sourceBytes = if ($null -ne $propertiesUpdate) { $propertiesUpdate.Updated }
+        $systeemParametersUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $propertiesPath -HasHandler $hasSysteemParametersHandler `
+            -Route '/systeem/parameters' -HandlerClass 'Luna.Web.SysteemParametersHandler' -DetailProbe '' -SourceBytes $sourceBytes
+        if ($null -ne $systeemParametersUpdate) {
+            if ($null -ne $propertiesUpdate) { $systeemParametersUpdate.Original = $propertiesUpdate.Original }
+            $propertiesUpdate = $systeemParametersUpdate
+        }
     }
 }
 

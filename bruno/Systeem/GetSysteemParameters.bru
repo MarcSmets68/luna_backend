@@ -1,0 +1,42 @@
+meta {
+  name: GetSysteemParameters
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/web/systeem/parameters
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("Controleert de verwachte respons", function () {
+    const body = res.getBody();
+    expect(body.canWrite).to.be.a("boolean");
+    expect(body.groepen.map((group) => group.key)).to.deep.equal([
+      "bedrijfsgegevens", "tellers", "tarieven", "referenties", "communicatie", "vlaggen"
+    ]);
+    const fields = body.groepen.flatMap((group) => group.velden);
+    expect(Object.keys(body.waarden).sort()).to.deep.equal(fields.map((field) => field.name).sort());
+    expect(body.groepen.find((group) => group.key === "vlaggen").velden).to.have.lengthOf(59);
+    expect(fields.map((field) => field.name)).not.to.include.members(["worddir", "PDFprinter"]);
+    for (const name of ["admin", "batchnr", "offnr-historiek", "led_nummer", "swNummering", "SmtpHost"]) {
+      expect(fields.find((field) => field.name === name).readOnly).to.equal(true);
+    }
+    expect(fields.find((field) => field.name === "mailkop")).to.include({type: "string", maxLength: 1000, multiline: true});
+  });
+}
+
+docs {
+  Gebruik een Directie/Beheer-token. Verkort synthetisch voorbeeld: `{"canWrite":true,"groepen":[{"key":"bedrijfsgegevens","label":"Bedrijfsgegevens","velden":[{"name":"telefoon","label":"Telefoon","type":"string","maxLength":30,"readOnly":false}]}],"waarden":{"telefoon":"0000 00 00 00"}}`. Deel geen echte waarden.
+}
