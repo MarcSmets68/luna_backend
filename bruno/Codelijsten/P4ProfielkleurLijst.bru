@@ -1,0 +1,25 @@
+meta {
+  name: P4ProfielkleurLijst
+  type: http
+  seq: 65
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_profkleur
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq led_profkleur
+}
+
+docs {
+  Voorbeeld: `{"lijst":"led_profkleur","items":[{"kode":"ZP4PR","omschr":"Testprofiel","tekening":"","kleurkode":""}],"total":1,"canWrite":true}`.
+}

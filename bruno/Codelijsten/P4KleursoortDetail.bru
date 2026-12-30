@@ -1,0 +1,25 @@
+meta {
+  name: P4KleursoortDetail
+  type: http
+  seq: 70
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_kleursoort/ZP4KS
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.kode: eq ZP4KS
+}
+
+docs {
+  Vereist vooraf aangemaakte proefrij. Voorbeeld: `{"kode":"ZP4KS","omschr":"Testkleursoort"}`.
+}

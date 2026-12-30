@@ -1,0 +1,26 @@
+meta {
+  name: P4RALLijst
+  type: http
+  seq: 67
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_ral
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq led_ral
+  res.body.canWrite: eq false
+}
+
+docs {
+  Voorbeeld: `{"lijst":"led_ral","items":[{"ral":1000,"omschrijving":"Voorbeeld","hexKleur":"010203","rgbWaarde":"1,2,3"}],"total":1,"canWrite":false}`.
+}

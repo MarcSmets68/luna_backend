@@ -1,11 +1,11 @@
 /*------------------------------------------------------------------------
     File        : LedKleurafwerkingHandler.cls
-    Purpose     : WebHandler exposing full CRUD for led_kleurafwerking.
+    Purpose     : WebHandler for led_kleurafwerking.
     Syntax      : GET    /web/led-kleurafwerking                       - list (paged/filtered - kleursoort, standaard)
                   GET    /web/led-kleurafwerking/kleursoort/kode        - get one
                   POST   /web/led-kleurafwerking                       - create (404 if kleursoort not in led_kleursoort, 409 on key collision)
                   PUT    /web/led-kleurafwerking/kleursoort/kode        - update (omschr/standaard only)
-                  DELETE /web/led-kleurafwerking/kleursoort/kode        - delete (no known referential block, see LedKleurafwerkingBE header)
+                  DELETE /web/led-kleurafwerking/kleursoort/kode        - 405 until the database phase
     Description : Thin WebHandler only - all DB access/business logic lives
                   in Luna.BusinessLogic.LedKleurafwerkingBE. Composite key
                   path segments are in the fixed order kleursoort/kode.
@@ -124,7 +124,7 @@ CLASS Luna.Web.LedKleurafwerkingHandler INHERITS Luna.Web.LunaWebHandler:
 
         iStatus = poError:GetMessageNum(1).
 
-        IF LOOKUP(STRING(iStatus), "400,404,409":u) EQ 0 THEN
+        IF LOOKUP(STRING(iStatus), "400,404,405,409":u) EQ 0 THEN
             iStatus = INTEGER(StatusCodeEnum:InternalServerError).
 
         WriteErrorResponse(iStatus, poError:GetMessage(1)).
@@ -322,7 +322,6 @@ CLASS Luna.Web.LedKleurafwerkingHandler INHERITS Luna.Web.LunaWebHandler:
         DEFINE VARIABLE oService    AS LedKleurafwerkingBE NO-UNDO.
         DEFINE VARIABLE cKleursoort AS CHARACTER  NO-UNDO.
         DEFINE VARIABLE cKode       AS CHARACTER  NO-UNDO.
-        DEFINE VARIABLE oBody       AS JsonObject NO-UNDO.
 
         IF NOT AuthGuard:Check(poRequest) THEN
             RETURN 0.
@@ -332,13 +331,6 @@ CLASS Luna.Web.LedKleurafwerkingHandler INHERITS Luna.Web.LunaWebHandler:
 
         oService = NEW LedKleurafwerkingBE().
         oService:DeleteItem(cKleursoort, cKode).
-
-        oBody = NEW JsonObject().
-        oBody:Add("status":u, "deleted":u).
-        oBody:Add("kleursoort":u, cKleursoort).
-        oBody:Add("kode":u, cKode).
-
-        WriteJsonResponse(INTEGER(StatusCodeEnum:OK), oBody).
 
         RETURN 0.
 

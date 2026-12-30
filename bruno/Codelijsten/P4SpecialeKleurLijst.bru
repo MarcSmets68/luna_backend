@@ -1,0 +1,25 @@
+meta {
+  name: P4SpecialeKleurLijst
+  type: http
+  seq: 63
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_sc
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq led_sc
+}
+
+docs {
+  Voorbeeld: `{"lijst":"led_sc","items":[{"sc":"ZP4SC","omschrijving":"Testkleur","hexKleur":"010203","rgbWaarde":"1,2,3","kleurkode":""}],"total":1,"canWrite":true}`.
+}

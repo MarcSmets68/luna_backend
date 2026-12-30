@@ -1,0 +1,25 @@
+meta {
+  name: P4AfwerkingLijst
+  type: http
+  seq: 82
+}
+
+get {
+  url: {{baseUrl}}/web/kleur-lak/afwerkingen
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.canDelete: eq false
+}
+
+docs {
+  Voorbeeld: `{"items":[{"kleursoort":"ZP4KS","kode":"ZP4AF","omschr":"Testafwerking","standaard":false}],"total":1,"canWrite":true,"canDelete":false}`.
+}

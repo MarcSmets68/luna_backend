@@ -1,0 +1,28 @@
+meta {
+  name: P4QCControlepuntToevoegen
+  type: http
+  seq: 99
+}
+
+post {
+  url: {{baseUrl}}/web/kleur-lak/qc-controlepunten
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"profielgroep":"ZP4PG","swComplex":false,"omschr":"Testcontrole","swInfo":false}
+}
+
+assert {
+  res.status: eq 201
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Vereist proefprofielgroep ZP4PG; p4Lijnnr komt uit het antwoord op POST. Voorbeeld: `{"profielgroep":"ZP4PG","swComplex":false,"lijnnr":100,"omschr":"Testcontrole","swInfo":false}`.
+}

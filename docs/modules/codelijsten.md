@@ -1,7 +1,74 @@
-# Beheer · Codelijsten (P1–P3)
+# Beheer · Codelijsten (P1–P4)
 
 P1 ontsluit de eerste elf commerciële lijsten uit V12. Latere pakketten
 kunnen dezelfde route, metadata en rechtencontrole hergebruiken. Geen schemawijziging.
+
+## P4 · Kleur-, lak- en productie-/QC-codes
+
+P4 volgt inventaris §4: acht lijsten in categorie `kleur-lak` op
+`/web/codes` en vier samengestelde lijsten op `/web/kleur-lak`.
+Zie [het P4-contract](../../README.md#p4--kleur-lak-productie-en-qc)
+voor sleutels, veldtypes en JSON-voorbeelden.
+
+| V12 (`Update/`) | Gedrag in Beheer |
+|---|---|
+| `Led_KleurSoort.w`, `Led_SpecialPowder.w`, `Led_Special.w`, `Led_Kleurkode.w`, `Led_ProfKleur.w` | Onderhoud via `CodeLijstBE`; bestaande sleutels blijven ongewijzigd. `Led_Special` en `Led_ProfKleur` valideren een ingevulde kabelkleur via `led_kabel`. |
+| `Led_RAL.w`, `Led_NCS.w` | In Beheer alleen lezen; schrijfpogingen geven 403. |
+| `Led_ProfielGroep.w:403–422` | Alleen `dagen_productie` is wijzigbaar; portaalvelden blijven ongewijzigd. |
+| `Led_KleurAfwerking.w:435–462` | Controle op bestaande kleursoort; standaardreset binnen dezelfde kleursoort in één transactie. |
+| `Led_LakTechniek.w:424–432,489–492` | `kleursoort` is de kommagescheiden tekst van de V12-selectielijst. Ingevulde tokens moeten bestaande kleursoorten zijn. |
+| `Led_TechniekLever.w:189,541–561` | Sleutel op techniekcode, kleursoort, LED-type en leverancier. `instelkost` en `vprijs` worden zonder ondergrens bewaard; `kleursupplement` blijft ongewijzigd. |
+| `Led_QCcontrolepunten.w:473–530` | Server genereert het lijnnummer per groep/complex; append in stappen van 100 of invoegen op het afgeronde midden. Alleen `omschr` en `swInfo` zijn wijzigbaar. |
+
+Waar verwijderen is toegestaan, geeft Beheer 409 bij gevonden referenties.
+Een laktechniek die door een leverancier op techniekcode wordt gebruikt,
+blijft beschermd wanneer die korte code over meerdere samengestelde
+sleutels voorkomt. De controles lezen zonder locks; ze
+introduceren geen database-FK of garantie tegen gelijktijdig schrijven vanuit V12.
+
+De volgende controles zijn hersteld op basis van alleen-lezen metingen
+op TEST 4500:
+
+| Lijst | Gemeten controle per tabel |
+|---|---|
+| `QC_controlepunten` | `art_profiel` 1 ms; `bon_led` 2.382 ms; `bon_led_qc` 1 ms. De verwijdercontrole zoekt profielartikelen per groep op en loopt `bon_led` hoogstens eenmaal door, ook als de groep meerdere artikelen heeft. |
+| `led_profielgroep` | `bonlijn.profielgroep` 2.000 ms; `weborder.profielgroep` 18 ms. |
+| `led_profkleur` | `bonlijn.profielkleur` 2.689 ms; `weborder.profielkleur` 174 ms. |
+
+De ongeïndexeerde `SiktaKleurKodes`-arrays blijven uitgesloten. De zeven
+grote scans namen op TEST 4500 samen **88,3 s voor 4,95 miljoen rijen**:
+
+| Tabel | Gemeten duur |
+|---|---:|
+| `offlijn` | 25,7 s |
+| `off_led` | 15,4 s |
+| `bonlijn` | 11,9 s |
+| `paklijn` | 11,6 s |
+| `faclijn` | 10,2 s |
+| `bon_led` | 7,3 s |
+| `fac_led` | 6,3 s |
+
+Ook de arrays in `proflijn` en `tmp-lijn` blijven uitgesloten; ze zijn niet
+in de bovenstaande meetcijfers opgenomen. Voor `led_sp` en `led_sc` zijn
+de arrays de enige bekende verwijderreferenties.
+
+Om verwijdering van gebruikte codes zonder deze scans te voorkomen, is
+DELETE tot de databasefase uitgeschakeld voor `led_kleursoort`, `led_sp`,
+`led_sc` en `led_kleurafwerking` (`/web/kleur-lak/afwerkingen`).
+Deze lijsten melden `canDelete: false` en Beheer verbergt Verwijderen.
+Een geldig DELETE-verzoek van een bevoegde gebruiker geeft HTTP 405,
+ook op de bestaande route `/web/led-kleurafwerking/{kleursoort}/{kode}`
+en als de code niet in gebruik is. Toevoegen en wijzigen blijven
+beschikbaar volgens de bestaande schrijfrechten.
+
+Schrijven vereist niveau 1–2 en respecteert `LUNA_READ_ONLY`.
+`NO-WAIT`-locks geven 409; geslaagde mutaties worden met gebruiker
+in de PASOE-log vastgelegd. De bestaande RAL-, NCS- en afwerkinghandlers
+blijven staan voor bestaande afnemers. Voer schrijvende Bruno-verzoeken
+alleen uit in een goedgekeurd TEST 4500-slot, met volledige rollback.
+Voor nieuwe fixtures in de vier geblokkeerde lijsten is API-DELETE geen
+rollbackoptie; voer de aanmaakproeven alleen uit met vooraf geregelde
+opruiming buiten die API.
 
 ## P1 · V12-pariteit
 

@@ -22,6 +22,10 @@ CLASS Luna.BusinessLogic.CodeLijstHelper:
             UNDO, THROW NEW AppError("U mag deze codelijst niet wijzigen.":u, 403).
     END METHOD.
 
+    METHOD PUBLIC STATIC VOID DeleteDisabledUntilDatabasePhase():
+        UNDO, THROW NEW AppError("Verwijderen van deze codelijst is uitgeschakeld tot de databasefase (ongeïndexeerde historische referenties).":u, 405).
+    END METHOD.
+
     METHOD PUBLIC STATIC VOID LogAudit(INPUT pcAction AS CHARACTER, INPUT pcLijst AS CHARACTER,
         INPUT pcKode AS CHARACTER, INPUT pcUser AS CHARACTER):
         LOG-MANAGER:WRITE-MESSAGE(SUBSTITUTE("&1 &2/&3 door &4":u, pcAction, pcLijst,

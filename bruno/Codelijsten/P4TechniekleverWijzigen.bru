@@ -1,0 +1,30 @@
+meta {
+  name: P4TechniekleverWijzigen
+  type: http
+  seq: 95
+}
+
+put {
+  url: {{baseUrl}}/web/kleur-lak/technieklever?laktechniek=ZP4LT&kleursoort=ZP4KS&ledType=Geen&levnr={{p4Levnr}}
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"instelkost":-3.25,"vprijs":4}
+}
+
+assert {
+  res.status: eq 200
+  res.body.instelkost: eq -3.25
+  res.body.vprijs: eq 4
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Vereist proeftechniek ZP4LT, proefkleursoort ZP4KS en bestaande TEST-leverancier p4Levnr (geheel getal). Voorbeeld: `{"laktechniek":"ZP4LT","kleursoort":"ZP4KS","ledType":"Geen","levnr":1,"instelkost":-3.25,"vprijs":4}`.
+}

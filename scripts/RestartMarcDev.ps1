@@ -149,6 +149,14 @@ if ($BuildPath) {
                 $propertiesUpdate = $kortingUpdate
             }
         }
+        $hasKleurLakBeheerHandler = Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\KleurLakBeheerHandler.r') -PathType Leaf
+        $sourceBytes = if ($null -ne $propertiesUpdate) { $propertiesUpdate.Updated }
+        $kleurLakUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $propertiesPath -HasHandler $hasKleurLakBeheerHandler `
+            -Route '/kleur-lak' -HandlerClass 'Luna.Web.KleurLakBeheerHandler' -DetailProbe '/afwerkingen' -SourceBytes $sourceBytes
+        if ($null -ne $kleurLakUpdate) {
+            if ($null -ne $propertiesUpdate) { $kleurLakUpdate.Original = $propertiesUpdate.Original }
+            $propertiesUpdate = $kleurLakUpdate
+        }
     }
 }
 

@@ -27,7 +27,7 @@ Backend/
 │       │   ├── BtwHandler.cls         Iteratie B BTW/VAT calculation engine (POST /web/btw/bereken) - see "BTW/VAT engine (Iteratie B)" section below
 │       │   ├── LedRALHandler.cls      Read-only for led_RAL (GET /web/led-ral[/{ral}]) - see docs/backend/coating-reference-data.md
 │       │   ├── LedNCSHandler.cls      Read-only for led_NCS (GET /web/led-ncs[/{ncs}]) - see docs/backend/coating-reference-data.md
-│       │   └── LedKleurafwerkingHandler.cls  Full CRUD for led_kleurafwerking (GET/POST/PUT/DELETE /web/led-kleurafwerking[/{kleursoort}/{kode}]) - see docs/backend/coating-reference-data.md
+│       │   └── LedKleurafwerkingHandler.cls  GET/POST/PUT /web/led-kleurafwerking[/{kleursoort}/{kode}]; DELETE returns 405
 │       └── BusinessLogic/
 │           ├── LakproductieBE.cls          1:1 port of legacy ExportLakProductie.w (3 sources: lopende-orders / lopende-productielijnen / min-max-voorraad)
 │           ├── LakproductieVerkoopService.cls  Rolling 1/3/6/9/12-month verkoop totals per artnr, shared by LakproductieBE
@@ -57,7 +57,7 @@ Backend/
 │           ├── BtwBerekeningBE.cls    Iteratie B pure read-only BTW/VAT calculation engine (max 2 btw-kode groups, K3/K5 document discount) - see "BTW/VAT engine (Iteratie B)" section below
 │           ├── LedRALBE.cls           Read-only DB access for led_RAL (216 rows, RAL color reference) - see docs/backend/coating-reference-data.md
 │           ├── LedNCSBE.cls           Read-only DB access for led_NCS (1950 rows, NCS color reference) - see docs/backend/coating-reference-data.md
-│           └── LedKleurafwerkingBE.cls  Full CRUD DB access for led_kleurafwerking (15 rows, exposes pre-existing `standaard`/standaardkleur flag) - see docs/backend/coating-reference-data.md
+│           └── LedKleurafwerkingBE.cls  DB access for led_kleurafwerking (exposes pre-existing `standaard`/standaardkleur flag)
 ├── build/                Compiled r-code (generated, not source of truth - safe to delete/regenerate)
 ├── scripts/
 │   ├── compile.p         CLI compile-all procedure
@@ -130,6 +130,8 @@ required.
 - `handlerN=Luna.Web.KortingBeheerHandler: /korting` and
   `handlerM=Luna.Web.KortingBeheerHandler: /actie` — use two free handler
   numbers. The MarcTest deploy script registers both routes.
+- `handlerN=Luna.Web.KleurLakBeheerHandler: /kleur-lak` — the MarcTest
+  deploy script registers this route for the composite P4 lists.
 - `handlerN=Luna.Web.ArtikelBeheerHandler: /artikelbeheer` — use the next free
   handler number. Separate, write-gated article master data;
   see [Artikelbeheer](docs/modules/artikelbeheer.md) for routes and preflight.
@@ -1069,8 +1071,8 @@ needed) - the handler only gained path-segment routing for the extra
 
 | Methode | Pad | Resultaat |
 |---|---|---|
-| GET | `/web/codes` | `{ lijsten }`: sleutel, label, categorie, `keyField`, mogelijkheden, schrijfrechten en veldmetadata |
-| GET | `/web/codes/{lijst}?q=tekst` | `{ lijst, items, total, canWrite }`; filter is hoofdletterongevoelig |
+| GET | `/web/codes` | `{ lijsten }`: sleutel, label, categorie, `keyField`, mogelijkheden (incl. `canDelete`), schrijfrechten en veldmetadata |
+| GET | `/web/codes/{lijst}?q=tekst` | `{ lijst, items, total, canWrite, canDelete }`; filter is hoofdletterongevoelig |
 | GET | `/web/codes/{lijst}/{kode}` | Code als JSON-object |
 | POST | `/web/codes/{lijst}` | 201; aangemaakte code, de body vereist het veld uit `keyField` |
 | PUT | `/web/codes/{lijst}/{kode}` | 200; gewijzigde code. Alleen aangeleverde velden wijzigen; geen primaire sleutel in de body |
@@ -1082,7 +1084,8 @@ doorlaat (bv. een slash), kan detail/PUT/DELETE ook met
 `/web/codes/{lijst}?kode=...`. Gebruik daar geen tweede queryparameter.
 Ongeldige invoer: 400; geen geldige sessie: 401; onvoldoende rechten: 403;
 onbekende lijst/code: 404; dubbel, vergrendeld of in gebruik: 409.
-De primaire sleutel heet `kode`, behalve bij `herstelstatus` (`stempel`);
+De primaire sleutel heet doorgaans `kode`, behalve bij `herstelstatus` (`stempel`)
+en de hieronder vermelde P4-uitzonderingen;
 gebruik bijvoorbeeld `/web/codes/herstelstatus/IN%20HERSTELLING`. De vijf
 P2-lijsten (`btermijn`, `bwijze`, `transport`, `vwde` en `herstelstatus`)
 staan in categorie `voorwaarden` (Voorwaarden & Statussen). Numerieke
@@ -1092,6 +1095,61 @@ meerdere regels per element van de tekstarray. Op een vaste herstelstatus
 is `swVast: false` niet toegestaan (400) en verwijderen geeft 409.
 Zie [de module](docs/modules/codelijsten.md) en
 [`bruno/Codelijsten`](bruno/Codelijsten) voor het volledige contract.
+
+### P4 · Kleur, lak, productie en QC
+
+De volgende lijsten gebruiken `/web/codes/{lijst}` en categorie `kleur-lak`.
+Onderstaande velden vormen het detailobject; bij POST is alleen de sleutel
+verplicht, bij PUT mag de sleutel niet in de body staan. Tenzij anders
+aangegeven zijn velden JSON-strings.
+
+| Lijst | Sleutel | Overige velden |
+|---|---|---|
+| `led_kleursoort` | `kode` | `omschr` |
+| `led_sp` | `kode` | `omschrijving, hexKleur, rgbWaarde` |
+| `led_sc` | `sc` | `omschrijving, hexKleur, rgbWaarde, kleurkode` |
+| `led_kleurkode` | `kode` | `omschr`, gehele getallen `bgkleur, fgkleur` |
+| `led_profkleur` | `kode` | `omschr, tekening, kleurkode` |
+| `led_profielgroep` | `kode` | `dagen_productie` (geheel getal ≥ 0) |
+| `led_ral` (alleen lezen) | `ral` (geheel getal) | `omschrijving, hexKleur, rgbWaarde` |
+| `led_ncs` (alleen lezen) | `ncs` | `omschrijving, hexKleur, rgbWaarde` |
+
+De samengestelde lijsten gebruiken `/web/kleur-lak/{lijst}`:
+
+| Methode | Pad | Resultaat |
+|---|---|---|
+| GET | `/web/kleur-lak/{lijst}` | 200; `{ items, total, canWrite, canDelete }` |
+| POST | `/web/kleur-lak/{lijst}` | 201; de aangemaakte rij |
+| GET | `/web/kleur-lak/{lijst}?{sleutel}` | 200; de opgevraagde rij |
+| PUT | `/web/kleur-lak/{lijst}?{sleutel}` | 200; de gewijzigde rij; alleen opgegeven niet-sleutelvelden wijzigen |
+| DELETE | `/web/kleur-lak/{lijst}?{sleutel}` | 200; `{ "deleted": true }` |
+
+| Lijst | Detailquery | JSON-rij |
+|---|---|---|
+| `afwerkingen` | `kleursoort=...&kode=...` | `{"kleursoort":"RAL","kode":"MAT","omschr":"Mat","standaard":false}` |
+| `laktechnieken` | `kode=...&kleurafwerking=...` | `{"kode":"POED","kleurafwerking":"MAT","omschr":"Poederlak","kleursoort":"RAL,NCS"}` |
+| `technieklever` | `laktechniek=...&kleursoort=...&ledType=...&levnr=...` | `{"laktechniek":"POED","kleursoort":"RAL","ledType":"Profiel","levnr":1,"instelkost":-2.5,"vprijs":10}` |
+| `qc-controlepunten` | `profielgroep=...&swComplex=true\|false&lijnnr=...` | `{"profielgroep":"TEST","swComplex":false,"lijnnr":100,"omschr":"Testcontrole","swInfo":false}` |
+
+POST vereist de sleutelvelden behalve `lijnnr`: die kent de server toe
+in de combinatie `profielgroep`/`swComplex` (100 bij de eerste rij, daarna
+`max + 100`). Met optioneel `insertBeforeLijnnr` (geheel getal) voegt de
+server een rij in vóór een bestaand punt in dezelfde groep, zonder
+bestaande punten te hernummeren. Zonder vrije positie volgt 409.
+PUT accepteert geen sleutelvelden of `insertBeforeLijnnr`.
+`ledType` is `Geen`, `SIKTA`, `Profiel` of `Toebehoren`; beide bedragen
+zijn JSON-getallen. Bij `standaard: true` worden alleen de andere
+standaardafwerkingen van dezelfde kleursoort teruggezet.
+
+Dezelfde authenticatie en foutcodes als bij `/web/codes` gelden hier.
+Tot de databasefase is DELETE uitgeschakeld voor `led_kleursoort`,
+`led_sp`, `led_sc` en `afwerkingen` (`led_kleurafwerking`):
+`canDelete: false` en HTTP 405 voor een bevoegde gebruiker. Toevoegen en
+wijzigen blijven toegestaan; `canWrite` en `LUNA_READ_ONLY` blijven gelden.
+Zie [de codelijstenmodule](docs/modules/codelijsten.md#p4--kleur--lak--en-productie-qc-codes)
+voor de meetresultaten.
+De bestaande RAL- en NCS-routes blijven ongewijzigd. Ook de bestaande
+`/web/led-kleurafwerking/{kleursoort}/{kode}` geeft 405 op DELETE.
 
 ## Beheer · Kortingen & Acties
 

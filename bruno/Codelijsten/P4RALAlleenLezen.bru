@@ -1,0 +1,29 @@
+meta {
+  name: P4RALAlleenLezen
+  type: http
+  seq: 78
+}
+
+post {
+  url: {{baseUrl}}/web/codes/led_ral
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"ral":9999}
+}
+
+assert {
+  res.status: eq 403
+  res.body.error.code: eq 403
+}
+
+docs {
+  Met een geldige niveau 1–2 sessie; deze aanvraag mag nooit een rij aanmaken. Voorbeeld: `{"error":{"message":"U mag deze codelijst niet wijzigen.","code":403}}`.
+}

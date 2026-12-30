@@ -1,0 +1,26 @@
+meta {
+  name: P4KleursoortLijst
+  type: http
+  seq: 61
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_kleursoort
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.lijst: eq led_kleursoort
+  res.body.canDelete: eq false
+}
+
+docs {
+  Voorbeeld: `{"lijst":"led_kleursoort","items":[{"kode":"ZP4KS","omschr":"Testkleursoort"}],"total":1,"canWrite":true,"canDelete":false}`.
+}

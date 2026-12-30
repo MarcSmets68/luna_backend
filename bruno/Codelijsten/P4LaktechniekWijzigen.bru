@@ -1,0 +1,29 @@
+meta {
+  name: P4LaktechniekWijzigen
+  type: http
+  seq: 90
+}
+
+put {
+  url: {{baseUrl}}/web/kleur-lak/laktechnieken?kode=ZP4LT&kleurafwerking=ZP4AF
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"omschr":"Gewijzigde test"}
+}
+
+assert {
+  res.status: eq 200
+  res.body.omschr: eq Gewijzigde test
+}
+
+docs {
+  Alleen een vooraf gecontroleerde synthetische fixture gebruiken in een goedgekeurd TEST 4500-slot; volledige rollback vereist. Vereist proefafwerking ZP4AF en proefkleursoort ZP4KS. Voorbeeld: `{"kode":"ZP4LT","kleurafwerking":"ZP4AF","omschr":"Gewijzigde test","kleursoort":"ZP4KS"}`.
+}

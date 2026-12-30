@@ -1,0 +1,25 @@
+meta {
+  name: P4ProfielgroepDetail
+  type: http
+  seq: 74
+}
+
+get {
+  url: {{baseUrl}}/web/codes/led_profielgroep/ZP4PG
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.kode: eq ZP4PG
+}
+
+docs {
+  Vereist vooraf aangemaakte proefrij. Voorbeeld: `{"kode":"ZP4PG","dagen_productie":1}`.
+}

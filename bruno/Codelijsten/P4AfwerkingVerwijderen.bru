@@ -1,0 +1,25 @@
+meta {
+  name: P4AfwerkingVerwijderen
+  type: http
+  seq: 86
+}
+
+delete {
+  url: {{baseUrl}}/web/kleur-lak/afwerkingen?kleursoort=ZP4KS&kode=ZP4AF
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 405
+  res.body.error.code: eq 405
+}
+
+docs {
+  Geen bestaande rij vereist. Alleen uitvoeren tegen een versie met de verwijderblokkade. Voorbeeld: `{"error":{"code":405,"message":"Verwijderen van deze codelijst is uitgeschakeld tot de databasefase (ongeïndexeerde historische referenties)."}}`.
+}

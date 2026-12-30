@@ -1,0 +1,29 @@
+meta {
+  name: P4TechniekleverLedTypeOngeldig
+  type: http
+  seq: 107
+}
+
+post {
+  url: {{baseUrl}}/web/kleur-lak/technieklever
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"laktechniek":"ZP4LT","kleursoort":"ZP4KS","ledType":"ONGELDIG","levnr":1}
+}
+
+assert {
+  res.status: eq 400
+  res.body.error.code: eq 400
+}
+
+docs {
+  Gebruik een geldige niveau 1–2 sessie. Voorbeeld: `{"error":{"code":400,"message":"Ongeldig veld: ledType."}}`.
+}
