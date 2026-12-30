@@ -1,0 +1,25 @@
+meta {
+  name: Verwijderen
+  type: http
+  seq: 6
+}
+
+delete {
+  url: {{baseUrl}}/web/codes/groep/T%2B%207
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"deleted":true}`
+  Gebruik uitsluitend op TEST met een tijdelijke ongebruikte code; controleer en herstel de uitgangstoestand.
+}

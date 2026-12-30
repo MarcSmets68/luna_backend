@@ -1,0 +1,28 @@
+meta {
+  name: OngeldigeCode
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/web/codes/groep
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"   "}
+}
+
+assert {
+  res.status: eq 400
+}
+
+docs {
+  Voorbeeld: `{"error":{"message":"Geef een code zonder spaties aan het begin of einde op.","code":400}}`
+}

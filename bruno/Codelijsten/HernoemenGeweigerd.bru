@@ -1,0 +1,29 @@
+meta {
+  name: HernoemenGeweigerd
+  type: http
+  seq: 10
+}
+
+put {
+  url: {{baseUrl}}/web/codes/groep/T%2B%207
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"kode":"ANDRS"}
+}
+
+assert {
+  res.status: eq 400
+}
+
+docs {
+  Voorbeeld: `{"error":{"message":"De primaire code kan niet worden gewijzigd.","code":400}}`
+  Gebruik uitsluitend op TEST met een tijdelijke ongebruikte code; controleer en herstel de uitgangstoestand.
+}

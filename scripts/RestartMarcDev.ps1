@@ -131,6 +131,14 @@ if ($BuildPath) {
             if ($null -ne $propertiesUpdate) { $projectUpdate.Original = $propertiesUpdate.Original }
             $propertiesUpdate = $projectUpdate
         }
+        $hasCodeLijstHandler = Test-Path -LiteralPath (Join-Path $BuildPath 'Luna\Web\CodeLijstHandler.r') -PathType Leaf
+        $sourceBytes = if ($null -ne $propertiesUpdate) { $propertiesUpdate.Updated }
+        $codesUpdate = Get-MarcTestUitvoeringConfig -PropertiesPath $propertiesPath -HasHandler $hasCodeLijstHandler `
+            -Route '/codes' -HandlerClass 'Luna.Web.CodeLijstHandler' -DetailProbe '/groep/TEST' -SourceBytes $sourceBytes
+        if ($null -ne $codesUpdate) {
+            if ($null -ne $propertiesUpdate) { $codesUpdate.Original = $propertiesUpdate.Original }
+            $propertiesUpdate = $codesUpdate
+        }
     }
 }
 

@@ -1,0 +1,25 @@
+meta {
+  name: LegeLijst
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/web/codes/groep?q=ZZ-DIT-BESTAAT-NIET-PR-P1
+  body: none
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+assert {
+  res.status: eq 200
+  res.body.total: eq 0
+}
+
+docs {
+  Voorbeeld: `{"lijst":"groep","items":[],"total":0,"canWrite":true}`
+}

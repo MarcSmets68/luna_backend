@@ -1,0 +1,29 @@
+meta {
+  name: Wijzigen
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseUrl}}/web/codes/groep/T%2B%207
+  body: json
+  auth: none
+}
+
+headers {
+  X-Auth-Token: {{authToken}}
+  Accept: application/json
+}
+
+body:json {
+  {"omschr":"Beheer gewijzigd"}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  Voorbeeld: `{"kode":"T+ 7","omschr":"Beheer gewijzigd"}`
+  Gebruik uitsluitend op TEST met een tijdelijke ongebruikte code; controleer en herstel de uitgangstoestand.
+}
